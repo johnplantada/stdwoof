@@ -32,118 +32,260 @@ PAPER_EDGE = (92, 72, 58)
 def sky(hour):
     """The colours through the window: (top, bottom, night)."""
     if 7 <= hour < 17:
-        return (118, 178, 232), (196, 226, 246), False
+        return (112, 172, 228), (198, 226, 244), False
     if 5 <= hour < 7 or 17 <= hour < 20:
-        return (92, 104, 172), (246, 170, 120), False
+        return (96, 104, 170), (246, 174, 124), False
     return (14, 20, 48), (40, 48, 92), True
 
 
-def tint(hour):
-    """What the light does to the room: a multiplier per channel."""
-    if 7 <= hour < 17:
-        return None
-    if 5 <= hour < 7 or 17 <= hour < 20:
-        return (255, 226, 200)
-    return (150, 160, 210)
+def phase(hour):
+    return "day" if 7 <= hour < 17 else "dusk" if 5 <= hour < 7 or 17 <= hour < 20 else "night"
 
 
-def _grad(d, box, top, bottom):
+# The room's colours. Everything in it is drawn from these, in flat steps: no smooth shading.
+WALL, WALL_TOP, PANEL, PANEL_LINE, TRIM, TRIM_SHADE = ((236, 224, 200), (226, 212, 186), (222, 206, 176),
+                                                       (204, 186, 154), (248, 240, 224), (212, 198, 172))
+PLANKS, SEAM = ((184, 134, 90), (174, 124, 82)), (146, 100, 66)
+DARK_WOOD, DARK_WOOD_LIT = (116, 78, 52), (150, 104, 70)
+IRON, IRON_LIT = (62, 54, 52), (100, 90, 84)
+RUG, RUG_EDGE, RUG_FIELD, RUG_LINE = (176, 82, 64), (138, 60, 52), (160, 70, 58), (228, 198, 142)
+BED, BED_BACK, BED_LIT, CUSHION, CUSHION_SHADE = ((66, 88, 124), (88, 112, 150), (120, 146, 184), (230, 218, 194),
+                                                  (198, 184, 160))
+CURTAIN, CURTAIN_FOLD = (150, 174, 158), (122, 148, 134)
+LEAVES = ((54, 110, 72), (76, 142, 86), (106, 170, 102))
+POT, POT_LIT, POT_SHADE = (190, 108, 74), (210, 128, 90), (158, 84, 58)
+DARK = (44, 26, 16)
+SKIRTING = (236, 226, 206)
+
+
+def _bands(d, box, top, bottom, n):
+    """A sky in n flat bands, from top to bottom."""
     x0, y0, x1, y1 = box
-    for y in range(int(y0), int(y1)):
-        k = (y - y0) / max(1, (y1 - y0 - 1))
-        d.line([(x0, y), (x1 - 1, y)], fill=tuple(int(a + (b - a) * k) for a, b in zip(top, bottom)))
+    for i in range(n):
+        c = tuple(round(a + (b - a) * i / (n - 1)) for a, b in zip(top, bottom))
+        d.rectangle([x0, y0 + (y1 - y0) * i / n, x1, y0 + (y1 - y0) * (i + 1) / n], fill=c)
+
+
+def _shadow(d, cx, y, rx, ry, a=70):
+    """The shadow of a thing where it stands on the floor."""
+    d.ellipse([cx - rx, y - ry, cx + rx, y + ry], fill=DARK + (a,))
+
+
+def _picture(d, k, cx, y0, y1, half, card):
+    """A framed picture on the wall, lit from above, with its shadow on the wall."""
+    d.rectangle([cx - half * k + 1, y0 * k + 2, cx + half * k + 1, y1 * k + 2], fill=DARK + (46,))
+    d.rectangle([cx - half * k, y0 * k, cx + half * k, y1 * k], fill=DARK_WOOD)
+    d.line([(cx - half * k, y0 * k), (cx + half * k, y0 * k)], fill=DARK_WOOD_LIT)
+    d.rectangle([cx - (half - 1.5) * k, (y0 + 1.5) * k, cx + (half - 1.5) * k, (y1 - 1.5) * k], fill=card)
+    d.line([(cx - (half - 1.5) * k, (y0 + 1.5) * k), (cx + (half - 1.5) * k, (y0 + 1.5) * k)],
+           fill=tuple(int(v * 0.86) for v in card))
+
+
+def _leaf(d, x, y, ang, ln, wide, colour, k):
+    """A broad leaf from (x, y), ln long, pointing at an angle; a lighter rib down its middle."""
+    c, s = math.cos(math.radians(ang)), math.sin(math.radians(ang))
+    pts = [(x + (u * ln * c - v * wide * s) * k, y + (u * ln * s + v * wide * c) * k)
+           for u, v in ((0.15, 0), (0.4, 0.8), (0.7, 1.0), (1.0, 0), (0.7, -1.0), (0.4, -0.8))]
+    d.polygon(pts, fill=colour)
+    d.line([(x, y), (x + 0.2 * ln * c * k, y + 0.2 * ln * s * k)], fill=LEAVES[0])
+    d.line([(x + 0.3 * ln * c * k, y + 0.3 * ln * s * k), (x + 0.85 * ln * c * k, y + 0.85 * ln * s * k)],
+           fill=tuple(min(255, v + 26) for v in colour))
+
+
+def _window_box(w, k):
+    wx, ww = brain.WINDOW_X * w, 36 * k
+    return (round(wx - ww / 2), round(10 * k), round(wx + ww / 2), round(42 * k))
+
+
+def _lamp_shade(w, k):
+    lx = LAMP_X * w
+    return [(lx - 4 * k, 12 * k), (lx + 4 * k, 12 * k), (lx + 7 * k, 23 * k), (lx - 7 * k, 23 * k)]
 
 
 @lru_cache(maxsize=4)
 def room(w, h, hour):
     """The room with nothing moving in it."""
     k = h / 100
-    im = Image.new("RGB", (w, h))
-    d = ImageDraw.Draw(im)
-    _grad(d, (0, 0, w, FLOOR * k), (236, 222, 196), (222, 204, 174))           # the wall
-    for x in range(0, w, max(4, round(14 * k))):                                # faint stripes
-        d.line([(x, 0), (x, FLOOR * k - 8 * k)], fill=(230, 214, 186), width=max(1, round(3 * k)))
-    d.rectangle([0, (FLOOR - 9) * k, w, FLOOR * k], fill=(196, 160, 118))       # the wainscot rail
-    d.rectangle([0, (FLOOR - 9) * k, w, (FLOOR - 8) * k], fill=(214, 182, 140))
-    _grad(d, (0, FLOOR * k, w, h), (176, 124, 82), (142, 96, 60))              # the floor
-    for i, y in enumerate((64, 70, 78, 88)):
-        d.line([(0, y * k), (w, y * k)], fill=(132, 88, 54), width=max(1, round(0.6 * k)))
-        off = (i * 37) % 60
-        for x in range(round(off * k), w, round(60 * k)):
-            d.line([(x, y * k), (x, (y + (6 if i < 3 else 12)) * k)], fill=(132, 88, 54), width=max(1, round(0.5 * k)))
-    d.ellipse([w * 0.36, (GROUND - 3) * k, w * 0.86, (GROUND + 9) * k], fill=(168, 70, 64))  # a rug
-    d.ellipse([w * 0.38, (GROUND - 2) * k, w * 0.84, (GROUND + 8) * k], outline=(212, 168, 96), width=max(1, round(k)))
+    when = phase(hour)
+    im = Image.new("RGB", (w, h), WALL)
+    d = ImageDraw.Draw(im, "RGBA")
 
-    # the window
-    wx, ww = brain.WINDOW_X * w, 36 * k
+    # the wall: plain above, boards below a rail, and a skirting board
+    d.rectangle([0, 0, w, 3 * k], fill=WALL_TOP)
+    d.rectangle([0, 42 * k, w, FLOOR * k], fill=PANEL)
+    for x in range(round(5 * k), w, max(4, round(9 * k))):
+        d.line([(x, 43 * k), (x, 56 * k)], fill=PANEL_LINE)
+    d.rectangle([0, 40 * k, w, 42 * k], fill=TRIM)
+    d.line([(0, 42 * k + 1), (w, 42 * k + 1)], fill=PANEL_LINE)
+    d.rectangle([0, 56 * k, w, FLOOR * k], fill=SKIRTING)
+    d.line([(0, 56 * k), (w, 56 * k)], fill=TRIM_SHADE)
+
+    # the floor: planks, wider as they come nearer
+    rows = (FLOOR, 65, 71, 78, 87, 101)
+    for i, (y0, y1) in enumerate(zip(rows, rows[1:])):
+        d.rectangle([0, y0 * k, w, y1 * k], fill=PLANKS[i % 2])
+        d.line([(0, y0 * k), (w, y0 * k)], fill=SEAM)
+        for x in range(round(((i * 23) % 52) * k), w, round(52 * k)):
+            d.line([(x, y0 * k), (x, y1 * k)], fill=SEAM)
+    d.rectangle([0, FLOOR * k, w, FLOOR * k + max(1, round(0.8 * k))], fill=DARK + (90,))
+
+    # a rug
+    r0, r1, ry0, ry1 = w * 0.36, w * 0.86, (GROUND - 3) * k, (GROUND + 9) * k
+    d.ellipse([r0, ry0 + 1, r1, ry1 + 2], fill=DARK + (60,))
+    d.ellipse([r0, ry0, r1, ry1], fill=RUG_EDGE)
+    d.ellipse([r0 + 1.5 * k, ry0 + 0.6 * k, r1 - 1.5 * k, ry1 - 0.8 * k], fill=RUG)
+    d.ellipse([r0 + 5 * k, ry0 + 1.6 * k, r1 - 5 * k, ry1 - 1.8 * k], outline=RUG_LINE)
+    d.ellipse([r0 + 9 * k, ry0 + 2.6 * k, r1 - 9 * k, ry1 - 2.8 * k], fill=RUG_FIELD)
+
+    # the light the window throws across the floor
+    box = _window_box(w, k)
+    glow = {"day": (255, 244, 200, 62), "dusk": (255, 180, 110, 60), "night": (170, 190, 255, 44)}[when]
+    for i in range(2):
+        for j in range(2):
+            x0 = box[0] + (box[2] - box[0]) * (i * 0.52)
+            x1 = x0 + (box[2] - box[0]) * 0.48
+            y0, y1 = 64 + j * 9.5, 72 + j * 9.5
+            d.polygon([(x0 - (y0 - 50) * k, y0 * k), (x1 - (y0 - 50) * k, y0 * k), (x1 - (y1 - 50) * k, y1 * k),
+                       (x0 - (y1 - 50) * k, y1 * k)], fill=glow)
+
+    # the window: mountains outside, a wooden frame, a sill, and curtains tied back
+    view = Image.new("RGB", (w, h))                   # what is outside, cut to the window afterwards
+    out_d, room_d = ImageDraw.Draw(view), d
+    d = out_d
     top, bottom, night = sky(hour)
-    box = (wx - ww / 2, 10 * k, wx + ww / 2, 42 * k)
-    _grad(d, box, top, bottom)
+    _bands(d, box, top, bottom, 5)
+    bw = box[2] - box[0]
     if night:
-        d.ellipse([box[2] - 12 * k, 14 * k, box[2] - 5 * k, 21 * k], fill=(244, 240, 210))
-        for i in range(9):
-            sx = box[0] + ((i * 53) % 29 + 2) * k
-            sy = 13 * k + ((i * 31) % 22) * k
-            d.point((sx, sy), fill=(230, 230, 250))
-    elif 7 <= hour < 17:
-        d.ellipse([box[0] + 4 * k, 14 * k, box[0] + 11 * k, 21 * k], fill=(255, 240, 170))
-        d.ellipse([box[0] + 14 * k, 24 * k, box[0] + 30 * k, 30 * k], fill=(250, 252, 255))
-    d.rectangle(box, outline=(250, 246, 236), width=max(2, round(2 * k)))
-    d.line([(wx, box[1]), (wx, box[3])], fill=(250, 246, 236), width=max(1, round(1.4 * k)))
-    d.line([(box[0], 26 * k), (box[2], 26 * k)], fill=(250, 246, 236), width=max(1, round(1.4 * k)))
-    d.rectangle([box[0] - 3 * k, box[3], box[2] + 3 * k, box[3] + 2.5 * k], fill=(250, 246, 236))
+        d.ellipse([box[2] - 12 * k, 14 * k, box[2] - 5 * k, 21 * k], fill=(244, 240, 214))
+        d.ellipse([box[2] - 10.4 * k, 13.4 * k, box[2] - 4.6 * k, 19.2 * k], fill=top)        # a crescent
+        for i in range(11):
+            d.point((box[0] + ((i * 53) % 31 + 2) * k, 12 * k + ((i * 31) % 16) * k), fill=(226, 228, 250))
+    elif when == "day":
+        d.ellipse([box[0] + 4 * k, 13 * k, box[0] + 11 * k, 20 * k], fill=(255, 238, 160))
+        for cx, cy, r in ((20, 19, 3), (24, 17.6, 3.6), (28, 19.4, 2.8)):
+            d.ellipse([box[0] + (cx - r) * k, (cy - r * 0.7) * k, box[0] + (cx + r) * k, (cy + r * 0.7) * k],
+                      fill=(250, 252, 255))
+    else:
+        d.ellipse([box[0] + 6 * k, 27 * k, box[0] + 14 * k, 35 * k], fill=(255, 214, 150))
+    far, snow, near = {"day": ((132, 156, 196), (244, 248, 252), (104, 152, 104)),
+                       "dusk": ((112, 96, 150), (250, 208, 190), (70, 92, 96)),
+                       "night": ((26, 34, 70), (86, 98, 150), (16, 26, 44))}[when]
+    for px, py, half in ((0.3, 25, 0.3), (0.72, 22, 0.34)):                   # two peaks with snow on them
+        x, y = box[0] + px * bw, py * k
+        d.polygon([(x - half * bw, box[3]), (x, y), (x + half * bw, box[3])], fill=far)
+        d.polygon([(x - 0.09 * bw, y + 4 * k), (x, y), (x + 0.09 * bw, y + 4 * k), (x + 0.03 * bw, y + 3 * k),
+                   (x, y + 4.6 * k), (x - 0.04 * bw, y + 3 * k)], fill=snow)
+    d.chord([box[0] - 0.2 * bw, 35 * k, box[0] + 0.7 * bw, 52 * k], 180, 360, fill=near)
+    d.chord([box[0] + 0.4 * bw, 37 * k, box[2] + 0.3 * bw, 52 * k], 180, 360, fill=near)
+    d = room_d
+    im.paste(view.crop((box[0], box[1], box[2] + 1, box[3] + 1)), box[:2])
+    edge = max(2, round(1.6 * k))
+    d.rectangle([box[0], box[1], box[2], box[1] + edge + 1], fill=DARK + (60,))                 # the frame's shadow
+    d.rectangle([box[0] - edge, box[1] - edge, box[2] + edge, box[3]], outline=TRIM, width=edge)
+    wx, mid = (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
+    d.rectangle([wx - edge // 2, box[1], wx + (edge - 1) // 2, box[3]], fill=TRIM)
+    d.rectangle([box[0], mid - edge // 2, box[2], mid + (edge - 1) // 2], fill=TRIM)
+    d.rectangle([box[0] - 5 * k, box[3], box[2] + 5 * k, box[3] + 2.4 * k], fill=TRIM)
+    d.line([(box[0] - 5 * k, box[3] + 2.4 * k), (box[2] + 5 * k, box[3] + 2.4 * k)], fill=TRIM_SHADE)
+    d.rectangle([box[0] - 4 * k, box[3] + 2.4 * k + 1, box[2] + 4 * k, box[3] + 3.4 * k + 1], fill=DARK + (34,))
+    d.rectangle([box[0] - 10 * k, 6 * k, box[2] + 10 * k, 7 * k], fill=DARK_WOOD)                # the rod
+    for side in (-1, 1):
+        x = box[0] - edge if side < 0 else box[2] + edge
+        out = x + side * 7 * k
+        d.ellipse([out + side * 2 * k - k, 5.4 * k, out + side * 2 * k + k, 7.6 * k], fill=DARK_WOOD_LIT)
+        d.polygon([(out, 7 * k), (x - side * 5 * k, 7 * k), (x - side * 3 * k, 20 * k), (x + side * 1 * k, 30 * k),
+                   (x - side * 1 * k, 46 * k), (out + side * k, 46 * k)], fill=CURTAIN)
+        for f in (0.2, 0.5, 0.8):
+            fx = out + (x - out) * f
+            d.line([(fx - side * 2 * k * (1 - f), 8 * k), (fx, 29 * k)], fill=CURTAIN_FOLD)
+            d.line([(fx, 32 * k), (fx - side * 0.6 * k, 45 * k)], fill=CURTAIN_FOLD)
+        d.rectangle([min(out, x + side * k), 29.4 * k, max(out, x + side * k), 31 * k], fill=RUG)   # the tie
 
-    # a picture of a bone on the wall
+    # a picture of a bone on the wall, and one of a paw print
     px = 0.16 * w
-    d.rectangle([px - 9 * k, 16 * k, px + 9 * k, 32 * k], fill=(120, 80, 50))
-    d.rectangle([px - 7.5 * k, 17.5 * k, px + 7.5 * k, 30.5 * k], fill=(244, 236, 214))
+    _picture(d, k, px, 15, 31, 9, (244, 236, 214))
     for cx in (-4.5, 4.5):
         for cy in (-1.6, 1.6):
-            d.ellipse([px + (cx - 1.6) * k, (24 + cy - 1.6) * k, px + (cx + 1.6) * k, (24 + cy + 1.6) * k],
-                      fill=(214, 204, 186))
-    d.rectangle([px - 4.5 * k, 22.8 * k, px + 4.5 * k, 25.2 * k], fill=(214, 204, 186))
-
-    # a second picture: a paw print
+            d.ellipse([px + (cx - 1.6) * k, (23 + cy - 1.6) * k, px + (cx + 1.6) * k, (23 + cy + 1.6) * k],
+                      fill=(204, 190, 166))
+    d.rectangle([px - 4.5 * k, 21.8 * k, px + 4.5 * k, 24.2 * k], fill=(204, 190, 166))
     qx = 0.27 * w
-    d.rectangle([qx - 6 * k, 20 * k, qx + 6 * k, 32 * k], fill=(120, 80, 50))
-    d.rectangle([qx - 4.8 * k, 21.2 * k, qx + 4.8 * k, 30.8 * k], fill=(214, 226, 214))
-    d.ellipse([qx - 2.4 * k, 25.6 * k, qx + 2.4 * k, 29.4 * k], fill=(92, 72, 58))
-    for tx, ty in ((-2.6, 24), (-0.9, 22.8), (0.9, 22.8), (2.6, 24)):
-        d.ellipse([qx + (tx - 0.9) * k, (ty - 0.9) * k, qx + (tx + 0.9) * k, (ty + 0.9) * k], fill=(92, 72, 58))
+    _picture(d, k, qx, 19, 31, 6, (208, 222, 206))
+    d.ellipse([qx - 2.4 * k, 24.8 * k, qx + 2.4 * k, 28.6 * k], fill=DARK_WOOD)
+    for tx, ty in ((-2.6, 23.4), (-0.9, 22.2), (0.9, 22.2), (2.6, 23.4)):
+        d.ellipse([qx + (tx - 0.9) * k, (ty - 0.9) * k, qx + (tx + 0.9) * k, (ty + 0.9) * k], fill=DARK_WOOD)
 
-    # a floor lamp beside the window; at night it is lit (see _frame)
+    # a shelf with a few books and a ball on it
+    sx, sy = 0.8 * w, 34 * k
+    if w < 200 * k:             # no room for it beside the window
+        sx = -99 * k
+    d.rectangle([sx - 10 * k, sy + 1.6 * k + 1, sx + 10 * k, sy + 2.8 * k + 1], fill=DARK + (40,))
+    d.rectangle([sx - 11 * k, sy, sx + 11 * k, sy + 1.6 * k], fill=DARK_WOOD_LIT)
+    d.line([(sx - 11 * k, sy + 1.6 * k), (sx + 11 * k, sy + 1.6 * k)], fill=DARK_WOOD)
+    for bx_ in (-8, 8):
+        d.polygon([(sx + bx_ * k - k, sy + 1.6 * k), (sx + bx_ * k + k, sy + 1.6 * k), (sx + bx_ * k, sy + 4.4 * k)],
+                  fill=DARK_WOOD)
+    x = sx - 9 * k
+    for wide, tall, colour in ((2.4, 7.5, RUG), (2.0, 8.5, BED), (2.8, 6.5, CURTAIN_FOLD), (2.2, 7.8, (214, 170, 96))):
+        d.rectangle([x, sy - tall * k, x + wide * k - 1, sy - 1], fill=colour)
+        d.line([(x, sy - tall * k), (x, sy - 1)], fill=tuple(min(255, v + 30) for v in colour))
+        d.line([(x + 1, sy - tall * k * 0.7), (x + wide * k - 2, sy - tall * k * 0.7)], fill=TRIM)
+        x += wide * k
+    d.ellipse([sx + 3.6 * k, sy - 4.8 * k, sx + 8.4 * k, sy], fill=(196, 208, 92))
+    d.arc([sx + 2.2 * k, sy - 4.4 * k, sx + 6.4 * k, sy - 0.2 * k], -50, 50, fill=TRIM)
+    d.line([(sx + 4 * k, sy - 1), (sx + 8 * k, sy - 1)], fill=(150, 164, 66))
+
+    # a floor lamp beside the window; lit when the day is over (see _light)
     lx = LAMP_X * w
-    d.rectangle([lx - 0.7 * k, 22 * k, lx + 0.7 * k, (FLOOR + 2) * k], fill=(70, 60, 52))
-    d.ellipse([lx - 5 * k, (FLOOR + 1) * k, lx + 5 * k, (FLOOR + 3.4) * k], fill=(70, 60, 52))
-    lit = not 7 <= hour < 17
-    d.polygon([(lx - 3.5 * k, 14 * k), (lx + 3.5 * k, 14 * k), (lx + 6.5 * k, 23 * k), (lx - 6.5 * k, 23 * k)],
-              fill=(252, 226, 160) if lit else (232, 210, 170))
-    d.line([(lx - 6.5 * k, 23 * k), (lx + 6.5 * k, 23 * k)], fill=(196, 160, 118), width=max(1, round(0.6 * k)))
+    _shadow(d, lx + k, (FLOOR + 3.2) * k, 7 * k, 1.6 * k)
+    d.rectangle([lx - 0.8 * k, 22 * k, lx + 0.8 * k, (FLOOR + 2) * k], fill=IRON)
+    d.line([(lx - 0.8 * k, 23 * k), (lx - 0.8 * k, (FLOOR + 2) * k)], fill=IRON_LIT)
+    d.ellipse([lx - 5.5 * k, (FLOOR + 0.6) * k, lx + 5.5 * k, (FLOOR + 3.4) * k], fill=IRON)
+    d.arc([lx - 5.5 * k, (FLOOR + 0.6) * k, lx + 5.5 * k, (FLOOR + 3.4) * k], 180, 330, fill=IRON_LIT)
+    shade = _lamp_shade(w, k)
+    lit = when != "day"
+    d.polygon(shade, fill=(255, 232, 164) if lit else (232, 212, 176))
+    d.polygon([(lx - 1.6 * k, 12 * k), (lx + 1.6 * k, 12 * k), (lx + 2.8 * k, 23 * k), (lx - 2.8 * k, 23 * k)],
+              fill=(255, 246, 208) if lit else (242, 226, 196))
+    d.line([shade[0], shade[1]], fill=DARK_WOOD_LIT)
+    d.line([shade[3], shade[2]], fill=DARK_WOOD_LIT)
+    d.line([(lx + 3 * k, 23 * k), (lx + 3 * k, 27 * k)], fill=IRON_LIT)                     # its pull cord
+    d.point((lx + 3 * k, 27 * k + 1), fill=IRON)
 
     # a plant in a pot, at the far end of the room
     gx = 0.9 * w
-    for ang, ln, col in ((-60, 15, (64, 128, 72)), (-30, 18, (78, 146, 82)), (-95, 17, (70, 138, 76)),
-                         (-125, 15, (64, 128, 72)), (-150, 12, (78, 146, 82)), (-10, 12, (70, 138, 76))):
-        ex, ey = gx + ln * math.cos(math.radians(ang)) * k, (FLOOR - 4 + ln * math.sin(math.radians(ang))) * k
-        d.line([(gx, (FLOOR - 4) * k), (ex, ey)], fill=col, width=max(1, round(2.2 * k)))
-        d.ellipse([ex - 2.2 * k, ey - 1.4 * k, ex + 2.2 * k, ey + 1.4 * k], fill=col)
+    _shadow(d, gx + k, (FLOOR + 6) * k, 8 * k, 1.8 * k)
+    root = (FLOOR - 6) * k
+    for ang, ln, wide, tone in ((-150, 15, 3.4, 0), (-25, 16, 3.4, 0), (-100, 22, 3.8, 0), (-125, 19, 4.2, 1),
+                                (-58, 20, 4.2, 1), (-80, 15, 3.6, 2), (-165, 11, 3.0, 2), (-10, 11, 3.0, 1)):
+        _leaf(d, gx, root, ang, ln, wide, LEAVES[tone], k)
     d.polygon([(gx - 6 * k, (FLOOR - 5) * k), (gx + 6 * k, (FLOOR - 5) * k), (gx + 4.5 * k, (FLOOR + 6) * k),
-               (gx - 4.5 * k, (FLOOR + 6) * k)], fill=(186, 104, 72))
-    d.rectangle([gx - 6.6 * k, (FLOOR - 6) * k, gx + 6.6 * k, (FLOOR - 4) * k], fill=(200, 120, 86))
+               (gx - 4.5 * k, (FLOOR + 6) * k)], fill=POT)
+    d.polygon([(gx + 2.5 * k, (FLOOR - 5) * k), (gx + 6 * k, (FLOOR - 5) * k), (gx + 4.5 * k, (FLOOR + 6) * k),
+               (gx + 2 * k, (FLOOR + 6) * k)], fill=POT_SHADE)
+    d.rectangle([gx - 6.8 * k, (FLOOR - 7) * k, gx + 6.8 * k, (FLOOR - 4.4) * k], fill=POT_LIT)
+    d.line([(gx - 6.8 * k, (FLOOR - 4.4) * k), (gx + 6.8 * k, (FLOOR - 4.4) * k)], fill=POT_SHADE)
 
     # a rope toy on the floor
     rx = 0.47 * w
+    _shadow(d, rx - 0.6 * k, (GROUND + 6.6) * k, 9 * k, 1.1 * k, 60)
     for i in range(7):
-        c = (226, 92, 80) if i % 2 else (238, 228, 210)
+        c = (222, 96, 80) if i % 2 else (240, 230, 210)
         d.ellipse([rx + (i * 2.2 - 7) * k, (GROUND + 4) * k, rx + (i * 2.2 - 4.4) * k, (GROUND + 6.4) * k], fill=c)
     for ex in (-8.6, 8.2):
         d.line([(rx + ex * k, (GROUND + 5.2) * k), (rx + (ex + (-1.6 if ex < 0 else 1.6)) * k, (GROUND + 7) * k)],
-               fill=(238, 228, 210), width=max(1, round(0.6 * k)))
+               fill=(240, 230, 210), width=max(1, round(0.6 * k)))
 
-    # the bed
+    # the bed: a soft cushion inside a padded rim, higher at the back
     bx = _x(brain.BED_X, w, k)
-    d.ellipse([bx - 32 * k, (GROUND - 11) * k, bx + 32 * k, (GROUND + 5) * k], fill=(78, 92, 140))
-    d.ellipse([bx - 27 * k, (GROUND - 7.5) * k, bx + 27 * k, (GROUND + 2.5) * k], fill=(122, 140, 196))
+    _shadow(d, bx, (GROUND + 3.4) * k, 34 * k, 3.4 * k, 64)
+    d.ellipse([bx - 32 * k, (GROUND - 16) * k, bx + 32 * k, (GROUND + 5) * k], fill=BED_BACK)
+    d.arc([bx - 32 * k, (GROUND - 16) * k, bx + 32 * k, (GROUND + 5) * k], 190, 350, fill=BED_LIT,
+          width=max(1, round(0.8 * k)))
+    d.ellipse([bx - 26 * k, (GROUND - 11) * k, bx + 26 * k, (GROUND + 1) * k], fill=CUSHION_SHADE)
+    d.ellipse([bx - 25 * k, (GROUND - 8) * k, bx + 25 * k, (GROUND + 1) * k], fill=CUSHION)
+    front = bed_front(w, h)
+    im.paste(front, (0, 0), front)
     return im
 
 
@@ -154,8 +296,10 @@ def bed_front(w, h):
     im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
     bx = _x(brain.BED_X, w, k)
-    d.chord([bx - 32 * k, (GROUND - 11) * k, bx + 32 * k, (GROUND + 5) * k], 20, 160, fill=(78, 92, 140))
-    d.chord([bx - 29.5 * k, (GROUND - 7.5) * k, bx + 29.5 * k, (GROUND + 4.2) * k], 40, 140, fill=(98, 114, 166))
+    d.chord([bx - 32 * k, (GROUND - 16) * k, bx + 32 * k, (GROUND + 5) * k], 4, 176, fill=BED + (255,))
+    inner = [bx - 26 * k, (GROUND - 10.5) * k, bx + 26 * k, (GROUND + 0.4) * k]
+    d.ellipse(inner, fill=(0, 0, 0, 0))                                # the hollow the dog lies in
+    d.arc([inner[0] - 1, inner[1], inner[2] + 1, inner[3] + 1], 8, 172, fill=BED_LIT + (255,))
     return im
 
 
@@ -166,152 +310,229 @@ def _x(share, w, k):
 
 def _bowl(d, w, k, full):
     bx = _x(brain.BOWL_X, w, k)
+    _shadow(d, bx + 0.6 * k, (GROUND + 0.6) * k, 8.4 * k, 1.5 * k, 64)
     if full > 0:
-        d.ellipse([bx - 6 * k, (GROUND - 4.6) * k, bx + 6 * k, (GROUND - 1.6) * k], fill=(150, 92, 50))
+        d.ellipse([bx - 6 * k, (GROUND - 4.6) * k, bx + 6 * k, (GROUND - 1.6) * k], fill=(140, 86, 48))
         for i in range(int(6 * full)):
             ox = ((i * 7) % 9 - 4) * k
             d.ellipse([bx + ox - 1.4 * k, (GROUND - 5.2 - full) * k, bx + ox + 1.4 * k, (GROUND - 3.2 - full) * k],
-                      fill=(170, 106, 58))
-    d.chord([bx - 7.5 * k, (GROUND - 8) * k, bx + 7.5 * k, (GROUND + 1) * k], 0, 180, fill=(70, 130, 190))
-    d.ellipse([bx - 7.5 * k, (GROUND - 5) * k, bx + 7.5 * k, (GROUND - 2) * k], outline=(110, 170, 220),
-              width=max(1, round(0.8 * k)))
+                      fill=(176, 112, 62))
+    d.polygon([(bx - 7.5 * k, (GROUND - 3.6) * k), (bx + 7.5 * k, (GROUND - 3.6) * k), (bx + 6 * k, (GROUND + 0.8) * k),
+               (bx - 6 * k, (GROUND + 0.8) * k)], fill=(66, 122, 180))
+    d.rectangle([bx - 6.2 * k, (GROUND - 0.4) * k, bx + 6.2 * k, (GROUND + 0.8) * k], fill=(48, 94, 146))
+    d.rectangle([bx - 7.5 * k, (GROUND - 4.4) * k, bx + 7.5 * k, (GROUND - 3.2) * k], fill=(120, 176, 224))
+    d.rectangle([bx - 3 * k, (GROUND - 2.4) * k, bx + 3 * k, (GROUND - 1.2) * k], fill=(244, 240, 228))   # a bone on it
+    for ex in (-3, 3):
+        d.ellipse([bx + ex * k - k, (GROUND - 2.9) * k, bx + ex * k + k, (GROUND - 0.7) * k], fill=(244, 240, 228))
 
 
-@lru_cache(maxsize=4)
+# The park, as a place like the ones the dog teaches itself (see learned.py): the same few kinds of thing.
+PARK = {"sky": {"top": "#6cace6", "bottom": "#d2eaf6"}, "ground": "#7cb264", "path": "#dcc498",
+        "far": {"kind": "hills", "colour": "#8cbe7a"}, "near": {"kind": "trees", "colour": "#4c9260"},
+        "extras": ["clouds", "sun"]}
+BLACK, WHITE_, SUNLIT = (0, 0, 0), (255, 255, 255), (255, 250, 200)
+
+
 def park_strip(w, h, layer):
-    """One band of the park, three screens wide, for scrolling: sky, hills, trees or path."""
-    k = h / 100
-    W = w * 3
-    im = Image.new("RGBA", (W, h), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    if layer == "sky":
-        _grad(d, (0, 0, W, h), (128, 190, 240), (214, 236, 250))
-        for i in range(7):
-            cx, cy = (i * 0.17 + 0.05) * W, (10 + (i * 7) % 18) * k
-            for dx, r in ((-6, 5), (0, 7), (7, 5)):
-                d.ellipse([cx + (dx - r) * k, cy - r * k, cx + (dx + r) * k, cy + r * k], fill=(252, 253, 255, 255))
-    elif layer == "hills":
-        pts = [(0, h)] + [(x, (52 + 6 * math.sin(x / (40 * k)) + 4 * math.sin(x / (17 * k))) * k)
-                          for x in range(0, W + 1, 4)] + [(W, h)]
-        d.polygon(pts, fill=(124, 176, 110))
-    elif layer == "trees":
-        for i in range(12):
-            tx = (i / 12) * W + ((i * 29) % 13) * k
-            r = (9 + (i * 5) % 6) * k
-            d.rectangle([tx - 1.5 * k, 62 * k - r * 0.2, tx + 1.5 * k, 72 * k], fill=(110, 76, 52))
-            d.ellipse([tx - r, 62 * k - r * 1.8, tx + r, 62 * k], fill=(72, 140, 82))
-            d.ellipse([tx - r * 0.6, 62 * k - r * 1.7, tx + r * 0.2, 62 * k - r * 0.9], fill=(96, 166, 98))
-        d.rectangle([0, 70 * k, W, h], fill=(110, 170, 92))
-        d.rectangle([0, 80 * k, W, 96 * k], fill=(214, 190, 150))       # the path
-        for i in range(60):
-            gx = (i / 60) * W
-            d.line([(gx, 80 * k), (gx + 2 * k, 77.5 * k)], fill=(86, 146, 72), width=max(1, round(0.6 * k)))
-    return im
+    """One band of the park, three screens wide, for scrolling: sky, hills or trees."""
+    return place_strip(json.dumps(PARK, sort_keys=True), w, h, {"hills": "far", "trees": "near"}.get(layer, layer))
+
+
+def _ridge(d, W, h, k, base, tall, wide, colour, shift=0.0):
+    """A line of hills across a strip, lit along its top; returns how high it is at each x."""
+    def top(x):
+        u = x / k + shift
+        return (base + tall * math.sin(u / wide) + tall * 0.6 * math.sin(u / (wide * 0.43) + 1.3)) * k
+    pts = [(x, top(x)) for x in range(0, W + 4, 4)]
+    d.polygon([(0, h)] + pts + [(W, h)], fill=colour)
+    d.line(pts, fill=_mix(colour, SUNLIT, 0.3))
+    return top
+
+
+def _blobs(d, x, y, r, blobs, colour):
+    for dx, dy, s in blobs:
+        d.ellipse([x + (dx - s) * r, y + (dy - s) * r, x + (dx + s) * r, y + (dy + s) * r], fill=colour)
+
+
+def _tree(d, x, by, r, k, colour, ground):
+    """A round tree standing on the grass at (x, by), its crown r across: three tones, lit from above."""
+    d.ellipse([x - r, by - 1.4 * k, x + r, by + 1.4 * k], fill=_mix(ground, BLACK, 0.22))
+    d.rectangle([x - 1.6 * k, by - r * 1.1, x + 1.6 * k, by], fill=(122, 84, 56))
+    d.rectangle([x + 0.3 * k, by - r * 1.1, x + 1.6 * k, by], fill=(96, 64, 44))
+    cy = by - r * 1.55
+    _blobs(d, x, cy, r, ((0, 0, 1.0), (-0.62, 0.34, 0.66), (0.62, 0.34, 0.66)), _mix(colour, BLACK, 0.24))
+    _blobs(d, x, cy, r, ((-0.12, -0.18, 0.8), (-0.62, 0.2, 0.5), (0.5, 0.12, 0.5)), colour)
+    _blobs(d, x, cy, r, ((-0.3, -0.46, 0.42), (-0.72, 0.04, 0.24), (0.34, -0.14, 0.22)), _mix(colour, SUNLIT, 0.28))
+
+
+def _tufts(d, W, k, y0, y1, n, colour, seed=0):
+    """Little blades of grass scattered over a band of ground."""
+    for i in range(n):
+        x = ((i * 7919 + seed * 131) % 9973) / 9973 * W
+        y = (y0 + ((i * 37 + seed * 11) % 100) / 100 * (y1 - y0)) * k
+        d.line([(x - 1, y - 1), (x, y), (x + 1, y - 2)], fill=colour)
 
 
 @lru_cache(maxsize=6)
 def place_strip(spec, w, h, layer):
-    """One band of a place the dog taught itself (spec is its JSON, see learned.py), three screens wide:
-    sky, far or near. Drawn from a handful of kinds, coloured as the place says."""
+    """One band of a place (spec is its JSON, see learned.py), three screens wide: sky, far or near.
+    Drawn from a handful of kinds, coloured as the place says, in flat steps like the room."""
     t = json.loads(spec)
     k = h / 100
     W = w * 3
     im = Image.new("RGBA", (W, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
     c = learned.rgb
+    top, bottom = c(t["sky"]["top"]), c(t["sky"]["bottom"])
     if layer == "sky":
-        top, bottom = c(t["sky"]["top"]), c(t["sky"]["bottom"])
-        _grad(d, (0, 0, W, h), top, bottom)
+        d.rectangle([0, 0, W, h], fill=bottom)
+        _bands(d, (0, 0, W, 66 * k), top, bottom, 14)
         dark = sum(top) < 240
         ex = t["extras"]
         if "stars" in ex or dark:
             for i in range(60):
                 d.point(((i * 97) % W, ((i * 53) % 46) * k), fill=(240, 240, 255))
         if "sun" in ex:
-            d.ellipse([0.2 * W - 6 * k, 8 * k, 0.2 * W + 6 * k, 20 * k], fill=(255, 236, 150))
+            sx = 0.22 * W
+            d.ellipse([sx - 10 * k, 5 * k, sx + 10 * k, 25 * k], fill=_mix(top, (255, 240, 170), 0.3))
+            d.ellipse([sx - 6.5 * k, 8.5 * k, sx + 6.5 * k, 21.5 * k], fill=(255, 238, 160))
         if "moon" in ex:
-            d.ellipse([0.55 * W - 5 * k, 8 * k, 0.55 * W + 5 * k, 18 * k], fill=(244, 240, 210))
+            mx = 0.55 * W
+            d.ellipse([mx - 5.5 * k, 8 * k, mx + 5.5 * k, 19 * k], fill=(244, 240, 214))
+            d.ellipse([mx - 3 * k, 7 * k, mx + 7 * k, 17 * k], fill=top)
         if "clouds" in ex:
+            cloud = _mix(top, WHITE_, 0.3) if dark else _mix(_mix(top, bottom, 0.5), WHITE_, 0.86)
+            under = _mix(cloud, _mix(top, bottom, 0.5), 0.45)
             for i in range(7):
-                cx, cy = (i * 0.17 + 0.05) * W, (10 + (i * 7) % 18) * k
-                for dx, r in ((-6, 5), (0, 7), (7, 5)):
-                    d.ellipse([cx + (dx - r) * k, cy - r * k, cx + (dx + r) * k, cy + r * k], fill=(252, 253, 255))
+                cx, cy = (i + 0.5) / 7 * W, (14 + (i * 7) % 20) * k
+                s = (0.8 + (i * 3 % 5) * 0.12) * k
+                for colour, lift in ((under, 0), (cloud, 1.4 * s)):
+                    for dx, r in ((-9, 4), (-3, 6.5), (4, 5.2), (10, 3.4)):
+                        d.ellipse([cx + (dx - r) * s, cy - 1.7 * r * s - lift, cx + (dx + r) * s, cy - lift], fill=colour)
         if "birds" in ex:
             for i in range(6):
-                bx, by = (i * 0.16 + 0.07) * W, (14 + (i * 11) % 20) * k
-                d.line([(bx - 2 * k, by - k), (bx, by), (bx + 2 * k, by - k)], fill=(50, 50, 60), width=max(1, round(0.5 * k)))
+                bx, by = (i + 0.5) / 6 * W + ((i * 13) % 9) * k, (14 + (i * 11) % 20) * k
+                d.line([(bx - 2 * k, by - k), (bx, by), (bx + 2 * k, by - k)], fill=(50, 50, 60))
     elif layer == "far":
         kind, col = t["far"]["kind"], c(t["far"]["colour"])
+        haze = _mix(col, bottom, 0.5)
         if kind == "hills":
-            pts = [(0, h)] + [(x, (52 + 6 * math.sin(x / (40 * k)) + 4 * math.sin(x / (17 * k))) * k)
-                              for x in range(0, W + 1, 4)] + [(W, h)]
-            d.polygon(pts, fill=col)
+            _ridge(d, W, h, k, 51, 5, 46, haze, 80)
+            _ridge(d, W, h, k, 57, 4, 31, col)
         elif kind == "mountains":
-            pts = [(0, h)]
-            for i in range(13):
-                pts += [(i * W / 12, (58 - (18 + (i * 7) % 12) * (i % 2)) * k)]
-            d.polygon(pts + [(W, 58 * k), (W, h)], fill=col)
-            snow = _mix(col, (255, 255, 255), 0.75)
-            for i in range(1, 13, 2):
-                px_, py_ = i * W / 12, (58 - (18 + (i * 7) % 12)) * k
-                d.polygon([(px_, py_), (px_ - 4 * k, py_ + 6 * k), (px_ + 4 * k, py_ + 6 * k)], fill=snow)
+            for row, (base, tall, colour) in enumerate(((60, 20, haze), (64, 26, col))):
+                for i in range(7):
+                    x = (i + 0.5 + row * 0.5) / 7 * W % W
+                    y = (base - tall - (i * 7 + row * 3) % 9) * k
+                    half = (base * k - y) * 1.15
+                    d.polygon([(x - half, base * k), (x, y), (x + half, base * k)], fill=colour)
+                    d.polygon([(x, y), (x + half, base * k), (x + half * 0.2, base * k)], fill=_mix(colour, BLACK, 0.14))
+                    s = half * 0.26
+                    d.polygon([(x - s, y + s * 0.87), (x, y), (x + s, y + s * 0.87), (x + s * 0.4, y + s * 0.6),
+                               (x, y + s * 1.1), (x - s * 0.5, y + s * 0.6)], fill=_mix(colour, WHITE_, 0.8))
+                d.rectangle([0, base * k, W, h], fill=colour)
         elif kind == "waves":
             d.rectangle([0, 56 * k, W, h], fill=col)
-            for row in range(3):
-                y = (59 + row * 4) * k
-                for x in range(0, W, round(12 * k)):
-                    d.arc([x, y, x + 8 * k, y + 3 * k], 200, 340, fill=_mix(col, (255, 255, 255), 0.5),
-                          width=max(1, round(0.5 * k)))
+            d.rectangle([0, 56 * k, W, 57.4 * k], fill=_mix(col, bottom, 0.45))
+            d.rectangle([0, 64 * k, W, h], fill=_mix(col, WHITE_, 0.14))
+            foam = _mix(col, WHITE_, 0.62)
+            for row in range(4):
+                y = round((59 + row * 3.4) * k)
+                for i in range(W // max(1, round(14 * k)) + 1):
+                    x = i * 14 * k + (row * 5 + (i * 7) % 5) * k
+                    d.line([(x, y), (x + (3 + (i + row) % 4) * k, y)], fill=foam)
         elif kind == "dunes":
-            pts = [(0, h)] + [(x, (58 + 5 * math.sin(x / (30 * k)) + 2 * math.sin(x / (11 * k))) * k)
-                              for x in range(0, W + 1, 4)] + [(W, h)]
-            d.polygon(pts, fill=col)
+            _ridge(d, W, h, k, 55, 4, 38, haze, 60)
+            _ridge(d, W, h, k, 60, 4, 27, col)
         elif kind == "city":
-            for i in range(30):
-                bw, bh = (6 + (i * 5) % 7) * k, (14 + (i * 13) % 26) * k
-                x = i * W / 30
-                d.rectangle([x, 66 * k - bh, x + bw, h], fill=col)
-                for wy in range(round(66 * k - bh + 2 * k), round(64 * k), max(2, round(4 * k))):
-                    d.point((x + bw / 2, wy), fill=_mix(col, (255, 230, 150), 0.6))
+            for row, colour in enumerate((haze, col)):
+                for i in range(22):
+                    bw, bh = (8 + (i * 5 + row * 3) % 8) * k, (12 + (i * 13 + row * 7) % 24 - row * 4) * k
+                    x = (i + row * 0.5) / 22 * W
+                    d.rectangle([x, 68 * k - bh, x + bw, h], fill=colour)
+                    d.rectangle([x + bw * 0.7, 68 * k - bh, x + bw, h], fill=_mix(colour, BLACK, 0.12))
+                    if row:
+                        for wy in range(round(68 * k - bh + 2 * k), round(66 * k), max(3, round(4 * k))):
+                            for wx in (0.2, 0.45):
+                                if (i + wy) % 3:
+                                    d.rectangle([x + bw * wx, wy, x + bw * wx + 1, wy + 1], fill=_mix(colour, (255, 230, 150), 0.7))
     elif layer == "near":
         kind, col = t["near"]["kind"], c(t["near"]["colour"])
         ground = c(t["ground"])
-        for i in range(12):
-            x = (i / 12) * W + ((i * 29) % 13) * k
-            r = (8 + (i * 5) % 6) * k
-            if kind == "trees":
-                d.rectangle([x - 1.5 * k, 62 * k - r * 0.2, x + 1.5 * k, 72 * k], fill=(110, 76, 52))
-                d.ellipse([x - r, 62 * k - r * 1.8, x + r, 62 * k], fill=col)
-            elif kind == "pines":
-                d.rectangle([x - k, 64 * k, x + k, 72 * k], fill=(96, 66, 46))
-                d.polygon([(x, 62 * k - r * 2.2), (x - r, 66 * k), (x + r, 66 * k)], fill=col)
-            elif kind == "rocks":
-                d.ellipse([x - r * 0.7, 66 * k - r * 0.6, x + r * 0.7, 72 * k], fill=col)
-            elif kind == "flowers":
-                for j in range(4):
-                    fx = x + (j - 2) * 3 * k
-                    d.line([(fx, 72 * k), (fx, 67 * k)], fill=(70, 130, 70), width=max(1, round(0.5 * k)))
-                    d.ellipse([fx - k, 66 * k - k, fx + k, 66 * k + k], fill=col)
-            elif kind == "shells":
-                d.pieslice([x - 2 * k, 90 * k, x + 2 * k, 94 * k], 180, 360, fill=col)
-            elif kind == "cactus":
-                d.rectangle([x - 1.5 * k, 56 * k, x + 1.5 * k, 72 * k], fill=col)
-                d.rectangle([x + 1.5 * k, 62 * k, x + 4 * k, 63.5 * k], fill=col)
-                d.rectangle([x + 2.5 * k, 58 * k, x + 4 * k, 63 * k], fill=col)
-            elif kind == "lampposts" and i % 2 == 0:
-                d.rectangle([x - 0.6 * k, 48 * k, x + 0.6 * k, 72 * k], fill=col)
-                d.ellipse([x - 2 * k, 46 * k, x + 2 * k, 50 * k], fill=(255, 230, 150))
-            elif kind == "reeds":
-                for j in range(5):
-                    rx = x + (j - 2) * 1.5 * k
-                    d.line([(rx, 72 * k), (rx + k, 60 * k)], fill=col, width=max(1, round(0.5 * k)))
+        path = c(t["path"]) if t["path"] else None
+        dim, lit = _mix(ground, BLACK, 0.16), _mix(ground, SUNLIT, 0.26)
         d.rectangle([0, 70 * k, W, h], fill=ground)
-        if t["path"]:
-            d.rectangle([0, 80 * k, W, 96 * k], fill=c(t["path"]))
-        if kind == "shells":
-            for i in range(30):
-                x = (i / 30) * W + ((i * 17) % 9) * k
-                d.pieslice([x - 1.5 * k, 84 * k, x + 1.5 * k, 87 * k], 180, 360, fill=col)
+        d.line([(0, 70 * k), (W, 70 * k)], fill=lit)
+        _tufts(d, W, k, 72, 79 if path else 99, 150 if path else 110, dim if path else _mix(ground, BLACK, 0.08))
+        _tufts(d, W, k, 72, 79 if path else 99, 60 if path else 40, lit, 5)
+        if path:
+            d.rectangle([0, 80 * k, W, 96 * k], fill=path)
+            d.rectangle([0, 80 * k, W, 80 * k + max(1, round(0.5 * k))], fill=_mix(path, BLACK, 0.2))
+            d.line([(0, 96 * k), (W, 96 * k)], fill=_mix(path, WHITE_, 0.3))
+            for i in range(110):                                # pebbles and scuffs
+                x, y = ((i * 6151) % 9973) / 9973 * W, (82 + (i * 29) % 13) * k
+                d.rectangle([x, y, x + 1 + i % 2, y], fill=_mix(path, BLACK if i % 3 else WHITE_, 0.16))
+            d.rectangle([0, 96 * k + 1, W, h], fill=dim)
+            for i in range(W // max(1, round(9 * k)) + 1):      # grass growing over the path's edges
+                x = i * 9 * k + ((i * 5) % 7) * k
+                d.polygon([(x - 2 * k, 80 * k + 1), (x - k, 78 * k), (x, 80 * k), (x + k, 77.4 * k), (x + 2 * k, 80 * k + 1)],
+                          fill=dim if i % 2 else ground)
+                d.polygon([(x + 3 * k, 96 * k + 2), (x + 4 * k, 94.4 * k), (x + 5 * k, 96 * k + 2)], fill=dim)
+        for i in range(12):
+            x = (i + 0.5) / 12 * W + ((i * 29) % 13 - 6) * k
+            r = (8 + (i * 5) % 6) * k
+            by = (73.5 + (i * 3) % 4) * k
+            if kind == "trees":
+                _tree(d, x, by, r * 1.15, k, col, ground)
+                bx = x + (22 + (i * 11) % 9) * k                 # and a bush between them
+                _blobs(d, bx, by + k, 3.4 * k, ((0, 0, 1.0), (-1.0, 0.3, 0.75), (1.0, 0.3, 0.7)), _mix(col, BLACK, 0.24))
+                _blobs(d, bx, by + k, 3.4 * k, ((-0.2, -0.2, 0.75), (-1.0, 0.2, 0.5)), col)
+            elif kind == "pines":
+                d.ellipse([x - r * 0.8, by - 1.2 * k, x + r * 0.8, by + 1.2 * k], fill=_mix(ground, BLACK, 0.22))
+                d.rectangle([x - k, by - 5 * k, x + k, by], fill=(96, 66, 46))
+                for j, (wide, y0) in enumerate(((1.0, 0.0), (0.8, 0.55), (0.58, 1.1))):
+                    yb, yt = by - 3 * k - y0 * r, by - 3 * k - y0 * r - r * 1.1
+                    d.polygon([(x, yt), (x - r * wide, yb), (x + r * wide, yb)], fill=col)
+                    d.polygon([(x, yt), (x + r * wide, yb), (x + r * wide * 0.15, yb)], fill=_mix(col, BLACK, 0.2))
+                    d.line([(x, yt), (x - r * wide, yb)], fill=_mix(col, SUNLIT, 0.25))
+            elif kind == "rocks":
+                d.ellipse([x - r * 0.8, by - 0.8 * k, x + r * 0.8, by + 1.4 * k], fill=_mix(ground, BLACK, 0.22))
+                d.chord([x - r * 0.7, by - r * 0.9, x + r * 0.7, by + r * 0.5], 180, 360, fill=col)
+                d.chord([x + r * 0.05, by - r * 0.7, x + r * 0.7, by + r * 0.5], 180, 360, fill=_mix(col, BLACK, 0.2))
+                d.arc([x - r * 0.7, by - r * 0.9, x + r * 0.7, by + r * 0.5], 190, 280, fill=_mix(col, WHITE_, 0.4))
+            elif kind == "flowers":
+                for j in range(7):
+                    fx, fy = x + ((j * 17 + i * 5) % 31 - 15) * k, (73 + (j * 5 + i) % 6) * k
+                    d.line([(fx, fy), (fx, fy - 3 * k)], fill=_mix(ground, BLACK, 0.3))
+                    d.rectangle([fx - k, fy - 4.4 * k, fx + k, fy - 2.6 * k], fill=col if j % 3 else _mix(col, WHITE_, 0.5))
+                    d.point((fx, fy - 3.5 * k), fill=(250, 220, 110))
+            elif kind == "shells":
+                for j in range(3):
+                    sx, sy = x + (j * 19 - 16) * k, (84 + (j * 7 + i * 3) % 10) * k
+                    d.pieslice([sx - 2 * k, sy - 2 * k, sx + 2 * k, sy + 2 * k], 180, 360, fill=col)
+                    d.line([(sx - 2 * k, sy), (sx + 2 * k, sy)], fill=_mix(col, BLACK, 0.25))
+                    d.line([(sx, sy - 2 * k), (sx, sy)], fill=_mix(col, WHITE_, 0.5))
+            elif kind == "cactus":
+                d.ellipse([x - 4 * k, by - k, x + 5 * k, by + k], fill=_mix(ground, BLACK, 0.2))
+                for box in ([x - 1.8 * k, by - 17 * k, x + 1.8 * k, by], [x + 1.8 * k, by - 11 * k, x + 5 * k, by - 9 * k],
+                            [x + 3.2 * k, by - 15 * k, x + 5 * k, by - 9 * k], [x - 4.6 * k, by - 8 * k, x - 1.8 * k, by - 6 * k],
+                            [x - 4.6 * k, by - 12 * k, x - 3 * k, by - 6 * k]):
+                    d.rounded_rectangle(box, radius=round(0.8 * k), fill=col)
+                d.line([(x - 0.8 * k, by - 16 * k), (x - 0.8 * k, by - k)], fill=_mix(col, SUNLIT, 0.3))
+                d.line([(x + 1.2 * k, by - 16 * k), (x + 1.2 * k, by)], fill=_mix(col, BLACK, 0.2))
+            elif kind == "lampposts" and i % 2 == 0:
+                d.ellipse([x - 3 * k, by - 0.8 * k, x + 3 * k, by + 0.8 * k], fill=_mix(ground, BLACK, 0.22))
+                d.rectangle([x - 0.7 * k, by - 25 * k, x + 0.7 * k, by], fill=col)
+                d.rectangle([x - 1.6 * k, by - 2 * k, x + 1.6 * k, by], fill=col)
+                d.ellipse([x - 4.5 * k, by - 31 * k, x + 4.5 * k, by - 22 * k], fill=(255, 236, 170, 70))
+                d.ellipse([x - 2.2 * k, by - 28.6 * k, x + 2.2 * k, by - 24.4 * k], fill=(255, 236, 170))
+                d.rectangle([x - 2.6 * k, by - 29.4 * k, x + 2.6 * k, by - 28.4 * k], fill=col)
+            elif kind == "reeds":
+                for j in range(6):
+                    rx = x + (j - 3) * 1.6 * k
+                    d.line([(rx, by), (rx + k, by - (10 + j % 3 * 2) * k)], fill=col)
+                    if j % 2:
+                        d.rectangle([rx + k - 1, by - (13 + j % 3 * 2) * k, rx + k, by - (10 + j % 3 * 2) * k], fill=(120, 84, 56))
     return im
 
 
@@ -481,7 +702,7 @@ def _frame(pet, now, t, w, h, moving, hud=False, bubble=None):
         carrying = pet.act.name == "fetch" and pet.act.data.get("stage") == "bring"
         pose, face = dog.pose_for(pet.act.name, pet.act.age(now), t, moving or walking, ball=carrying)
     layer, (ox, oy) = dog.draw(pose, face, q, pet.grown(), pet.seed % len(dog.COATS))
-    if pet.face < 0:
+    if pet.face < 0 and not walking:      # out on a walk it always heads the way the ground goes by
         from PIL import ImageOps
         layer = ImageOps.mirror(layer)
         ox = dog.LAYER_W - ox
@@ -492,8 +713,12 @@ def _frame(pet, now, t, w, h, moving, hud=False, bubble=None):
     d.ellipse([px - shadow_w, GROUND * k - 2 * q + lift * 0.05, px + shadow_w, GROUND * k + 2 * q],
               fill=(40, 24, 10, max(30, int(70 - lift * 2))))
     if walking:                                       # the lead, up to your hand
-        nx = px + 11 * q * pet.face                   # from the collar, behind the dog
-        d.line([(nx, (GROUND - 24 * s) * k), (w, 18 * k)], fill=(170, 40, 40, 255), width=max(1, round(0.8 * k)))
+        lk = dog.Look(pet.grown())                    # from the collar, up and back to you, with a little slack
+        x0, y0 = px + 0.25 * lk.rx * q, GROUND * k - (lk.leg + 2.6 + lk.ry + pose["lift"]) * q
+        x1, y1 = x0 - 46 * k, -2 * k
+        line = [(x0 + (x1 - x0) * u, y0 + (y1 - y0) * u + 9 * k * math.sin(math.pi * u) * (1 - u)) for u in
+                (i / 12 for i in range(13))]
+        d.line(line, fill=(196, 62, 52, 255), width=max(1, round(0.6 * k)))
 
     im.paste(layer, (lx, ly), layer)
     if pet.asleep() and abs(pet.x - brain.BED_X) < 0.03:
@@ -524,10 +749,9 @@ def _frame(pet, now, t, w, h, moving, hud=False, bubble=None):
     if place and place["extras"]:
         _weather(d, place["extras"], w, h, k, t)
 
-    t_ = tint(hour)
-    if t_ and not walking:
-        im = ImageChops.multiply(im, _flat(w, h, t_))
-        im = ImageChops.screen(im, _glow(w, h))
+    light = None if walking else _light(w, h, hour)
+    if light:
+        im = ImageChops.multiply(im, light)
     if hud:
         _hud(ImageDraw.Draw(im, "RGBA"), pet, w, k)
     if bubble:
@@ -536,15 +760,26 @@ def _frame(pet, now, t, w, h, moving, hud=False, bubble=None):
 
 
 @lru_cache(maxsize=2)
-def _glow(w, h):
-    """The lamp's light at dusk and at night, added over the dimmed room."""
+def _light(w, h, hour):
+    """What the hour's light does to the room, as a picture to multiply it by: nothing by day; at dusk
+    and at night the room dims, and the lamp lights the wall round it and a pool of floor, in steps."""
+    when = phase(hour)
+    if when == "day":
+        return None
     k = h / 100
-    im = Image.new("RGB", (w, h), (0, 0, 0))
+    night = when == "night"
+    im = Image.new("RGB", (w, h), (116, 126, 184) if night else (236, 204, 180))
     d = ImageDraw.Draw(im)
+    steps = (((150, 152, 192), (194, 180, 188), (240, 222, 198)) if night else
+             ((242, 214, 190), (248, 226, 202), (255, 242, 222)))
     lx = LAMP_X * w
-    for i, r in enumerate((26, 18, 11)):
-        c = (14 + i * 10, 9 + i * 7, 1 + i * 2)
-        d.ellipse([lx - r * k, (19 - r * 0.8) * k, lx + r * k, (19 + r * 0.8) * k], fill=c)
+    for (rx, ry), c in zip(((34, 27), (24, 19), (14, 11)), steps):           # on the wall
+        d.ellipse([lx - rx * k, (20 - ry) * k, lx + rx * k, min(FLOOR, 20 + ry) * k], fill=c)
+    for (rx, ry), c in zip(((52, 13), (37, 9), (22, 5.5)), steps):           # on the floor
+        d.ellipse([lx - rx * k, max(FLOOR, 72 - ry) * k, lx + rx * k, (72 + ry) * k], fill=c)
+    d.polygon(_lamp_shade(w, k), fill=(255, 255, 255))
+    box = _window_box(w, k)
+    d.rectangle(box, fill=(232, 236, 255) if night else (255, 246, 240))
     return im
 
 
@@ -556,7 +791,7 @@ def _hud(d, pet, w, k):
     x0 = w - 5 * u - (7 * u + 5 * (pip_w + gap))
     y0 = 4 * u
     d.rounded_rectangle([x0 - 3 * u, y0 - 3 * u, w - 3 * u, y0 + 3 * line - 2 * u], radius=3 * u,
-                        fill=(36, 28, 22, 120))
+                        fill=(60, 44, 32, 84))
     for i, (icon, v) in enumerate((("bowl", 100 - pet.hunger), ("ball", pet.happy), ("bolt", pet.energy))):
         x, cy = x0, y0 + i * line + 2 * u
         if icon == "bowl":
@@ -602,8 +837,3 @@ def _bubble(d, b, w, h, k):
     if not b["thought"]:              # the tail joins the box without a line across it
         bx = max(x0 + 4 * k, min(x1 - 4 * k, tx))
         d.polygon([(bx - 2.5 * k + u, y1 - u), (bx + 2.5 * k - u, y1 - u), (bx, y1 + 1.2 * k)], fill=PAPER)
-
-
-@lru_cache(maxsize=4)
-def _flat(w, h, colour):
-    return Image.new("RGB", (w, h), colour)
