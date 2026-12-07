@@ -1,10 +1,13 @@
 # my-pet
 
 A Bernese mountain dog puppy that lives in your terminal, in pixel art. It walks around its room, eats, sleeps, plays fetch, goes for
-walks, grows up, and learns tricks through a training plan. Its mind is Claude Haiku: it decides
-what the dog wants to do, thinks out loud in little bubbles, remembers its days, grows a personality,
-and takes in what you say to it the way a dog would. When it longs for something it cannot do yet, it
-teaches itself: a new thing to do, or a new place to go.
+walks, grows up, and learns tricks through a training plan. What it does is decided in code, by a
+small dog brain of drives, triggers, boredom and what it has learned by reward. It understands only
+the words it has learned, and the tone of your voice. It notices whether you are paying attention,
+remembers what happened (and forgets, slowly), and greets you when you come back. Claude Haiku narrates: it puts the dog's state
+into little thought bubbles, hears the tone of what you say to it, and describes who the dog has become. Now and
+then the dog longs for something new that grows out of what it already knows, and teaches itself: a
+new thing to do, or a new place to go.
 
 ```bash
 ./pet
@@ -24,17 +27,24 @@ signed in.
 | `p` | Play fetch. |
 | `w` | Go for a walk in the park. |
 | `s` | Send it to bed. |
-| `t` | Train the trick in focus: one session. |
+| `t` | Train the trick in focus: give its cue, and the dog tries once. |
+| `r` | Give a treat: a reward for the try just made, or for whatever it is doing. |
+| `g` | Praise it ("good dog!"): a reward, worth about as much as a treat. |
 | `←` `→` | Pick which open trick to train. |
 | `1`–`9` | Ask for a trick it knows. |
 | space | Pet it. So does a click on the dog. |
 | return | Talk to it. Return again says it; esc lets it go. |
-| `i` | Who your dog has become, in its mind's words. So does a click on its name. |
+| `i` | Who your dog has become, in its mind's words, its bond with you, and the words it knows with how well. So does a click on its name. |
 | `l` | Show or hide the log on the right: its thoughts and what its mind did. |
 | `,` | Settings: the dog's name, the model, how often it thinks, how much it learns, the mind on or off. So does a click on the model at the top right. |
 | `q` | Leave (so does ctrl-c). It saves, and time goes on while you are away. |
 
-The buttons on the screen can be clicked too, and so can the tricks it knows.
+The buttons on the screen can be clicked too, and so can the tricks it knows. Treat and Praise
+buttons appear next to Train while a try is waiting for its reward.
+
+Every key and click, typing included, tells the dog you are there (see Your attention). Where the
+terminal reports focus (Ghostty, kitty and most others do), switching to another window tells it you
+have looked away.
 
 ## The screen
 
@@ -76,7 +86,7 @@ at once and is saved in `~/.my-pet/settings.json`; the name is saved with the do
 | Model | `haiku` | `←` `→` go through haiku, sonnet and opus. A bigger model costs more a call. |
 | Thoughts an hour | 30 | Most calls of its own an hour, 0 to 120. Your chat is always answered. |
 | New things a day | 3 | Most it may teach itself in a day, 0 to 20. |
-| Mind | on | Off: no Claude; the dog lives on its own simple habits. |
+| Mind | on | Off: no Claude. The dog lives and chooses just the same; its thoughts shrink to a few plain ones. |
 | Side panel | on | The thoughts and log column on the right. |
 
 An environment variable (`MY_PET_MODEL`, `MY_PET_THOUGHTS_PER_HOUR`, `MY_PET_LEARN_PER_DAY`) wins over the
@@ -86,21 +96,187 @@ run; turning it on in Settings brings it back.
 ## Training
 
 The plan is [mypet/plan.toml](mypet/plan.toml), worked top to bottom: Sit and Spin first, then the
-tricks that build on them, and some only once the dog is a young dog or grown. Each press of `t` is
-one session: the dog plays the trick as well as it can at its level (a fumble at first, then slowly,
-then cleanly), and then it rests for 4 minutes before the next one. A level takes a set number of
-sessions. At level 2 a trick shows up at the bottom right and opens the tricks after it; at the top level
-it is mastered. A starving or worn-out dog will not train.
+tricks that build on them, and some only once the dog is a young dog or grown.
 
-Change the plan freely: add a trick, change the numbers or the rest time. A mistake in the file is
-explained in words when the game starts.
+Training is trials. Each press of `t` says the trick's name and the dog tries. A new trick works about
+one try in ten, by luck; after that it works about as often as the trick is strong. Reward a try that
+worked, within a few seconds, with a treat (`r`) or praise (`g`), and the trick grows stronger. A try
+you asked for that worked and got nothing weakens it a little (extinction; a show-off of its own
+accord does not count), so a trick you keep asking for and never
+reward slips; rewards bring it back faster than it was first learned. Rewarding a try that did not
+quite work helps a little (shaping). Whether it fumbles, does it slowly or does it cleanly follows the
+trick's strength. A typical dog finds praise worth nearly as much as a treat; a food-minded one less.
+Offered both at once, your praise one way and the bowl the other (the maze test in Cook et al. 2016), a
+typical dog goes to you a little under half the time. Treats and praise in training are good things
+from you, so they also build the bond (see You and your dog).
+
+Five tries make a session, and then it rests for 4 minutes. Sessions spread out learn more: a session
+6 hours or more after the last one of that trick counts fully, one straight after about half (spaced
+beats massed, Meyer & Ladewig 2008). The strength is shown as levels: at level 2 a trick shows up at the
+bottom right and opens the tricks after it; at the top level it is mastered. A starving or worn-out dog
+will not train. A trick's name becomes a word it knows once it has been rewarded after hearing it, and
+then saying it (return, then "sit") asks for the trick.
+
+In the plan, `sessions` now sets how hard a trick is: the more sessions listed, the slower it is
+learned (about three rewarded tries for each, at full spacing, to master it). Change the plan freely:
+add a trick, change the numbers or the rest time. A mistake in the file is explained in words when the
+game starts. A `pet.json` from before trials keeps each trick at the same level.
+
+## Learning by reward
+
+[mypet/learn.py](mypet/learn.py) keeps a Rescorla–Wagner table (Rescorla & Wagner 1972), the standard
+model of how animals learn what predicts what. A cue is anything the dog notices: a word, a key you
+pressed (the bowl being filled, the lead), a fresh smell, the time of day, where it is in the room,
+what it was doing.
+An outcome is food (1.0), praise or touch (0.9), play (0.9), a walk (1.0), or being scolded (−0.6).
+When an outcome comes, the cues of the last 15 seconds learn a share of the surprise, so cues heard
+together share what they predict, and a cue nothing follows loses a little.
+
+This is how it learns words, and what it anticipates. Say "walk" and then press `w`, a few times, and
+"walk" alone makes it excited and sends it to the door to wait for you. Rewarding something it did of
+its own accord makes it do that more. What it has learned is the learned value in how it chooses.
+
+## Its nose
+
+Smell is a dog's main sense, though about three-quarters of dog-cognition studies test what dogs see
+(Horowitz & Franks 2020). [mypet/nose.py](mypet/nose.py) keeps a scent map along the room. Some spots
+always smell faintly and familiarly: its bed of itself, your chair of you, the door of outside. On top
+of that, things leave smells that fade over minutes to hours: a filled bowl smells of food (and still a
+little once licked clean, half gone every 20 minutes), a pat leaves a little of you where it was petted
+(30 minutes), a treat a few crumbs, the ball the spot it landed (15 minutes), and a walk or a visit
+brings the park, or the place, home to the door on its fur (an hour).
+
+What draws the nose is what is new. Sniffing goes to the newest, strongest smell in the room, and
+wandering heads that way as often as the smell pulls. Each bout of sniffing takes in about half of
+what is new about a smell, so a fresh one draws two or three visits and then is old news; after an
+hour it is half new again, and a new smell laid on an old one is partly new. A smell that reaches its
+nose is a cue it learns from, like a word, so a bowl that smells of food comes to promise dinner and a
+hungry dog goes to it sooner. A smell it has sniffed out is something it has known, so a wish may grow
+from it. Nothing is drawn for smells; you see them in what the dog does, and the thought may mention
+one. The map is kept in `pet.json`; an older file starts with just the room's own smells.
+
+## What you say
+
+The dog understands only the words it has learned and its own name. A new puppy knows only its name.
+Your sentence goes to Haiku once, to hear its tone: friendly, stern, excited, soothing or neutral,
+and nothing about what it means (dogs take in intonation apart from the words, Andics et al. 2016).
+What the dog does is decided in code from the known words and the tone: a walk word sends it to the
+door, a food word to its bowl, a play word into a play bow, a trick's name into the trick, a stern
+voice makes it shrink away, a warm one brings it to you wagging, and anything else gets a head tilt.
+Then Haiku may put a thought to it, told only what the dog caught, such as `[friendly] … walk …
+Bruno`, never your sentence. A stern voice teaches the words in it that they mean a scolding, and a
+warm one is a small praise, so "no" and "good" come to mean something too. Your sentence itself is
+written to the journal, as before.
+
+How many words it can ever hold is one of its traits: most dogs a few dozen at most, a rare one
+hundreds. Once full, a new word can only take the place of one it hardly knows. With no mind, the tone
+is guessed from the punctuation alone (! is excited, ? is friendly), and the rest works the same.
+
+## Your attention
+
+Dogs go by whether you can see them, not by what you think: they take forbidden food more when their
+person is not looking, and there is no good evidence they reason about what a person believes (Call et
+al. 2003; Huber & Lonardo 2023 review). The dog here knows one thing about you: whether you are
+attending. You are, for a minute after any key or word, unless the terminal says the window has lost
+focus. Begging and showing off pull about four times as hard while you attend; sneaking to the bowl
+pulls about four times as hard while you don't. A sneak is quiet: it creeps to the bowl, tail low, and
+licks it. If the bowl still smells of food, there are scraps, a small meal, and it learns that sneaking
+pays. Nothing in the game stands for what you think or believe.
+
+## What it remembers
+
+The dog remembers what happened as records ([mypet/episodes.py](mypet/episodes.py)): what, where, who
+with, what came of it (food, praise, play, a walk, a scolding, or nothing), and how strongly it was felt
+(how stirred up it was, plus how good or bad the outcome). The dog makes these itself, in code; Haiku
+no longer chooses what to remember.
+
+- **Fading.** Each memory's strength halves over a half-life: about 2 hours for something hardly felt,
+  up to about 22 hours for something felt fully. A passing smell is gone in a day; a walk is not. Dogs'
+  memory of an event weakens with delay (Fugazza et al. 2016), and what is strongly felt sticks better
+  (McGaugh 2004).
+- **The same again.** The same thing again within 10 minutes (petting, say) strengthens the one memory
+  rather than making many.
+- **Sleep.** After 5 minutes or more of sleep, the memories made since the last sleep are firmed up
+  once and fade half as fast after (Kis et al. 2017: dogs that slept after learning did better). The
+  strongly felt ones that had an outcome are gone over again, which teaches the table of what predicts
+  what a little more, the way the brain replays the day in sleep (Wilson & McNaughton 1994, in rats).
+- **Words.** When a memory made in the last minute has no words yet, the next thought's prompt is told
+  of it, and that thought becomes its caption, for the log and for the description of who the dog is. The caption changes nothing about the record.
+
+At most 200 records are kept, and anything fainter than 0.03 is forgotten.
+
+## You and your dog
+
+The dog has a bond with you, from 0 to 1, that starts at 0.3 for a puppy. Each good thing that comes
+from you (a meal, a treat, praise, a pat, a game, a walk, a warm voice) moves it a little toward 1, and
+a scolding a little toward 0. Scraps it sneaks from the bowl do not count: they did not come from you.
+A closer bond makes it want to be near you a little more.
+
+When you come back after 10 minutes or more (the first key after a while, focus back on the window, or
+opening the game), it greets you: it runs to you, wags, jumps up, whines and leans in, as strongly as the
+time apart and the bond say. The greeting grows with time apart and levels off after about two hours:
+dogs greeted their person more after 2 hours apart than after 30 minutes, but not more after 4 than
+after 2 (Rehn & Keeling 2011). Dogs treat their person as a secure base (Topal et al. 1998).
+
+How much it minds being left (separation distress) is one of its traits; a Bernese, moderately. A dog
+high in it feels lonely sooner when nobody is about, loses more spirit while you are away, and greets
+you harder.
 
 ## The mind
 
-Now and then the game asks Claude Haiku what the dog wants next and what it is thinking. When you
-talk to it, Haiku decides what a dog would make of it: a sound, a thought, maybe the trick you asked
-for or the walk you offered. While the dog sleeps, its mind goes over what it remembers and says who
-it has become.
+The dog's choices are made in code ([mypet/canine.py](mypet/canine.py)), not by Claude. Now and then
+the game asks Claude Haiku to put what the dog is doing, and why, into a thought of at most 8 words.
+When you talk to it, Haiku hears the tone, and words a thought from what the dog caught (see What you
+say). While the dog sleeps, its mind looks at the dog's traits, its bond with you and its strongest
+memories now (see What it remembers) and says who it has become. That description is shown to you (`i`) and never goes
+back into any prompt, so it cannot steer the dog.
+
+The thoughts in English are the game's conceit, not dog science. A dog does not think in sentences;
+the bubble is a narration of its state (what it chose, the drive behind it, what is around), written
+by a language model. With the mind off, or `claude` missing, the whole dog still works: it chooses,
+learns, smells, remembers, greets you and answers what you say. Only the worded thoughts go, replaced by
+a few plain ones from a list.
+
+### How it chooses
+
+Each thing the dog can do of its own accord (nap, wander, sniff, sit, lie down, watch the window,
+invite play, beg for food, sneak to the bowl, cuddle, show off, sulk, zoomies, wait at the door, and
+anything it taught itself) competes
+for the body. When the body is free, the one worth most wins:
+
+```
+value = drive x trigger x (1 - boredom) + learned value
+```
+
+- **Drive** comes from its needs and feelings: hunger pulls toward the bowl, tiredness toward bed,
+  wanting its person toward a cuddle, energy and play toward zoomies.
+- **Trigger** is what is there now: daylight at the window, its person having just done something,
+  whether you are attending, a trick it knows, being stirred up, a new smell, a bowl that smells of food.
+- **Boredom** rises while a behaviour runs and fades (half-life 3 minutes) once it stops, so it moves
+  on. This is Blumberg's "level of interest" from his MIT dog Silas (1996).
+- **Learned value** comes from learning by reward: what doing this has been followed by before, and what
+  the cues around it now (a word just heard, the time of day, the place it would go) predict about what
+  it goes after. A dog scolded for something learns a negative value for it. Waiting at the door is
+  worth little until it has learned when walks come.
+
+Hunger and tiredness pull harder and harder near the end of their range. Near starving or exhausted
+they win even at full boredom, so a starving dog begs and an exhausted one naps with no special rule.
+One fixed rule is kept: at night (10 pm to 6 am, by your clock) a dog with less than 70 energy goes to
+bed, so its day follows yours.
+Each choice and its reasons are written to the journal (`decide`).
+
+### Its own traits
+
+Each dog draws its own traits from its seed, on top of the Bernese temperament: reactivity,
+sociability, boldness, food against praise, how much it minds being left, and how many words it could
+ever learn. A Bernese leans
+sociable. The vocabulary is long-tailed: most dogs could learn a few dozen words at most, and about
+one in a few hundred over 150 (after Fugazza et al. 2021). The traits change the drives (a sociable dog
+cuddles more, a food-minded one begs sooner, a reactive one is stirred more) and drift slowly with
+what happens: petting makes it a little more social, play and walks a little bolder. A puppy is
+shaped about three times as fast. They are kept in `pet.json`; an older file gets the traits its seed
+gives (one from before separation distress keeps its other traits and gets that one from its seed).
+The vocabulary capacity is how many words it can ever hold (see What you say).
 
 ### When it thinks
 
@@ -114,54 +290,78 @@ Haiku is the dog's cortex, the part that puts things into words. A lower brain
 - **A cooldown.** A grown dog has at least 40 seconds between its own thoughts. Left alone, it thinks
   every 2.5 to 5 minutes. A puppy is stirred 1.6 times as much and thinks 1.6 times as often. It
   settles down as it grows, the way Berners do.
-- **Feelings.** Its strongest urge is passed to Haiku and leads what it does alone: seeking, play,
-  being near you, loneliness or rest. These are after Panksepp's mammal emotion systems. As a
-  Bernese, it leans toward being near you.
+- **Feelings.** Seeking, play, being near you, loneliness and rest feed the drives it chooses from.
+  These are after Panksepp's mammal emotion systems. As a Bernese, it leans toward being near you.
 - **Naps.** Dogs sleep in bouts through the day. Left alone for 5 minutes after 25–45 minutes awake,
   it naps for 15–35 minutes. Asleep it has no thoughts of its own.
 - **A hard cap.** It makes at most 30 calls of its own an hour (`MY_PET_THOUGHTS_PER_HOUR`). Your
-  chat is always answered.
+  chat is always answered. A thought it lets go by changes nothing it does.
 
-In a simulated hour with a stand-in that always answered "zoomies", the old worst case:
+In a simulated hour with a stand-in narrator, five seeds each, measured again after the attention,
+memory and greeting changes (7 December 2026; feed, pet, walk and play twice each, evenly spread):
 
 | Dog | Left alone | You feed, pet, walk and play with it 8 times |
 |---|---|---|
-| Puppy | 17 calls | 26 calls |
-| Grown | 10 calls | 16 calls |
+| Puppy | 16–20 calls | 25–29 calls |
+| Grown | 9–13 calls | 14–19 calls |
 
-Before this, one real run made about 10 calls in 75 seconds, each answer setting off the next.
+Before the lower brain, one real run made about 10 calls in 75 seconds, each answer setting off the next.
 
 The research it leans on:
 - Lucas et al. 1977 (PubMed 203958): pointer dogs' sleep, a cycle of about 83 minutes.
 - Kis et al. 2017 and Iotchev & Kis 2017: sleep after learning helps dogs remember.
 - Meyer & Ladewig 2008: spaced training.
+- Rescorla & Wagner 1972: learning what predicts what. Bouton 2004: extinction is not forgetting.
+- Andics et al. 2016: dogs take in words and intonation apart.
 - Cook et al. 2016: the caudate responds to praise much as to food.
+- Blumberg 1996 (MIT): action selection from drives, triggers and a level of interest.
+- Jones & Gosling 2005, Fratkin et al. 2013: dog personality traits, fairly stable but not fixed.
+- Scott & Fuller 1965: puppies are shaped most in their early weeks.
+- Fugazza et al. 2021: a rare few dogs learn hundreds of words. Fugazza et al. 2016: dogs' memory of
+  an event fades with delay. McGaugh 2004: what is strongly felt is remembered better.
+- Call et al. 2003, Huber & Lonardo 2023: dogs track whether you can see them, not what you believe.
+- Topal et al. 1998: the person as a secure base. Rehn & Keeling 2011: greetings after time apart.
+- Wilson & McNaughton 1994: the day replayed in sleep (rats).
+- Horowitz & Franks 2020: smell is the dog's main sense, and most studies test sight instead.
+- Thompson & Spencer 1966: habituation wears off with time.
 - Hecht et al. 2019 and MacLean et al. 2019: brains and behaviour differ by breed.
 
 The numbers are my choices, not measurements. The Bernese temperament comes from breed descriptions,
-not studies. The docstring in `canine.py` says which idea came from where.
+not studies. The docstrings in `canine.py`, `brain.py` and `episodes.py` say which idea came from where.
+The Topal, Rehn & Keeling, Call, McGaugh and Wilson & McNaughton citations are from memory, not from
+papers read while building this.
 
 It goes through the `claude` command and the login you already have. Each call is an ordinary
 `claude -p` run with your full setup: your settings, CLAUDE.md, hooks, tools and MCP servers load as
 they would for any other, and the dog's instructions are appended to Claude Code's system prompt. On
-top of that setup it sends the dog's own prompt: its name, needs, tricks, the last few memories, and
-what you typed. All of it goes to Anthropic.
+top of that setup it sends the dog's own prompt: its name, what it is doing and why, and, for the tone
+call only, what you typed. All of it goes to Anthropic.
 
-Measured once with this setup: about 9 seconds and $0.0105 at list price a call (about 48,000 tokens
-of setup, mostly read from cache after the first). At the simulated 10–26 calls an hour, that is about
-$0.10–0.27 an hour with the window open, and no more than about $0.32 at the hourly cap, plus chat.
-It counts against your Claude usage. That is one measured call times a simulation, not a real bill.
+Measured once with the old "what next" prompt: about 9 seconds and $0.0105 at list price a call
+(about 48,000 tokens of setup, mostly read from cache after the first). The narration prompt is
+shorter but has not been measured; the setup dominates either way. At the simulated 10–30 calls an
+hour, that is roughly $0.10–0.32 an hour with the window open, and no more than about $0.32 at the
+hourly cap, plus chat. It counts against your Claude usage. That is one measured call times a
+simulation, not a real bill.
 
-The code, not the model, has the last word: a starving dog begs for food whatever its mind says, and
-anything the model names that the dog cannot do is made into something it can. Training follows the
-plan exactly. If `claude` is missing or fails three times in a row, the dog lives on its own simple
-habits and the top right of the screen says why. `./pet --no-mind` turns the mind off.
+The code, not the model, decides what the dog does. Haiku's thought cannot change it, and the tone it
+hears is one of five labels; anything else counts as neutral. Training follows the plan and your
+rewards. If `claude` is missing or fails three times in a row, the dog goes on choosing and living
+just the same; only its thoughts shrink to a few plain ones, and the top right of the screen says why.
+`./pet --no-mind` turns the mind off.
 
 ## Teaching itself
 
-Sometimes the dog's mind longs for something that is not on any of its lists: to dig at the rug, to
-chase its tail, to go to the beach. You can offer it too ("want to go to the mountains?"). Then it asks
-Haiku to write the new thing down in a small dog language of its own ([mypet/learned.py](mypet/learned.py)):
+This is the game's playful side, not dog science. Now and then (about one thought in ten may carry
+one) the narrator may name something the dog longs for that is on none of its lists: to dig at the rug,
+to chase its tail, to go to the beach. The wish is kept only if it grows out of something the dog has
+known for itself, such as a behaviour it has done, the park it has been walked in, a smell it has
+sniffed out, or a thing it taught itself before. The code checks two things: that what it names as the
+root is really among its experiences, and that the wish has a word of that root in it (a bigger park
+from the park, digging for a bone from the smell of a bone). That is a crude link, not understanding,
+but it means a dog walked only in the park cannot wish for a beach it has never smelt.
+Chat cannot start a wish. Then it asks Haiku to write the new thing down in a small dog language of
+its own ([mypet/learned.py](mypet/learned.py)):
 
 - **An ability** is two to eight key poses over a few seconds (stand, sit, down, bow, beg or belly-up,
   each tilted, turned, lifted or rolled, with the head, tail and legs set), a tail wag, a sound, where in
@@ -174,8 +374,9 @@ What Haiku writes is never run as code. The game checks it, keeps only what the 
 every number, strips anything that is not plain text, and refuses what it cannot read.
 
 The dog doesn't learn the moment it wishes: it sleeps on it. Soon after, it takes a short nap, and
-the new thing is worked out during that nap, one per nap. When it wakes, it does it. From then on its
-mind can choose it again, or you can ask for it by name.
+the new thing is worked out during that nap, one per nap. When it wakes, it does it. From then on an
+ability competes with its other behaviours, and you can ask for an ability by name once the dog knows
+the word (say it, then reward it).
 
 It learns at most 3 new things a day (`MY_PET_LEARN_PER_DAY` changes that), and a try that fails still
 counts, so the cost stays bounded: at most a few extra calls a day. Press `i` to see what it has taught
@@ -183,17 +384,23 @@ itself.
 
 ## Files
 
-Your dog lives in `~/.my-pet/` (`MY_PET_HOME` moves it): `pet.json` for its body and training,
-`memory.json` for what it remembers and who it is, `learned.json` for what it has taught itself,
-`settings.json` for the settings.
+Your dog lives in `~/.my-pet/` (`MY_PET_HOME` moves it): `pet.json` for its body, training, traits,
+its bond with you, what it has learned by reward (the words it knows among it) and what the room
+smells of; `memory.json` for its memories as records and who it is; `learned.json` for what it has
+taught itself; `settings.json` for the settings. A `memory.json` from before records keeps each old
+line as a record with those words, starting to fade from the day it is opened; a `pet.json` with no
+bond gets one grown from the meals, games and walks it has had.
 `./pet --new` adopts a new puppy and keeps the old files as `.old`. Only one window can have your pet
 open at a time.
 
 | File | What is in it |
 |---|---|
 | `mypet/brain.py` | Needs, what the dog does, training, saving. Draws nothing. |
-| `mypet/canine.py` | The lower brain: when to think, how stirred up it is, its feelings, its naps. |
-| `mypet/mind.py` | The questions to Haiku, and the memory. |
+| `mypet/canine.py` | The lower brain: what it does next, its traits, when to think, how stirred up it is, its feelings, its naps. |
+| `mypet/learn.py` | Learning by reward: what predicts what, and so the words it knows. |
+| `mypet/nose.py` | The scent map: what the room smells of, where, how new it is to the dog. |
+| `mypet/episodes.py` | What it remembers: records of what happened, fading, firmed up in sleep. |
+| `mypet/mind.py` | The questions to Haiku (narration, the tone of what you say, who it has become), and `memory.json`. |
 | `mypet/settings.py` | The settings file: model, limits, mind on or off. |
 | `mypet/learned.py` | The dog language: what Haiku may write, the checker, and the store. |
 | `mypet/dog.py` | The dog as a puppet: parts drawn once, turned at their joints for each pose. |
@@ -209,7 +416,7 @@ open at a time.
 | `--new` | Adopt a new puppy; the old files are kept with `.old` on the end. |
 | `--speed 20` | Run time 20 times faster, for trying things out. |
 | `--blocks` | Draw in half-blocks even in Ghostty or kitty. |
-| `--no-mind` | No Claude: the dog lives on its own simple habits. |
+| `--no-mind` | No Claude: the dog lives and chooses just the same, with plain thoughts. |
 | `--plan FILE` | Use another training plan. |
 | `MY_PET_HOME` | Where the dog's files live (default `~/.my-pet`). |
 | `MY_PET_MODEL` | Which model the mind asks (default `haiku`). |
@@ -223,8 +430,24 @@ open at a time.
   every stage, keys and clicks, and teaching itself with a stand-in for Claude: the checker, the daily
   limit, learning in a nap and doing an ability, visiting a place, and drawing every kind; and the
   lower brain: no chain of thoughts from its own doings, the cooldown, habituation, a puppy against a
-  grown dog, the hourly cap, napping, and going over memories asleep; and the screen: where the bubble goes, the meters, and clicks (45 tests, with the settings file and screen). The whole game has run in a pretend terminal, both as
-  Ghostty and as a plain terminal, and quit cleanly.
+  grown dog, the hourly cap, napping, and going over memories asleep; and the screen: where the bubble goes, the meters, and clicks; and choosing in code: the value formula, boredom, needs winning
+  without a special rule, moving between behaviours when left alone, living without a mind, wishes
+  that must be grounded, chat that cannot pick a want; and traits: seeded, long-tailed vocabulary,
+  drift, saving and old files; and learning: cues sharing what they predict and fading, "walk" sending it
+  to the door after pairings, a new puppy knowing only its name, the sentence reaching only the tone
+  call, a stern "no" learned, the vocabulary cap, chat with no mind, extinction and faster relearning,
+  spaced against massed tries, praise close to food, rewarding what it chose, old save files, and the
+  reward buttons; and the nose: smells fading over a familiar background, sniffing wearing off
+  newness, the bowl and petting leaving smells, sniffing going to the newest smell, smell as a trigger
+  and a cue, more than half of seeking time going to new smells after a walk, saving and old files,
+  and the nose working with no mind; and attention: following keys and focus, a sneak finding scraps,
+  the focus report from the terminal; memory: records, the same thing again, sleep firming up and going
+  over strong memories, a nap doing it in the game, old memory files, Haiku's caption leaving the
+  record alone, remembering with no mind; the bond and greeting: stronger with time apart (levelling
+  off) and with the bond, the greeting on a key and on opening the game, the bond growing from good
+  things and falling with a scolding, saving and old files, separation distress; and the new acts drawn
+  (115 tests in all, about 15 seconds). The whole game ran in a pretend terminal, as Ghostty and as a
+  plain terminal, before the attention, memory and greeting changes; it has not been run again since.
 - The mind has answered for real through `claude -p`. Those timings (2.6 to 4.1 seconds) were with
   the setup stripped out; with your full setup one call took 8.9 seconds.
 - Teaching itself has run once for real through `claude -p` (6 December 2026): Haiku wrote a dig (nose
@@ -234,3 +457,27 @@ open at a time.
 - The lower brain has not run with real Haiku yet; the rates above are from a simulation.
 - The new screen (bubble, meters, two bottom lines) was seen working in a real Ghostty 1.4 window on 6 December 2026. Nobody has lived with the dog for a day yet. The rest
   time, session counts and how fast needs change are first guesses.
+- Learning by reward, trials and the word filter (7 December 2026) are tested with stand-ins only; they
+  have not run with real Haiku or in a real window yet. The reward weights, learning rates, the 15-second
+  window and the vocabulary numbers are design choices, not measurements. Talking now makes two calls
+  (the tone, then a thought) where it made one; neither has been timed.
+- The nose (7 December 2026) is tested with simulated time only. The half-lives, how much each thing
+  leaves, and how fast sniffing wears off newness are design choices, not measurements. The "more than
+  half of seeking time after a walk" check is the design document's threshold; with these numbers the ten
+  simulated dogs in the test came to about 0.63 (other groups of ten, 0.57 to 0.62), so it passes, but
+  not by much.
+- The design document's behaviour checks (7 December 2026), all with simulated time and fixed seeds:
+  cue learning, extinction, spaced beats massed and smell leading seeking (the tests above); praise
+  against food: 20 typical dogs went to you in 43–51% of 2,000 choices each (average 46%), 10
+  food-minded dogs 37%; attention: over 30 dogs at a range of hunger, begging was picked about 9 times (49% against 5%)
+  as often while you attended, and sneaking (18% while you did not) was never picked while you did; forgetting: a barely felt
+  event is gone after a day and a walk is not; vocabulary: 1,000 dogs, a simulated year each, 69% knew
+  fewer than 30 words (median 20) and 16 knew over 100; sleep: three dogs left alone a whole day slept 41–43% of it
+  in 23–24 bouts. The thresholds are the design document's, chosen for the direction of each finding,
+  not effect sizes from the papers. The vocabulary check uses a stand-in person of mine (4 words a day
+  from 500, common ones far more often, praise after 6 in 10), so it mostly shows the capacity trait;
+  another person would give other numbers. The praise and food choice is a function the game itself
+  never uses (there is no maze in the room); it checks the reward weights against the study.
+- Attention, memory, the bond and greeting (7 December 2026) are tested with stand-ins and simulated
+  time only. Nothing here has run with real Haiku or in a real window yet, including the focus
+  reports, which depend on the terminal. Every half-life, threshold and rate is a design choice.

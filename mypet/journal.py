@@ -6,18 +6,31 @@ game starts. Every line has a time ("t") and a kind; the rest depends on the kin
 
   start, quit            the game opening and closing, with the settings it ran on
   key, click, setting    what you pressed, clicked and changed
-  you.said               what you said to the dog
+  focus                  the window gained or lost focus, where the terminal reports it
+  you.said               what you said to the dog, whole (only the tone call sees it otherwise)
   stir                   something stirred the dog's lower brain, and how much
   think, think.skipped   the lower brain called for a thought, and why; or the hourly budget said no
   claude.request         a question to Claude, whole: system prompt, prompt, schema, model
   claude.raw             what the claude command gave back, whole, with its timing, tokens and cost
   claude.response        the answer as the game took it, or the error, and how long it took
-  decide                 what the body made of an answer, and whether a need overrode it
+  decide                 what the lower brain chose and why (value, drive, trigger, boredom), or what
+                         the body made of what you said
+  narrated               the thought the mind put the dog's chosen act into
+  heard                  what the dog caught of what you said: its name and the words it knows
+  outcome                something good or bad happened, and the cues that learned they predict it
+  try                    a try at a trick, whether it worked, and how strong the trick was
+  reinforced, unrewarded a try was rewarded (and the trick grew stronger), or not (and it weakened)
   act                    the dog starting something
   dream, dream.refused   a wish for something new, kept to sleep on or turned down
+  dream.grounded         a wish grew out of something the dog has known, so it may be kept
   dream.work-out         the nap in which the wish is worked out
   learned, learned.rejected   the new thing as written and as checked, or why it was refused
-  memory, said           a line the dog will remember; a line of talk kept
+  memory                 a record of something that happened: what, where, who with, what came of it,
+                         how strongly it was felt, and its strength
+  memory.consolidated    a sleep firmed up the memories before it, and went over the strongest again
+  memory.worded          the mind put the newest memory into words, for the log
+  greet                  its person came back: how long apart, how strong the greeting, the bond
+  said                   a line of talk kept
   personality            who the dog has become, after going over its memories
   mind                   the mind turned on or off, or giving up
   state                  every half minute: needs, arousal, strongest feeling, what it is doing

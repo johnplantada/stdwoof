@@ -1,15 +1,21 @@
 # The training plan, worked top to bottom.
 #
 # A trick opens when the dog is old enough (stage) and knows the trick named in `after` to at
-# least level 2. Each number in `sessions` is how many training sessions it takes to reach the
-# next level: the first number gets it to level 1, the last to the top level (mastered).
+# least level 2. Training is trials: each press of t is one try, and a treat or praise just after a
+# try that worked makes the trick stronger. Strength shows as levels, one for each number in
+# `sessions`; the last level is mastered.
+#
+# `sessions` sets how hard a trick is: the more sessions (the bigger their sum), the slower it is
+# learned. About three rewarded tries for each session, spread out well, take it to mastered; tries
+# crammed together learn about half as fast. (Before trials, each number was how many sessions a level
+# took; old plans still work and mean much the same.)
 # `move` is the animation the dog plays: sit, down, paw, spin, speak, jump, bow, beg,
 # roll-over, high-five, play-dead.
 #
 # Edit freely: add a trick, change the numbers, reorder. The game reads this file when it starts.
 
 [rest]
-minutes = 4          # how long the dog rests after a session before it can train again
+minutes = 4          # how long the dog rests after a session of tries before it can train again
 min_energy = 20      # below this it is too tired to train
 max_hunger = 80      # above this it is too hungry to train
 

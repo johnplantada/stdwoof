@@ -11,7 +11,7 @@ import unittest
 import json
 import stat
 
-from mypet import brain, canine, journal, learned, main, mind, scene, settings
+from mypet import brain, canine, episodes, journal, learn, learned, main, mind, nose, scene, settings
 
 PLAN = brain.load_plan(brain.PLAN_FILE)
 
@@ -43,7 +43,7 @@ def counting_mind(home, answer):
     asked = []
 
     def asker(system_text, prompt, schema):
-        asked.append({id(mind.WANT_SCHEMA): "want", id(mind.CHAT_SCHEMA): "chat",
+        asked.append({id(mind.NARRATE_SCHEMA): "narrate", id(mind.CHAT_SCHEMA): "chat",
                       id(mind.REFLECT_SCHEMA): "reflect"}.get(id(schema), "learn"))
         return answer
     m = mind.Mind(mind.Memory(home), asker=asker)
@@ -59,26 +59,40 @@ class Training(unittest.TestCase):
         self.assertEqual(self.p.open_tricks(), ["Sit", "Spin"])
         self.assertEqual(self.p.focus, "Sit")
 
-    def test_rest_between_sessions(self):
-        self.assertTrue(self.p.train(0))
-        t = run_act(self.p, 0)
+    # Replaced in the "it learns" phase: a press of t is now one try, not a whole session. A session is
+    # brain.TRIALS tries, then it rests; levels come from rewarded tries, not from counting sessions.
+    def test_a_session_is_a_few_tries_then_a_rest(self):
+        t = 0.0
+        for _ in range(brain.TRIALS):
+            self.assertTrue(self.p.train(t))
+            t = run_act(self.p, t) + 1
         self.assertFalse(self.p.train(t))
         self.assertIn("resting", self.p.news[-1])
-        self.assertTrue(self.p.train(PLAN.rest_s + 1))
+        self.assertTrue(self.p.train(t + PLAN.rest_s + 1))
 
-    def test_sessions_raise_the_level_and_open_tricks(self):
+    def test_rewarded_tries_raise_the_level_and_open_tricks(self):
         t = 0.0
-        for _ in range(sum(PLAN.get("Sit")["sessions"][:2])):
-            self.p.hunger, self.p.energy = 30, 90
-            self.assertTrue(self.p.train(t))
-            t = run_act(self.p, t) + PLAN.rest_s + 1
+        for _ in range(40):
+            for _ in range(brain.TRIALS):
+                self.p.hunger, self.p.energy = 30, 90
+                self.p.act = brain.Act("idle", t, 1.0)
+                self.assertTrue(self.p.train(t))
+                self.p.treat(t + 1)
+                t = run_act(self.p, t + 1) + 1
+            if self.p.level("Sit") >= 2:
+                break
+            t += PLAN.rest_s + 1
         self.assertEqual(self.p.level("Sit"), 2)
         self.assertIn("Down", self.p.open_tricks())
         self.assertIn("New trick to train: Down.", self.p.news)
 
-    def test_first_session_is_a_fumble(self):
-        self.p.train(0)
-        self.assertEqual(self.p.act.data["how"], "fumble")
+    def test_a_new_trick_is_mostly_fumbled(self):
+        fumbles = 0
+        for seed in range(40):
+            p = brain.Pet("Biscuit", PLAN, now=0, seed=seed)
+            p.train(0)
+            fumbles += p.act.data["how"] == "fumble"
+        self.assertGreater(fumbles, 30)              # it works by luck about 1 time in 10 (brain.CHANCE)
 
     def test_too_hungry_or_tired_to_train(self):
         self.p.hunger = 95
@@ -145,7 +159,7 @@ class Life(unittest.TestCase):
     def test_save_and_come_back(self):
         with tempfile.TemporaryDirectory() as d:
             p = brain.Pet("Biscuit", PLAN, now=0, seed=4)
-            p.training = {"Sit": {"level": 1, "progress": 2}}
+            p.training = {"Sit": {"strength": 0.42, "best": 0.5, "tries": 7}}    # strengths since the "it learns" phase
             brain.save(p, 100, d)
             q = brain.load(PLAN, 100 + 3 * 3600, d)
             self.assertEqual(q.training, p.training)
@@ -171,36 +185,54 @@ class TestMind(unittest.TestCase):
                 return
             time.sleep(0.01)
 
-    def test_chat_asking_for_a_known_trick_does_it(self):
+    # Replaced in the "it learns" phase: Haiku no longer says what you meant (no intent or trick). The
+    # dog does a trick when it hears a cue word it has learned in training, and a walk word it has
+    # learned sends it to the door to wait; you still take it out with w.
+    def test_a_trick_word_learned_in_training_cues_the_trick(self):
         p = brain.Pet("Biscuit", PLAN, now=0, seed=6)
         p.training["Sit"] = {"level": 2, "progress": 0}
-        m = self.mind({"intent": "train", "trick": "Sit", "want": "sit", "sound": "*plops down*",
-                       "thought": "bottom down", "remember": ""})
-        m.hear(p, "sit!", 0)
+        t = 0.0
+        for _ in range(3):                                   # "sit", the try, a treat
+            p.act = brain.Act("idle", t, 1.0)
+            p.cue_trick("Sit", t)
+            p.treat(t + 1)
+            t = run_act(p, t + 1) + 30
+        self.assertIn("sit", p.assoc.known())
+        m = self.mind({"tone": "friendly", "thought": "bottom down"})
+        p.act = brain.Act("idle", t, 1.0)
+        m.hear(p, "sit!", t)
         self.assertEqual(p.act.name, "listen")
-        self.settle(m, p, 1)
+        self.settle(m, p, t + 1)
         self.assertEqual(p.act.name, "trick")
         self.assertEqual(p.act.data["move"], "sit")
-        self.assertEqual(p.bubble[0], "*plops down*")
 
-    def test_chat_offering_a_walk_starts_it(self):
+    def test_a_walk_word_it_knows_sends_it_to_the_door(self):
         p = brain.Pet("Biscuit", PLAN, now=0, seed=7)
-        m = self.mind({"intent": "walk", "trick": "", "want": "none", "sound": "yip!", "thought": "walk!",
-                       "remember": "loves the word walk"})
+        m = self.mind({"tone": "excited", "thought": "walk!"})
         m.hear(p, "walkies?", 0)
         self.settle(m, p, 1)
-        self.assertEqual(p.act.name, "walk")
-        self.assertIn("loves the word walk", m.memory.recent())
+        self.assertNotEqual(p.act.name, "go-door")         # a word it never learned means nothing yet
+        p.assoc.notice("word:walkies", 0)
+        p.assoc.v["word:walkies"] = {"walk": 0.8}
+        p.act = brain.Act("idle", 30, 1.0)
+        m.hear(p, "walkies?", 30)
+        self.settle(m, p, 31)
+        self.assertEqual(p.act.name, "go-door")
+        self.assertEqual(p.to, brain.DOOR_X)
+        self.assertTrue(any("walkies" in x for x in m.memory.recent()))
 
-    def test_unknown_want_and_trick_are_made_safe(self):
+    # Replaced in the "brain decides" phase: the mind no longer names a want (Pet.intend is gone), so
+    # these two now pin the body and the lower brain instead.
+    def test_unknown_want_is_made_safe(self):
         p = brain.Pet("Biscuit", PLAN, now=0, seed=8)
-        p.intend("fly to the moon", "Backflip", "wheee", 0)
+        p.want("fly to the moon", "Backflip", 0)
         self.assertEqual(p.act.name, "wander")
 
-    def test_a_starving_dog_begs_whatever_the_mind_says(self):
+    def test_a_starving_dog_begs_even_when_bored_of_begging(self):
         p = brain.Pet("Biscuit", PLAN, now=0, seed=9)
         p.hunger = 95
-        p.intend("zoomies", "", "zoom", 0)
+        p.canine.bored["beg-food"] = (1.0, 0)              # as bored of it as it can be
+        p.choose(0)
         self.assertEqual(p.act.name, "go-beg")
 
     def test_a_failing_mind_gives_up_and_says_why(self):
@@ -270,13 +302,16 @@ class Learning(unittest.TestCase):
 
     def test_a_dream_is_slept_on_then_written_down_and_done(self):
         p = self.pet(20)
-        m = self.mind(p, {"want": "wander", "trick": "", "own": "", "dream": "dig in the rug",
-                          "thought": "smells like a bone", "remember": ""}, DIG)
+        # Changed in the review-fixes phase: a wish must have a word of its root in it ("sniff").
+        m = self.mind(p, {"thought": "smells like a bone", "dream": "sniff and dig in the rug", "grows_from": "sniff"},
+                      DIG)
         m._start = lambda *a: m._run(*a)                    # answers at once, on this thread
+        m.dream_chance = 1.0                                # this thought may carry a wish
+        p.canine.done["sniff"] = 3                          # it has sniffed about, so digging can grow from it
         p.canine.next_idle = 0
         t = live(p, m, 0, 3)
         self.assertEqual(self.calls, [False])               # wished it, but nothing learned awake
-        self.assertEqual(m.wish, "dig in the rug")
+        self.assertEqual(m.wish, "sniff and dig in the rug")
         m.own = False                                       # no more wishes while we watch it nap
         t = live(p, m, t, 400, until=lambda: p.asleep())
         self.assertTrue(p.asleep())
@@ -287,15 +322,19 @@ class Learning(unittest.TestCase):
         self.assertTrue(any("taught themself" in n for n in p.news))
         self.assertEqual(p.learned.left_today(t), learned.PER_DAY - 1)
 
-    def test_offering_a_new_place_goes_there_after_a_nap(self):
+    # Replaced in the "brain decides" phase: a wish no longer comes from chat ("want to go to the
+    # beach?"), only from a thought, and only grown from something it has known: here, the park.
+    # Changed in the review-fixes phase: the wish must have a word of the park in it.
+    def test_a_place_grown_from_the_park_is_visited_after_a_nap(self):
         p = self.pet(21)
-        m = self.mind(p, {"intent": "walk", "trick": "", "want": "none", "own": "", "dream": "go to the beach",
-                          "sound": "woof!", "thought": "sand!", "remember": ""}, BEACH)     # as Haiku answered
+        p.stats["walks"] = 2
+        m = self.mind(p, {"thought": "sand smell?", "dream": "go to the park by the sea", "grows_from": "park"}, BEACH)
         m._start = lambda *a: m._run(*a)
-        m.own = False
-        m.hear(p, "want to go to the beach?", 0)
+        m.dream_chance = 1.0
+        p.canine.next_idle = 0
         t = live(p, m, 0, 2)
-        self.assertNotEqual(p.act.name, "walk")             # it waits for the beach, not the park
+        self.assertEqual(m.wish, "go to the park by the sea")
+        m.own = False
         t = live(p, m, t, 600, until=lambda: p.act.name == "visit")
         self.assertEqual(p.act.name, "visit")
         im = scene.frame(p, 3, 3, 400, 200, False)
@@ -304,22 +343,25 @@ class Learning(unittest.TestCase):
         self.assertNotEqual(p.act.name, "visit")
         self.assertTrue(any("Back from the beach" in n for n in p.news))
 
+    # Changed in the "it learns" phase: the dog must know the word "dig" for it to mean anything.
     def test_asking_for_something_learned_does_it_without_learning_again(self):
         p = self.pet(22)
         p.learned.add(learned.check(DIG), 0)
-        m = self.mind(p, {"intent": "none", "trick": "", "want": "none", "own": "dig", "dream": "",
-                          "sound": "!", "thought": "dig time", "remember": ""}, DIG)
+        p.assoc.notice("word:dig", 0)
+        p.assoc.v["word:dig"] = {"praise": 0.5}
+        m = self.mind(p, {"tone": "excited", "thought": "dig time"}, DIG)
         m.hear(p, "dig!", 0)
         TestMind.settle(self, m, p, 1)
-        self.assertEqual(self.calls, [False])
+        self.assertNotIn(True, self.calls)                 # the tone and a thought; nothing learned again
         self.assertIn(p.act.name, ("go-do", "do"))
 
     def test_no_more_dreams_once_the_day_is_spent(self):
         p = self.pet(23)
         p.learned.days = {learned.day(0): learned.PER_DAY}
-        m = self.mind(p, {"want": "sit", "trick": "", "own": "", "dream": "fly a kite", "thought": "kite",
-                          "remember": ""}, DIG)
+        p.canine.done["sniff"] = 1
+        m = self.mind(p, {"thought": "kite", "dream": "sniff out a kite", "grows_from": "sniff"}, DIG)
         m._start = lambda *a: m._run(*a)
+        m.dream_chance = 1.0
         p.canine.next_idle = 0
         live(p, m, 0, 3)
         self.assertEqual(self.calls, [False])
@@ -353,7 +395,7 @@ class Learning(unittest.TestCase):
 class LowerBrain(unittest.TestCase):
     """When the dog thinks: its lower brain (canine.py) decides, with a Bernese temperament."""
 
-    BUSY_MIND = {"want": "zoomies", "trick": "", "own": "", "dream": "", "thought": "zoom", "remember": "zoomed!"}
+    BUSY_MIND = {"thought": "zoom", "dream": "", "grows_from": ""}
 
     def grown(self, seed):
         p = brain.Pet("Biscuit", PLAN, now=0, seed=seed)
@@ -371,7 +413,7 @@ class LowerBrain(unittest.TestCase):
         self.assertEqual(asked, [])
         p.canine.next_idle = 0
         live(p, m, 600, 1200)
-        self.assertLessEqual(asked.count("want"), 1200 / canine.BERNESE.idle[0] + 1)
+        self.assertLessEqual(asked.count("narrate"), 1200 / canine.BERNESE.idle[0] + 1)
 
     def test_a_stir_from_you_brings_a_thought_soon_but_not_twice_in_a_row(self):
         p = self.grown(41)
@@ -379,12 +421,12 @@ class LowerBrain(unittest.TestCase):
         p.canine.next_idle = 1e9
         p.walk(0)
         live(p, m, 0, 30)
-        self.assertEqual(asked, ["want"])         # one thought, a couple of seconds after the walk began
+        self.assertEqual(asked, ["narrate"])         # one thought, a couple of seconds after the walk began
         p.play(30)                        # within its gap: it waits
         live(p, m, 30, 9)
-        self.assertEqual(asked, ["want"])
+        self.assertEqual(asked, ["narrate"])
         live(p, m, 39, 10)
-        self.assertEqual(asked, ["want", "want"])
+        self.assertEqual(asked, ["narrate", "narrate"])
 
     def test_the_same_touch_again_and_again_stirs_it_less(self):
         c = canine.Canine(canine.BERNESE, 0)
@@ -411,20 +453,19 @@ class LowerBrain(unittest.TestCase):
             p.act = brain.Act("idle", t, 1.0)
             p.play(t)
             t = live(p, m, t, 30)
-        self.assertLessEqual(asked.count("want"), mind.PER_HOUR)
+        self.assertLessEqual(asked.count("narrate"), mind.PER_HOUR)
 
     def test_left_alone_it_naps_and_has_no_thoughts_asleep(self):
         p = self.grown(43)
         p.hunger, p.energy = 20, 90
-        m, asked = counting_mind(tempfile.mkdtemp(), {"want": "lie-down", "trick": "", "own": "", "dream": "",
-                                                      "thought": "", "remember": ""})
+        m, asked = counting_mind(tempfile.mkdtemp(), {"thought": "", "dream": "", "grows_from": ""})
         t = live(p, m, 0, 3600, until=lambda: p.asleep())
         self.assertTrue(p.asleep())
         self.assertGreaterEqual(t, canine.BERNESE.awake[0] * 60)
         before = len(asked)
         t = live(p, m, t, 600)
         self.assertTrue(p.asleep())
-        self.assertEqual(asked[before:].count("want"), 0)
+        self.assertEqual(asked[before:].count("narrate"), 0)
         live(p, m, t, canine.BERNESE.nap[1] * 60, until=lambda: not p.asleep())
         self.assertFalse(p.asleep())
 
@@ -440,18 +481,966 @@ class LowerBrain(unittest.TestCase):
         self.assertEqual(m.memory.personality, "Calm and kind.")
 
 
+class BrainDecides(unittest.TestCase):
+    """The lower brain picks what the dog does; the mind only narrates (design changes 1 and 8)."""
+
+    def pet(self, seed, **needs):
+        p = brain.Pet("Biscuit", PLAN, now=0, seed=seed)
+        p.growth = 120
+        for k, v in needs.items():
+            setattr(p, k, v)
+        return p
+
+    def test_value_is_drive_times_trigger_times_interest_plus_learned(self):
+        p = self.pet(50, hunger=60, energy=70, happy=70)
+        c = p.canine
+        c.bored["sniff"] = (0.4, 0)
+        v = c.values(p, 0, brain.WANTS)["sniff"]
+        self.assertAlmostEqual(v["value"], v["drive"] * v["trigger"] * (1 - v["boredom"]) + v["learned"], places=2)
+        self.assertAlmostEqual(v["boredom"], 0.4)
+        self.assertEqual(set(c.values(p, 0, brain.WANTS)), set(brain.WANTS))    # every behaviour has a drive
+
+    def test_the_learned_value_hook_can_tip_the_choice(self):
+        p = self.pet(51)
+        p.canine.learned_value = lambda b, pet, now: 5.0 if b == "sit" else 0.0
+        self.assertEqual(p.canine.choose(p, 0, brain.WANTS)[0], "sit")
+
+    def test_boredom_rises_while_it_runs_and_fades_after(self):
+        c = canine.Canine(canine.BERNESE, 0)
+        c.begin("sniff", 0)
+        start = c.boredom("sniff", 0)
+        self.assertGreater(c.boredom("sniff", 5), start)
+        c.begin("sit", 5)
+        stopped = c.boredom("sniff", 5)
+        self.assertAlmostEqual(c.boredom("sniff", 5 + canine.BORED_HALF), stopped / 2, places=3)
+        self.assertLessEqual(c.boredom("sit", 1e4), canine.BORED_MAX)
+
+    def test_needs_win_without_any_special_rule(self):
+        for seed in range(20):
+            p = self.pet(60 + seed, hunger=90, energy=80)
+            for b in brain.WANTS:
+                p.canine.bored[b] = (1.0, 0)          # bored of everything, begging included
+            self.assertEqual(p.canine.choose(p, 0, brain.WANTS)[0], "beg-food")
+            p = self.pet(60 + seed, hunger=20, energy=10)
+            self.assertEqual(p.canine.choose(p, 0, brain.WANTS)[0], "nap")
+        p = self.pet(59, hunger=40, energy=80)
+        picks = {p.canine.choose(p, 0, brain.WANTS)[0] for _ in range(20)}
+        self.assertNotIn("beg-food", picks)            # not hungry: it does not beg
+
+    def test_left_alone_it_moves_between_behaviours(self):
+        p = self.pet(52, hunger=30, energy=90)
+        p.canine.awake_since, p.canine.bout = 0, 1e9    # keep it awake to watch its choices
+        seen = []
+        t = 0.0
+        while t < 1800:
+            t += 0.5
+            p.tick(t, 0.5)
+            if p.canine.running and (not seen or seen[-1] != (p.canine.running, p.why.get("value"))):
+                seen.append((p.canine.running, p.why.get("value")))
+        kinds = [b for b, _ in seen]
+        self.assertGreaterEqual(len(set(kinds)), 4)
+        self.assertLess(max(kinds.count(b) for b in set(kinds)) / len(kinds), 0.6)
+
+    def test_each_choice_is_written_down_with_its_reasons(self):
+        home = tempfile.mkdtemp()
+        journal.open(home)
+        self.addCleanup(journal.close)
+        p = self.pet(53)
+        p.choose(0)
+        d = journal.folder(home)
+        lines = [json.loads(x) for name in os.listdir(d) for x in open(os.path.join(d, name))]
+        decide = next(g for g in lines if g["kind"] == "decide")
+        for key in ("does", "value", "drive", "trigger", "boredom", "learned"):
+            self.assertIn(key, decide)
+
+    def test_the_mind_never_names_a_want(self):
+        self.assertFalse(hasattr(mind, "WANT_SCHEMA"))
+        self.assertFalse(hasattr(mind, "want_prompt"))
+        self.assertNotIn("want", mind.NARRATE_SCHEMA["properties"])
+        self.assertNotIn("want", mind.CHAT_SCHEMA["properties"])
+        self.assertNotIn("dream", mind.CHAT_SCHEMA["properties"])
+
+    def test_the_narrator_is_told_the_act_and_its_reasons(self):
+        p = self.pet(54, hunger=70)
+        seen = []
+        m = mind.Mind(mind.Memory(tempfile.mkdtemp()),
+                      asker=lambda sys_, prompt, schema: seen.append((sys_, prompt, schema)) or
+                      {"thought": "dinner smell. Dinner!", "dream": "", "grows_from": ""})
+        m._start = lambda *a: m._run(*a)
+        m.memory.personality = "A shy dog who hates baths."
+        p.choose(0)
+        p.canine.next_idle = 0
+        live(p, m, 0, 1)
+        sys_, prompt, schema = seen[0]
+        self.assertIs(schema, mind.NARRATE_SCHEMA)
+        self.assertIn(f"it chose {p.why['does']}", prompt)
+        self.assertIn(p.why["drive_words"], prompt)
+        self.assertNotIn("want to do next", prompt)
+        self.assertNotIn("shy dog", sys_ + prompt)          # who it has become never steers a prompt
+        self.assertNotIn("shy dog", mind.system(p, m.memory))
+        self.assertEqual(p.bubble[0], "dinner smell. dinner!")     # kept lowercase, as the schema asks
+        self.assertTrue(p.bubble[3])
+
+    def test_without_a_mind_the_dog_still_chooses_and_thinks_plainly(self):
+        p = self.pet(55, hunger=30, energy=90)
+        calls = []
+        m = mind.Mind(mind.Memory(tempfile.mkdtemp()), asker=lambda *a: calls.append(a))
+        m.turn(False)
+        p.canine.next_idle = 0
+        thoughts = []
+        t = 0.0
+        while t < 900:
+            t += 0.5
+            p.tick(t, 0.5)
+            m.step(p, t)
+            if p.bubble and p.bubble[3] and (not thoughts or thoughts[-1] != p.bubble[0]):
+                thoughts.append(p.bubble[0])
+        self.assertEqual(calls, [])
+        self.assertTrue(thoughts)
+        self.assertGreater(sum(p.canine.done.values()), 5)
+
+    def test_a_wish_must_grow_from_what_it_has_known(self):
+        home = tempfile.mkdtemp()
+        p = self.pet(56)
+        p.learned = learned.Store(home)
+        p.stats["walks"] = 1
+        # Changed in the review-fixes phase: naming a real experience is not enough; the wish must have
+        # a word of it in it, so a dog walked only in the park cannot wish for the beach.
+        for dream, grows, chance, kept in (("go to the moon", "the moon", 1.0, False),
+                                           ("go to a bigger park", "park", 0.0, False),
+                                           ("go to the beach", "park", 1.0, False),
+                                           ("go to a bigger park", "park", 1.0, True)):
+            m = mind.Mind(mind.Memory(home), asker=lambda *a: {"thought": "hm", "dream": dream,
+                                                                 "grows_from": grows}, store=p.learned)
+            m._start = lambda *a: m._run(*a)
+            m.dream_chance = chance
+            p.canine.last_thought, p.canine.next_idle = -1e9, 0
+            live(p, m, 0, 1)
+            self.assertEqual(m.wish == dream, kept, (dream, grows, chance))
+
+    def test_chat_can_no_longer_start_a_wish_or_pick_a_want(self):
+        home = tempfile.mkdtemp()
+        p = self.pet(57)
+        p.learned = learned.Store(home)
+        m = mind.Mind(mind.Memory(home), asker=lambda *a: {"intent": "none", "trick": "", "own": "", "want": "zoomies",
+                                                             "dream": "go to the beach", "sound": "woof",
+                                                             "thought": "beach?", "remember": ""}, store=p.learned)
+        m._start = lambda *a: m._run(*a)
+        m.hear(p, "want to go to the beach?", 0)
+        m.step(p, 1)
+        self.assertIsNone(m.wish)
+        self.assertNotEqual(p.act.name, "zoomies")
+
+
+class Traits(unittest.TestCase):
+    """Each dog's own traits, on top of the Bernese temperament (design change 8)."""
+
+    def test_seeded_and_different_between_dogs(self):
+        a, b = canine.Traits.seeded(1), canine.Traits.seeded(2)
+        self.assertEqual(a.to_dict(), canine.Traits.seeded(1).to_dict())
+        self.assertNotEqual(a.to_dict(), b.to_dict())
+        for t in (a, b):
+            for n in canine.Traits.NAMES:
+                self.assertTrue(canine.TRAIT_RANGE[0] <= getattr(t, n) <= canine.TRAIT_RANGE[1])
+
+    def test_vocabulary_capacity_is_long_tailed(self):
+        caps = sorted(canine.Traits.seeded(s).vocab_capacity for s in range(1000))
+        self.assertLess(caps[500], 30)                    # most dogs: a few dozen words at most
+        self.assertGreater(sum(c > 100 for c in caps), 0)  # a rare gifted learner
+        self.assertLess(sum(c > 100 for c in caps), 50)
+
+    def test_a_bernese_leans_sociable(self):
+        mean = sum(canine.Traits.seeded(s).sociability for s in range(500)) / 500
+        self.assertGreater(mean, 0.55)
+
+    def test_traits_drift_slowly_toward_what_happens(self):
+        p = brain.Pet("Biscuit", PLAN, now=0, seed=70)
+        p.growth = 120
+        before = p.traits.sociability
+        for i in range(10):
+            p.pet(i * 30)
+        moved = p.traits.sociability - before
+        self.assertGreater(moved, 0)
+        self.assertLess(moved, 0.01)
+        pup = brain.Pet("Biscuit", PLAN, now=0, seed=70)
+        for i in range(10):
+            pup.pet(i * 30)
+        self.assertGreater(pup.traits.sociability - before, moved)     # a puppy is shaped more
+
+    def test_reactivity_scales_how_much_it_is_stirred(self):
+        calm = canine.Canine(canine.BERNESE, 0, traits=canine.Traits(reactivity=0.1))
+        jumpy = canine.Canine(canine.BERNESE, 0, traits=canine.Traits(reactivity=0.9))
+        self.assertGreater(jumpy.stir("play", 0), calm.stir("play", 0))
+
+    def test_traits_are_saved_and_an_old_file_gets_its_seeds(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = brain.Pet("Biscuit", PLAN, now=0, seed=71)
+            p.traits.sociability = 0.9
+            p.canine.done["sniff"] = 4
+            brain.save(p, 10, d)
+            q = brain.load(PLAN, 20, d)
+            self.assertEqual(q.traits.sociability, 0.9)
+            self.assertIs(q.canine.traits, q.traits)
+            self.assertEqual(q.canine.done["sniff"], 4)
+            path = os.path.join(d, "pet.json")
+            with open(path) as f:
+                old = json.load(f)
+            del old["traits"], old["done"]                  # a pet.json from before traits
+            with open(path, "w") as f:
+                json.dump(old, f)
+            r = brain.load(PLAN, 30, d)
+            self.assertEqual(r.traits.to_dict(), canine.Traits.seeded(71).to_dict())
+            self.assertEqual(r.canine.done, {})
+
+    # Changed in the "social and memory" phase: memories are records now, so the old line is read from an
+    # old memory.json (as it was kept before) instead of being set on Memory.lines, which is gone.
+    def test_the_description_is_drawn_from_traits_and_strongest_memories(self):
+        p = brain.Pet("Biscuit", PLAN, now=0, seed=72)
+        home = tempfile.mkdtemp()
+        with open(os.path.join(home, "memory.json"), "w") as f:
+            json.dump({"lines": [{"t": 0, "text": "an old line"}]}, f)      # as memory.json kept them before
+        mem = mind.Memory(home, now=0)
+        for i in range(20):
+            mem.add(f"plain day {i}", i, feel=0.1)
+        mem.add("the vet!", 30, feel=0.95)
+        mem.personality = "A shy dog."
+        prompt = mind.reflect_prompt(p, mem)
+        self.assertIn("sociability", prompt)
+        self.assertIn("the vet!", prompt)
+        self.assertIn("an old line", prompt)
+        self.assertNotIn("plain day 0", prompt)
+        self.assertNotIn("A shy dog", prompt)
+
+
+class ItLearns(unittest.TestCase):
+    """Learning by association and reward, trials, and the words it knows (design changes 2 and 3)."""
+
+    def pet(self, seed, **kw):
+        p = brain.Pet("Biscuit", PLAN, now=0, seed=seed)
+        p.growth = 120
+        for k, v in kw.items():
+            setattr(p, k, v)
+        return p
+
+    def no_mind(self):
+        m = mind.Mind(mind.Memory(tempfile.mkdtemp()), asker=lambda *a: self.fail("no call without a mind"))
+        m.turn(False)
+        return m
+
+    def test_cues_share_what_an_outcome_teaches_and_unpaired_cues_fade(self):
+        a = learn.Associations(20)
+        a.notice("word:walk", 0)
+        a.outcome("walk", 1)
+        first = a.v["word:walk"]["walk"]
+        self.assertAlmostEqual(first, learn.SALIENCE["word"] * learn.REWARD["walk"])
+        for t in range(2, 40):
+            a.notice("word:walk", t * 100)
+            a.outcome("walk", t * 100 + 1)
+        self.assertGreater(a.v["word:walk"]["walk"], 0.95)       # it predicts the walk, and stops learning
+        b = learn.Associations(20)                                 # two cues at once share the outcome
+        for t in range(40):
+            b.notice("word:walk", t * 100)
+            b.notice("key:w", t * 100)
+            b.outcome("walk", t * 100 + 1)
+        self.assertLess(b.v["word:walk"]["walk"], 0.6)
+        before = a.v["word:walk"]["walk"]
+        a.notice("word:walk", 5000)
+        a.expire(5000 + learn.WINDOW + 1)                          # said, and nothing came of it
+        self.assertLess(a.v["word:walk"]["walk"], before)
+
+    def test_after_pairings_walk_alone_stirs_it_and_sends_it_to_the_door(self):
+        p, m = self.pet(80), self.no_mind()
+        t = 0.0
+        for _ in range(10):                                        # "walk", then you take it out
+            p.hunger, p.energy = 30, 90
+            m.hear(p, "walk", t)
+            p.walk(t + 2)
+            t = run_act(p, t + 2, 40) + 120
+        stirred = {}
+        for word in ("banana", "walk"):                            # the same talking, one word known
+            p.act, p.x, p.to = brain.Act("idle", t, 1.0), 0.3, None
+            p.canine.arousal, p.canine.habit = 0.0, {}
+            m.hear(p, word, t)
+            stirred[word] = p.canine.level(t)
+            t += 300
+        self.assertGreater(stirred["walk"], stirred["banana"] + 0.1)
+        self.assertEqual(p.act.name, "go-door")
+        self.assertEqual(p.to, brain.DOOR_X)
+        t = run_act(p, t, 20)
+        self.assertGreater(p.x, 0.8)
+
+    def test_a_new_puppy_knows_only_its_name(self):
+        p = brain.Pet("Bruno", PLAN, now=0, seed=81)
+        self.assertEqual(p.assoc.known(), {})
+        heard = p.hear("Want to go to the mountains, Bruno? A walk?", 0)
+        self.assertEqual(heard["known"], ["Bruno"])
+        self.assertEqual(heard["line"], "… Bruno …")
+        self.assertIn("word:mountains", heard["cues"])            # noticed, so it could come to mean something
+
+    def test_the_tone_call_alone_sees_your_sentence_and_code_decides(self):
+        p = self.pet(82)
+        p.assoc.notice("word:walk", 0)
+        p.assoc.v["word:walk"] = {"walk": 0.9}
+        seen = []
+
+        def asker(system_text, prompt, schema):
+            seen.append((system_text, prompt, schema))
+            # the stand-in tries to steer: an intent and a trick are simply not read
+            return {"tone": "friendly", "intent": "feed", "trick": "Sit", "thought": "door! door!"}
+        m = mind.Mind(mind.Memory(tempfile.mkdtemp()), asker=asker)
+        m._start = lambda *a: m._run(*a)
+        m.hear(p, "shall we go up the mountains for a walk, Biscuit?", 0)
+        m.step(p, 1)
+        (tone_sys, tone_prompt, tone_schema), (sys_, prompt, schema) = seen
+        self.assertIs(tone_schema, mind.TONE_SCHEMA)
+        self.assertIn("mountains", tone_prompt)
+        self.assertIs(schema, mind.CHAT_SCHEMA)
+        self.assertNotIn("mountains", sys_ + prompt)
+        self.assertIn("[friendly] … walk Biscuit", prompt)
+        self.assertEqual(p.act.name, "go-door")                    # from "walk", in code: not fed, no trick
+        self.assertEqual(p.later[0], "door! door!")               # the thought follows the sound it made
+
+    def test_a_stern_no_is_learned_and_then_scolds_on_its_own(self):
+        p, m = self.pet(83), self.no_mind()
+        p.assoc.notice("word:no", 0)
+        before = p.happy
+        for i in range(6):
+            p.respond(p.hear("no", i * 60), "stern", i * 60)
+        self.assertLess(p.happy, before)
+        self.assertLess(p.assoc.v["word:no"]["scold"], -0.25)
+        self.assertIn("no", p.assoc.known())
+        p.act = brain.Act("idle", 999, 1.0)
+        m.hear(p, "no", 1000)                                      # no tone with no mind: the word alone
+        self.assertEqual(p.act.name, "sulk")
+
+    def test_vocabulary_is_capped_and_known_words_are_kept(self):
+        p = self.pet(84)
+        p.assoc.capacity = 5
+        for word in ("sit", "walk", "ball"):
+            p.assoc.notice("word:" + word, 0)
+            p.assoc.v["word:" + word] = {"praise": 0.4}
+        for k, word in enumerate("apple banana cherry damson elder fig grape hazel".split()):
+            p.respond(p.hear(word, 1000 + k), "neutral", 1000 + k)
+        self.assertLessEqual(len(p.assoc.words()), 5)
+        for word in ("sit", "walk", "ball"):
+            self.assertIn(word, p.assoc.known())
+
+    def test_words_a_dog_can_ever_learn_follow_its_trait(self):
+        caps = [brain.Pet("Biscuit", PLAN, now=0, seed=s).assoc.capacity for s in range(200)]
+        self.assertEqual(caps, [canine.Traits.seeded(s).vocab_capacity for s in range(200)])
+
+    def test_with_no_mind_chat_still_works_and_thinks_plainly(self):
+        p, m = self.pet(85), self.no_mind()
+        p.assoc.notice("word:ball", 0)
+        p.assoc.v["word:ball"] = {"play": 0.8}
+        m.hear(p, "ball!", 0)
+        self.assertEqual(p.act.name, "invite")
+        run_act(p, 0, 3)
+        p.tick(2.1, 0.1)
+        self.assertTrue(p.bubble and p.bubble[3])                 # a plain thought after the sound
+
+    def test_unrewarded_tries_weaken_a_trick_and_rewards_bring_it_back_faster(self):
+        p = self.pet(86)
+        p.training["Sit"] = {"strength": 0.8, "best": 0.8, "tries": 0}
+        t, worked = 0.0, 0
+        for _ in range(15):                                        # asked for it 15 times, never rewarded
+            p.act = brain.Act("idle", t, 1.0)
+            p.cue_trick("Sit", t)
+            worked += p.awaiting["ok"]
+            t = run_act(p, t) + brain.REWARD_S + 1
+            p.tick(t, 0.1)
+        slipped = p.strength("Sit")
+        self.assertLess(slipped, 0.7)
+        self.assertGreater(worked, 0)
+        fresh = self.pet(86)                                       # a dog at the same strength, never higher
+        fresh.training["Sit"] = {"strength": slipped, "best": slipped, "tries": 0}
+        for dog in (p, fresh):
+            dog.awaiting = {"trick": "Sit", "ok": True, "until": t + 5, "spacing": 1.0}
+            dog.treat(t)
+        # Changed in the review-fixes phase: its own unrewarded show-offs no longer weaken a trick, so
+        # it slips a little less in 15 cued tries and the savings are a little smaller (1.48 times here).
+        self.assertGreater(p.strength("Sit") - slipped, 1.4 * (fresh.strength("Sit") - slipped))
+
+    def test_spaced_tries_beat_massed_ones(self):
+        def trained(seed, gap):
+            p = self.pet(seed)
+            t = 0.0
+            for _ in range(4):
+                for _ in range(brain.TRIALS):
+                    p.hunger, p.energy = 30, 90
+                    p.act = brain.Act("idle", t, 1.0)
+                    self.assertTrue(p.train(t))
+                    p.praise(t + 1)
+                    t = run_act(p, t + 1) + 1
+                t += gap
+            return p.strength("Sit")
+        massed = sum(trained(s, PLAN.rest_s + 1) for s in range(8)) / 8     # all within the hour
+        spaced = sum(trained(s, 86400) for s in range(8)) / 8               # one session a day
+        self.assertGreater(spaced, massed * 1.3)
+
+    def test_praise_is_close_to_food(self):
+        worth = [(p.traits.food_vs_praise, p.worth("praise") / p.worth("food"))
+                 for p in (brain.Pet("B", PLAN, now=0, seed=s) for s in range(300))]
+        typical = [r for f, r in worth if 0.4 <= f <= 0.6]
+        foodie = [r for f, r in worth if f > 0.65]
+        fan = [r for f, r in worth if f < 0.3]
+        self.assertTrue(all(0.75 <= r <= 1.05 for r in typical))
+        self.assertLess(max(foodie), min(typical))
+        self.assertGreater(min(fan), 1.0)                          # some dogs care more for praise
+        self.assertGreater(canine.STIR["touch"], 0.8 * canine.STIR["food"])
+
+    def test_a_reward_for_what_it_did_of_its_own_accord_makes_it_worth_more(self):
+        p = self.pet(87, hunger=30, energy=90)
+        p.choose(0)
+        did = p.canine.running
+        before = p.canine.learned_value(did, p, 1)
+        p.praise(1)
+        self.assertGreater(p.canine.learned_value(did, p, 2), before)
+        self.assertGreater(p.canine.values(p, 2, brain.WANTS)[did]["learned"], 0)
+
+    def test_an_old_save_gets_strengths_and_the_words_of_its_tricks(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = brain.Pet("Biscuit", PLAN, now=0, seed=88)
+            brain.save(p, 10, d)
+            path = os.path.join(d, "pet.json")
+            with open(path) as f:
+                old = json.load(f)
+            del old["learn"]
+            old["training"] = {"Sit": {"level": 3, "progress": 0}, "Spin": {"level": 1, "progress": 2},
+                               "Down": {"level": 2, "progress": 1}}
+            with open(path, "w") as f:
+                json.dump(old, f)
+            q = brain.load(PLAN, 20, d)
+            self.assertEqual([q.level(n) for n in ("Sit", "Spin", "Down")], [3, 1, 2])
+            self.assertGreater(q.strength("Spin"), q.strength("Spin") - q.progress("Spin"))
+            self.assertIn("strength", q.training["Down"])
+            self.assertIn("Down", q.open_tricks())
+            self.assertIn("sit", q.assoc.known())
+            self.assertNotIn("spin", q.assoc.known())             # not known well enough to have a word
+            brain.save(q, 30, d)
+            self.assertEqual(brain.load(PLAN, 40, d).assoc.known(), q.assoc.known())
+
+
+class Nose(unittest.TestCase):
+    """A scent map that leads seeking and is a cue to learn from (design change 4)."""
+
+    def pet(self, seed, **kw):
+        p = brain.Pet("Biscuit", PLAN, now=0, seed=seed)
+        p.growth = 120
+        for k, v in kw.items():
+            setattr(p, k, v)
+        return p
+
+    def test_scents_fade_and_the_background_stays(self):
+        m = nose.ScentMap(brain.BACKGROUND)
+        m.lay("park", 0.85, 1.0, 0)
+        park = next(s for s in m.sources if s["kind"] == "park")
+        self.assertAlmostEqual(m.extra(park, nose.HALF["park"]), 0.5, places=3)
+        self.assertEqual(m.at("park", 0.85, 0), 1.0)
+        self.assertLess(m.at("park", 0.6, 0), m.at("park", 0.8, 0))       # fainter further off
+        self.assertEqual(m.at("park", 0.5, 0), 0.0)
+        bed = next(s for s in m.sources if s["kind"] == "its bed")
+        self.assertEqual(m.novelty(bed, 0), 0.0)                             # the room's own smell is nothing new
+        self.assertAlmostEqual(m.strength(bed, 1e6), 0.3)
+        m.lay("ball", 0.4, 0.4, 0)
+        m.lay("food", 0.14, 0.5, 1e6)                                       # anything laid much later tidies up
+        self.assertNotIn("ball", [s["kind"] for s in m.sources])            # faded to nothing, it is gone
+
+    def test_a_sniffed_scent_is_less_new_until_it_wears_off_or_is_laid_again(self):
+        m = nose.ScentMap()
+        m.lay("park", 0.85, 1.0, 0)
+        s = m.sources[0]
+        fresh = m.novelty(s, 0)
+        self.assertEqual(m.investigate(0.85, 0), ["park"])
+        once = m.novelty(s, 0)
+        self.assertLess(once, fresh)
+        m.investigate(0.85, 0)
+        self.assertLess(m.novelty(s, 0), once)                              # a few bouts and it is old news
+        later = m.novelty(s, 3 * nose.FAMILIAR_HALF) / m.extra(s, 3 * nose.FAMILIAR_HALF)
+        self.assertGreater(later, 1 - m.familiar(s, 0))                     # its newness comes back
+        m.investigate(0.85, 10)
+        before = m.novelty(s, 10)
+        m.lay("park", 0.86, 0.5, 10)                                        # another walk: partly new again
+        self.assertEqual(len(m.sources), 1)
+        self.assertGreater(m.novelty(s, 10), before)
+        self.assertEqual(m.met, {"park": 3})
+
+    def test_the_bowl_smells_of_food_and_where_you_petted_it_smells_of_you(self):
+        p = self.pet(90, hunger=60, energy=90)
+        p.x = 0.6
+        p.pet(30)
+        self.assertGreater(p.nose.at("person", 0.6, 31), 0.3)
+        p.feed(31)
+        self.assertEqual(p.smell_at("food", "bowl", 31), 1.0)
+        t = run_act(p, 31, 30)                                                # to the bowl
+        self.assertEqual(p.act.name, "eat")
+        self.assertIn("scent:food", p.assoc.v)                               # it smelt the food as it came
+        t = run_act(p, t, 10)                                                # licked clean
+        left = p.smell_at("food", "bowl", t)
+        self.assertTrue(0.2 < left < 0.6, left)
+        self.assertGreater(p.assoc.v["scent:food"]["food"], 0)
+
+    def test_sniffing_goes_to_the_newest_strongest_smell_then_the_next(self):
+        p = self.pet(91, hunger=30, energy=90)
+        p.x = 0.3
+        p.nose.lay("park", brain.DOOR_X, 1.0, 0)
+        p.nose.lay("ball", 0.5, 0.4, 0)
+        p.want("sniff", "", 0)
+        self.assertEqual((p.act.name, p.to, p.act.data["kind"]), ("go-sniff", brain.DOOR_X, "park"))
+        t = run_act(p, 0, 30)                                                # trots over
+        self.assertEqual(p.act.name, "sniff")
+        t = run_act(p, t, 10)
+        for _ in range(2):                                                   # sniffs it out
+            p.nose.investigate(p.x, t)
+        p.act, p.to = brain.Act("idle", t, 1.0), None
+        p.want("sniff", "", t)
+        self.assertEqual((p.act.name, p.act.data["kind"]), ("go-sniff", "ball"))   # the park is old news now
+        self.assertIn("the smell of park", p.experiences())                  # a wish may grow from it
+
+    def test_a_new_smell_draws_the_nose_and_the_reasons_say_so(self):
+        p = self.pet(92, hunger=40, energy=90)
+        plain = p.canine.values(p, 0, brain.WANTS)["sniff"]
+        p.nose.lay("park", brain.DOOR_X, 1.0, 0)
+        smelly = p.canine.values(p, 0, brain.WANTS)["sniff"]
+        self.assertGreater(smelly["trigger"], plain["trigger"])
+        self.assertGreater(smelly["value"], plain["value"])
+        self.assertIn("smell of park", smelly["trigger_words"])
+        p.why = dict(smelly, does="sniff", by="itself")
+        self.assertIn("smell of park", mind.reasons(p, 0))
+        hungry = self.pet(93, hunger=75, energy=90)
+        before = hungry.canine.values(hungry, 0, brain.WANTS)["beg-food"]["trigger"]
+        hungry.nose.lay("food", brain.PLACE_X["bowl"], 1.0, 0)
+        self.assertGreater(hungry.canine.values(hungry, 0, brain.WANTS)["beg-food"]["trigger"], before)
+
+    def test_smell_leads_seeking_after_a_walk(self):
+        """After a walk, more than half of seeking time goes to new scent sources (Horowitz & Franks
+        2020). Seeking time is time spent going to a smell or sniffing; it counts as going to a new one
+        when there was something new where it sniffed. The 0.5 is the design document's threshold."""
+        new = old = 0.0
+        for seed in range(10):
+            p = self.pet(100 + seed, hunger=30, energy=90)
+            p.walk(1000)
+            t = run_act(p, 1000, 30)
+            p.canine.awake_since, p.canine.bout = 0, 1e9                    # keep it awake to watch it
+            sniff, fresh = None, False
+            end = t + 1800
+            while t < end:
+                t += 0.5
+                p.tick(t, 0.5)
+                if p.act.name == "go-sniff":
+                    new += 0.5
+                elif p.act.name == "sniff":
+                    if sniff is not p.act:
+                        sniff = p.act
+                        fresh = any(p.nose.novelty(s, t) >= nose.NOTICE for s in p.nose.sources
+                                    if abs(s["x"] - p.x) <= nose.AT + 1e-9)
+                    new, old = (new + 0.5, old) if fresh else (new, old + 0.5)
+        self.assertGreater(new / (new + old), 0.5)
+
+    def test_a_smell_becomes_a_cue_for_what_follows_it(self):
+        p = self.pet(94, hunger=60, energy=90)
+        t = 0.0
+        for _ in range(6):                                                   # the bowl smells, then dinner
+            p.hunger = 60
+            p.act, p.to, p.x = brain.Act("idle", t, 1.0), None, 0.5
+            p.feed(t)
+            t = run_act(p, t, 30)
+            t = run_act(p, t, 10) + 4 * 3600                                 # long enough for the smell to go
+        self.assertGreater(p.assoc.expect(["scent:food"])["food"], 0.3)
+        p.hunger = 50
+        cold = p.canine.learned_value("beg-food", p, t)
+        p.nose.lay("food", brain.PLACE_X["bowl"], 1.0, t)
+        self.assertGreater(p.canine.learned_value("beg-food", p, t), cold)  # a smelly bowl promises food
+
+    def test_the_scent_map_is_saved_and_an_old_file_has_just_the_rooms_smells(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = self.pet(95)
+            p.nose.lay("park", brain.DOOR_X, 1.0, 0)
+            p.nose.investigate(brain.DOOR_X, 0)
+            brain.save(p, 10, d)
+            q = brain.load(PLAN, 20, d)
+            self.assertEqual(sorted(s["kind"] for s in q.nose.sources), sorted(s["kind"] for s in p.nose.sources))
+            self.assertAlmostEqual(q.nose.at("park", brain.DOOR_X, 20), p.nose.at("park", brain.DOOR_X, 20), places=3)
+            self.assertEqual(q.nose.met, {"park": 1})
+            path = os.path.join(d, "pet.json")
+            with open(path) as f:
+                old = json.load(f)
+            del old["nose"]
+            with open(path, "w") as f:
+                json.dump(old, f)
+            r = brain.load(PLAN, 30, d)
+            self.assertEqual(sorted(s["kind"] for s in r.nose.sources), sorted(k for k, _, _ in brain.BACKGROUND))
+            self.assertIsNone(r.nose.best(30))
+            old["nose"] = {"sources": [{"kind": "park"}, "junk", {"kind": "ball", "x": "0.4", "fresh": 0.5, "at": 25}],
+                           "met": "nope"}
+            with open(path, "w") as f:
+                json.dump(old, f)
+            s = brain.load(PLAN, 30, d)
+            self.assertEqual([x["kind"] for x in s.nose.sources if x["floor"] == 0], ["ball"])
+
+    def test_with_no_mind_the_nose_still_leads_it(self):
+        p = self.pet(96, hunger=40, energy=90)
+        m = mind.Mind(mind.Memory(tempfile.mkdtemp()), asker=lambda *a: self.fail("no call without a mind"))
+        m.turn(False)
+        p.x = 0.3
+        p.nose.lay("ball", 0.55, 0.6, 0)
+        p.canine.awake_since, p.canine.bout = 0, 1e9
+        live(p, m, 0, 600, until=lambda: p.act.name == "go-sniff")
+        self.assertEqual(p.act.name, "go-sniff")
+
+
+def grown_pet(seed, **kw):
+    p = brain.Pet("Biscuit", PLAN, now=0, seed=seed)
+    p.growth = 120
+    for k, v in kw.items():
+        setattr(p, k, v)
+    return p
+
+
+class Attention(unittest.TestCase):
+    """Whether you are attending, never what you think (design change 5)."""
+
+    def test_attending_follows_your_last_key_and_the_windows_focus(self):
+        p = grown_pet(200)
+        self.assertTrue(p.attending(30))                      # just adopted: you are there
+        self.assertFalse(p.attending(brain.ATTEND_S + 1))
+        p.seen(100)
+        self.assertTrue(p.attending(120))
+        p.window_focus(False, 121)                                   # you looked at another window
+        self.assertFalse(p.attending(122))
+        p.window_focus(True, 130)
+        self.assertTrue(p.attending(131))
+        p.feed(500)                                           # doing something with it counts too
+        self.assertTrue(p.attending(510))
+
+    def test_a_sneak_to_a_smelly_bowl_finds_scraps_and_is_learned(self):
+        p = grown_pet(201, hunger=60, energy=90)
+        p.nose.lay("food", brain.PLACE_X["bowl"], 0.6, 1000)
+        p.canine.begin("sneak-food", 1000)
+        p.assoc.notice("did:sneak-food", 1000)
+        p.want("sneak-food", "", 1000)
+        self.assertEqual((p.act.name, p.to), ("go-sneak", brain.BOWL_X + 0.06))
+        bond = p.bond
+        t = run_act(p, 1000, 30)
+        self.assertEqual(p.act.name, "sneak")
+        run_act(p, t, 10)
+        self.assertLess(p.hunger, 60)
+        self.assertGreater(p.assoc.v["did:sneak-food"]["food"], 0)     # sneaking paid: it is worth more
+        self.assertEqual(p.bond, bond)                                   # scraps are not from you
+        self.assertIn("scraps", p.episodes.records[-1]["what"])
+
+    def test_the_terminal_says_when_the_window_loses_focus(self):
+        import io
+        self.assertEqual(main.keys(b"\x1b[I\x1b[Of"), ["focus-in", "focus-out", "f"])
+        p = grown_pet(202)
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        m = mind.Mind(mind.Memory(d.name), asker=lambda *a: None)
+        g = main.Game(p, m.memory, m, io.BytesIO(), None, "blocks", prefs=settings.Settings(d.name, env={}))
+        g.now = lambda: 20.0
+        g.press("focus-out")
+        self.assertFalse(p.attending(21))
+        g.now = lambda: 30.0
+        g.press("i")                                                    # any key: you are back
+        self.assertTrue(p.attending(31))
+        g.now = lambda: 2000.0
+        g.press("i")                                                    # after a while away: a greeting
+        self.assertEqual(p.act.name, "go-greet")
+
+
+class EventMemory(unittest.TestCase):
+    """Memories are records that fade and are firmed up in sleep (design change 6)."""
+
+    def test_a_memory_is_a_record_and_the_same_thing_soon_after_strengthens_it(self):
+        p = grown_pet(210)
+        p.walk(0)
+        rec = p.episodes.records[-1]
+        for key in ("what", "where", "who", "outcome", "feel", "s"):
+            self.assertIn(key, rec)
+        self.assertEqual((rec["what"], rec["where"], rec["who"], rec["outcome"]), ("a walk", "door", "you", "walk"))
+        n = len(p.episodes.records)
+        p.pet(30)
+        first = p.episodes.strength(p.episodes.records[-1], 30)
+        p.pet(60)
+        self.assertEqual(len(p.episodes.records), n + 1)                # petted again: the same memory
+        self.assertGreater(p.episodes.strength(p.episodes.records[-1], 60), first)
+
+    def test_sleep_firms_up_memories_and_goes_over_the_strong_ones_again(self):
+        e = episodes.Episodes()
+        strong = e.record("the walk", 0, "door", "you", "walk", feel=0.8, cues=["word:walkies"])
+        weak = e.record("a pat", 0, "middle", "you", "praise", feel=0.2, cues=["word:there"])
+        before = {id(r): dict(r) for r in (strong, weak)}
+        a = learn.Associations(20)
+        a.v["word:walkies"], a.v["word:there"] = {}, {}
+        self.assertEqual(e.consolidate(1800, a), (2, 1))
+        for r in (strong, weak):                                        # stronger than had it not slept, and
+            plain = dict(before[id(r)])                                 # fading more slowly
+            self.assertGreater(e.strength(r, 86400), e.strength(plain, 86400))
+        self.assertGreater(a.v["word:walkies"]["walk"], 0)              # gone over again, it taught the word
+        self.assertEqual(a.v["word:there"], {})                         # the weak one did not
+        self.assertEqual(e.consolidate(3600, a), (0, 0))                # once a memory, once
+
+    def test_a_nap_firms_up_what_came_before_it(self):
+        p = grown_pet(211, energy=50)
+        p.walk(0)
+        rec = p.episodes.records[-1]
+        unslept = dict(rec)
+        p.act, p.x = brain.Act("idle", 30, 1.0), brain.BED_X
+        p.sleep(30, 1200)
+        t = 30.0
+        while not p.asleep():
+            t += 0.5
+            p.tick(t, 0.5)
+        while p.asleep():
+            t += 1.0
+            p.tick(t, 1.0)
+        self.assertTrue(rec["slept"])
+        self.assertGreater(p.episodes.strength(rec, t + 3600), p.episodes.strength(unslept, t + 3600))
+
+    def test_an_old_memory_file_becomes_records(self):
+        home = tempfile.mkdtemp()
+        path = os.path.join(home, "memory.json")
+        with open(path, "w") as f:
+            json.dump({"lines": [{"t": 5, "text": "chased a leaf", "feel": 0.7}, {"t": 6, "text": "napped"}, "junk"],
+                       "personality": "Calm.", "since": 3}, f)
+        m = mind.Memory(home, now=100)
+        self.assertEqual(m.recent(), ["chased a leaf", "napped"])
+        self.assertEqual((m.personality, m.since), ("Calm.", 3))
+        self.assertGreater(m.events.strength(m.events.records[0], 100), m.events.strength(m.events.records[1], 100))
+        m.save()
+        with open(path) as f:
+            saved = json.load(f)
+        self.assertNotIn("lines", saved)
+        self.assertEqual(mind.Memory(home).recent(), ["chased a leaf", "napped"])
+        with open(path, "w") as f:
+            json.dump({"events": [1, {"what": ""}, {"what": "ok", "feel": "x"}], "lines": "nope", "talk": [1]}, f)
+        self.assertEqual(mind.Memory(home, now=0).recent(), ["ok"])
+
+    def test_haiku_may_word_a_memory_but_the_record_is_the_truth(self):
+        p = grown_pet(212)
+        m, asked = counting_mind(tempfile.mkdtemp(), {"thought": "park smells, best day", "dream": "",
+                                                       "grows_from": ""})
+        p.canine.next_idle = 1e9
+        p.walk(0)
+        live(p, m, 0, 10)
+        self.assertEqual(asked, ["narrate"])
+        self.assertIs(p.episodes, m.memory.events)                      # one store, shared
+        rec = next(r for r in p.episodes.records if r["what"] == "a walk")
+        self.assertEqual(rec["words"], "park smells, best day")
+        self.assertEqual((rec["outcome"], rec["who"]), ("walk", "you"))  # the words change nothing else
+        self.assertIn("park smells, best day", m.memory.recent())
+
+    def test_with_no_mind_it_still_remembers(self):
+        p = grown_pet(213)
+        m = mind.Mind(mind.Memory(tempfile.mkdtemp()), asker=lambda *a: self.fail("no call without a mind"))
+        m.turn(False)
+        p.feed(0)
+        p.play(5)
+        live(p, m, 5, 30)
+        self.assertGreaterEqual(len(m.memory.events.records), 2)
+
+
+class Attachment(unittest.TestCase):
+    """The bond, the greeting and separation distress (design change 7)."""
+
+    def test_the_greeting_grows_with_time_apart_and_the_bond(self):
+        p = grown_pet(220)
+        p.bond = 0.3
+        half, two, four = p.greeting(1800), p.greeting(7200), p.greeting(14400)
+        self.assertGreater(two, 1.5 * half)                          # more after 2 hours than half an hour,
+        self.assertLess(four, 1.1 * two)                             # hardly more after 4 than 2 (Rehn & Keeling)
+        p.bond = 0.9
+        self.assertGreater(p.greeting(7200), two)
+        self.assertEqual(p.greeting(0), 0)
+
+    def test_coming_back_is_greeted_with_tail_jump_whine_and_lean(self):
+        p = grown_pet(221)
+        p.bond = 0.8
+        p.seen_at = 0
+        g = p.seen(3 * 3600)
+        self.assertGreater(g, 0.5)
+        self.assertEqual(p.act.name, "go-greet")
+        self.assertIn("missed you", p.news[-1])
+        self.assertIn("leans on you", p.news[-1])
+        t = run_act(p, 3 * 3600, 20)
+        self.assertEqual(p.act.name, "greet")
+        self.assertEqual(p.bubble[0], "*whine*")
+        self.assertGreater(p.act.seconds, 2 + 6 * 0.5)
+        self.assertEqual(p.seen(t + 5), 0)                           # you never left: no second greeting
+        self.assertIn("greeted its person", [r["what"] for r in p.episodes.records])
+
+    def test_coming_back_to_the_window_is_greeted_too(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = grown_pet(222)
+            brain.save(p, 0, d)
+            q = brain.load(PLAN, 5 * 3600, d)
+            self.assertEqual(q.act.name, "go-greet")
+            r = brain.load(PLAN, 60, d)                              # a minute: nothing to greet
+            self.assertNotEqual(r.act.name, "go-greet")
+
+    def test_the_bond_grows_from_good_things_from_you(self):
+        p = grown_pet(223)
+        start = p.bond
+        for i in range(30):
+            p.praise(i * 120)
+        self.assertGreater(p.bond, start + 0.1)
+        grown = p.bond
+        p.respond(p.hear("bad", 5000), "stern", 5000)
+        self.assertLess(p.bond, grown)
+
+    def test_the_bond_and_separation_are_saved_and_old_files_get_them(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = grown_pet(224)
+            p.bond = 0.66
+            brain.save(p, 0, d)
+            self.assertEqual(brain.load(PLAN, 10, d).bond, 0.66)
+            path = os.path.join(d, "pet.json")
+            with open(path) as f:
+                old = json.load(f)
+            del old["bond"]
+            del old["traits"]["separation"]
+            old["stats"]["meals"], old["stats"]["walks"] = 60, 20
+            with open(path, "w") as f:
+                json.dump(old, f)
+            q = brain.load(PLAN, 10, d)
+            self.assertGreater(q.bond, brain.BOND_START + 0.2)       # grown from what it has had
+            self.assertEqual(q.traits.separation, canine.Traits.seeded(224).separation)
+
+    def test_a_dog_that_minds_being_left_misses_you_more(self):
+        easy, pining = grown_pet(225, happy=70), grown_pet(225, happy=70)
+        easy.traits.separation, pining.traits.separation = 0.1, 0.9
+        far = 3 * 3600
+        self.assertGreater(pining.canine.feelings(pining, far)["panic"], easy.canine.feelings(easy, far)["panic"])
+        self.assertGreater(pining.greeting(far), easy.greeting(far))
+        easy.away(far)
+        pining.away(far)
+        self.assertLess(pining.happy, easy.happy)
+        self.assertEqual(canine.BERNESE.separation, 0.5)            # a Bernese: moderately
+
+
+class DesignTable(unittest.TestCase):
+    """The design document's behaviour checks, with simulated time and fixed seeds. The pass marks are
+    the document's own, chosen to match the direction of each finding, not effect sizes from the papers.
+
+    Four rows are checked by earlier tests: cue learning by
+    ItLearns.test_after_pairings_walk_alone_stirs_it_and_sends_it_to_the_door, extinction by
+    ItLearns.test_unrewarded_tries_weaken_a_trick_and_rewards_bring_it_back_faster, spaced beats massed by
+    ItLearns.test_spaced_tries_beat_massed_ones, and smell leads seeking by
+    Nose.test_smell_leads_seeking_after_a_walk. The other five are here."""
+
+    def test_praise_about_equal_to_food(self):
+        """Offered its person's praise one way and the bowl the other, a typical dog goes to its person
+        40-60% of the time, and a food-minded dog less (Cook et al. 2016)."""
+        dogs = [brain.Pet("B", PLAN, now=0, seed=s) for s in range(300)]
+        typical = [p for p in dogs if 0.4 <= p.traits.food_vs_praise <= 0.6][:20]
+        foodie = [p for p in dogs if p.traits.food_vs_praise > 0.7][:10]
+
+        def you(p):
+            r = __import__("random").Random(p.seed)
+            return sum(p.prefer(("praise", "food"), r) == "praise" for _ in range(2000)) / 2000
+        shares = [you(p) for p in typical]
+        self.assertTrue(all(0.38 <= s <= 0.62 for s in shares), shares)
+        self.assertTrue(0.4 <= sum(shares) / len(shares) <= 0.6)
+        self.assertLess(sum(you(p) for p in foodie) / len(foodie), min(shares))
+
+    def test_attention(self):
+        """Begging is at least twice as likely while you attend; sneaking to the bowl at least twice as
+        likely while you don't (Huber & Lonardo 2023 review). Over 30 dogs, a range of hunger, with the
+        bowl clean and with food smell left in it."""
+        def shares(attend):
+            beg = sneak = n = 0
+            for seed in range(30):
+                for hunger in (55, 65, 72, 78):
+                    for bowl in (0.0, 0.4):
+                        p = grown_pet(300 + seed, hunger=hunger, energy=80)
+                        if bowl:
+                            p.nose.lay("food", brain.PLACE_X["bowl"], bowl, 1000)
+                        p.seen_at = p.canine.last_you = 1000 if attend else 0
+                        for _ in range(10):
+                            b = p.canine.choose(p, 1000, brain.WANTS)[0]
+                            beg, sneak, n = beg + (b == "beg-food"), sneak + (b == "sneak-food"), n + 1
+            return beg / n, sneak / n
+        (beg_on, sneak_on), (beg_off, sneak_off) = shares(True), shares(False)
+        self.assertGreater(beg_on, 0.1)
+        self.assertGreaterEqual(beg_on, 2 * beg_off)
+        self.assertGreater(sneak_off, 0.05)
+        self.assertGreaterEqual(sneak_off, 2 * sneak_on)
+
+    def test_forgetting(self):
+        """A once-seen event is recalled less after a day than after a minute; a strongly felt one lasts
+        longer (Fugazza et al. 2016)."""
+        p = grown_pet(230)
+        p.walk(0)                                       # a walk: stirred up, and a reward
+        p.episodes.record("saw a leaf blow past", 1, "window", "itself", feel=0.1)
+        walk, leaf = p.episodes.records[-2:]
+        self.assertGreater(walk["feel"], 0.6)
+        self.assertGreater(p.episodes.recall("leaf", 61), p.episodes.recall("leaf", 86400))
+        self.assertEqual(p.episodes.recall("leaf", 86400), 0)                # gone after a day
+        self.assertGreater(p.episodes.recall("a walk", 86400), 0)            # the walk is not
+        self.assertGreater(p.episodes.strength(walk, 86400), p.episodes.strength(leaf, 86400))
+
+    def test_vocabulary(self):
+        """Across 1,000 seeded dogs, most know fewer than 30 words after a simulated year, and a few know
+        over 100 (Fugazza et al. 2021). Each dog's table of what predicts what (learn.py) and its own
+        vocabulary capacity are the game's own. The person is a stand-in of mine: every day they say 4
+        words from 500, common ones far more often (Zipf), and 6 times in 10 praise follows. So the result
+        mostly shows the capacity trait at work; a different person would give different numbers."""
+        import itertools
+        import random
+        pool = [f"word{k}" for k in range(500)]
+        cum = list(itertools.accumulate(1 / (k + 1) for k in range(500)))
+        known = []
+        for seed in range(1000):
+            a = learn.Associations(canine.Traits.seeded(seed).vocab_capacity)
+            r = random.Random(f"person-{seed}")
+            for day in range(365):
+                t = day * 86400.0
+                for i in range(4):
+                    w = "word:" + r.choices(pool, cum_weights=cum)[0]
+                    a.notice(w, t + i * 600)
+                    if r.random() < 0.6:
+                        a.outcome("praise", t + i * 600 + 2, cues=[w])
+                a.expire(t + 3600)
+            known.append(len(a.known()))
+        self.assertGreater(sum(k < 30 for k in known), 500)
+        self.assertTrue(1 <= sum(k > 100 for k in known) <= 50, sum(k > 100 for k in known))
+
+    def test_sleep_share(self):
+        """A dog left alone sleeps 35-60% of a simulated day, in bouts (Lucas et al. 1977 found about
+        35%, other studies up to 60%)."""
+        for seed in (240, 241, 242):
+            p = grown_pet(seed)
+            t, asleep, bouts, was = 0.0, 0.0, 0, False
+            while t < 86400:
+                t += 1.0
+                p.tick(t, 1.0)
+                if p.asleep():
+                    asleep += 1
+                    bouts += not was
+                was = p.asleep()
+            self.assertTrue(0.35 <= asleep / 86400 <= 0.6, (seed, asleep / 86400))
+            self.assertGreaterEqual(bouts, 6)
+
+
 class Drawing(unittest.TestCase):
+    def test_the_new_acts_draw(self):
+        p = brain.Pet("Biscuit", PLAN, now=0, seed=15)
+        for n, moving in (("go-sneak", True), ("sneak", False), ("go-greet", True), ("greet", False)):
+            for age in (0.5, 4.0):
+                p.act = brain.Act(n, 0, 6.0, strength=0.7)
+                self.assertEqual(scene.frame(p, age, age, 712, 190, moving).size, (712, 190))
+
     def test_every_act_and_trick_draws_quickly(self):
         p = brain.Pet("Biscuit", PLAN, now=0, seed=11)
-        names = ["idle", "wander", "sit", "lie", "sleep", "stretch", "eat", "sniff", "happy", "sad", "walk",
-                 "listen", "watch", "invite", "sulk", "zoomies"]
+        names = ["idle", "wander", "sit", "lie", "sleep", "stretch", "eat", "sniff", "go-sniff", "happy", "sad",
+                 "walk", "listen", "watch", "invite", "sulk", "zoomies"]
         worst = 0.0
         for grown in (0.0, 1.0):
             p.growth = grown * 120
             for n in names:
                 p.act = brain.Act(n, 0, 5.0)
                 t0 = time.perf_counter()
-                im = scene.frame(p, 1.0, 1.0, 712, 190, n in ("wander", "zoomies"))
+                im = scene.frame(p, 1.0, 1.0, 712, 190, n in ("wander", "zoomies", "go-sniff"))
                 worst = max(worst, time.perf_counter() - t0)
                 self.assertEqual(im.size, (712, 190))
             for move in brain.MOVES:
@@ -555,15 +1544,15 @@ class Screen(unittest.TestCase):
         m = g.mind
         m._start = lambda *a: None                          # the answers are put in by hand below
         m.hear(p, "want a walk?", 100.0)
-        m.answers.put(("chat", {"intent": "walk", "sound": "woof", "thought": "walk!", "remember": "",
-                                "trick": "", "want": "none", "own": "", "dream": ""}, None))
+        m.answers.put(("tone", {"tone": "friendly"}, None))
         m.step(p, 100.0)
-        m.asked["want"] = time.time()
-        m.answers.put(("want", None, "Claude took too long"))
+        m.thinking = False
+        m.asked["narrate"] = time.time()
+        m.answers.put(("narrate", None, "Claude took too long"))
         m.step(p, 101.0)
         kinds = [k for _, k, _ in p.log]
         self.assertEqual(kinds[:3], ["you", "mind", "mind"])
-        self.assertIn("intent walk", p.log[2][2])
+        self.assertIn("tone friendly", p.log[2][2])
         self.assertIn("error", kinds)
         lines = g.panel_lines(8, 40)
         self.assertLessEqual(len(lines), 8)
@@ -573,6 +1562,22 @@ class Screen(unittest.TestCase):
         g, _ = self.game()
         g.click(2, 0)
         self.assertTrue(g.show_who)
+        g.draw()
+        self.assertIn("Knows: Biscuit 1.00", g.rows_drawn[g.band_top + g.band])
+
+    def test_a_try_offers_treat_and_praise_buttons(self):
+        g, p = self.game()
+        self.assertNotIn("r", [k for *_, k in g.buttons])
+        p.focus = "Sit"
+        p.train(100.0)
+        g.draw()
+        keys = [k for *_, k in g.buttons]
+        self.assertEqual(keys[keys.index("t") + 1:keys.index("t") + 3], ["r", "g"])
+        before = p.strength("Sit")
+        row, a, _, _ = next(b for b in g.buttons if b[3] == "g")
+        g.click(a + 1, row)                                 # a click on Praise rewards the try
+        self.assertIsNone(p.awaiting)
+        self.assertGreater(p.strength("Sit"), before)
 
 
 class Settings(unittest.TestCase):
@@ -675,22 +1680,27 @@ class Journal(unittest.TestCase):
                 out += [json.loads(line) for line in f]
         return out
 
+    # Changed in the "it learns" phase: the sentence goes only to the tone call; the thought about it
+    # is asked from the words the dog knows and the tone.
     def test_a_chat_is_written_down_whole(self):
         p = brain.Pet("Biscuit", PLAN, now=0, seed=31)
-        answer = {"intent": "play", "trick": "", "want": "none", "own": "", "dream": "", "sound": "yip!",
-                  "thought": "ball!", "remember": "my person likes the ball"}
+        answer = {"tone": "friendly", "thought": "ball!"}
         m = mind.Mind(mind.Memory(self.home), asker=lambda *a: answer)
         m._start = lambda *a: m._run(*a)
-        m.hear(p, "want to play ball?", 0)
+        m.hear(p, "want to play ball, Biscuit?", 0)
         m.step(p, 1)
         got = self.lines()
         kinds = [g["kind"] for g in got]
-        for kind in ("you.said", "stir", "claude.request", "claude.response", "decide", "memory", "act"):
+        for kind in ("you.said", "heard", "stir", "claude.request", "claude.response", "decide", "memory", "act"):
             self.assertIn(kind, kinds)
-        ask = next(g for g in got if g["kind"] == "claude.request")
-        self.assertIn("want to play ball?", ask["prompt"])
-        self.assertIn("You are the mind of Biscuit", ask["system"])
-        self.assertEqual(ask["schema"], mind.CHAT_SCHEMA)
+        said = next(g for g in got if g["kind"] == "you.said")
+        self.assertEqual(said["words"], "want to play ball, Biscuit?")
+        ask, chat = [g for g in got if g["kind"] == "claude.request"]
+        self.assertIn("want to play ball, Biscuit?", ask["prompt"])
+        self.assertEqual(ask["schema"], mind.TONE_SCHEMA)
+        self.assertEqual(chat["schema"], mind.CHAT_SCHEMA)
+        self.assertNotIn("ball", chat["prompt"] + chat["system"])
+        self.assertIn("[friendly] … Biscuit", chat["prompt"])
         back = next(g for g in got if g["kind"] == "claude.response")
         self.assertEqual(back["call"], ask["call"])
         self.assertEqual(back["answer"], answer)
@@ -719,7 +1729,7 @@ class Journal(unittest.TestCase):
             f.write("#!/bin/sh\ncat >/dev/null\n"
                     "echo '{\"structured_output\": {\"want\": \"nap\"}, \"total_cost_usd\": 0.0012, \"usage\": {\"input_tokens\": 9}}'\n")
         os.chmod(fake, os.stat(fake).st_mode | stat.S_IXUSR)
-        self.assertEqual(mind.ask("who you are", "what next?", mind.WANT_SCHEMA, binary=fake), {"want": "nap"})
+        self.assertEqual(mind.ask("who you are", "what next?", mind.NARRATE_SCHEMA, binary=fake), {"want": "nap"})
         raw = next(g for g in self.lines() if g["kind"] == "claude.raw")
         self.assertEqual(raw["cost_usd"], 0.0012)
         self.assertEqual(raw["output"]["usage"]["input_tokens"], 9)
@@ -743,3 +1753,108 @@ class Journal(unittest.TestCase):
         journal.show(self.home, follow=False, out=shown.append)
         self.assertTrue(any("stir" in s for s in shown))
         self.assertTrue(any("something happened" in s for s in shown))
+
+
+class ReviewFixes(unittest.TestCase):
+    """Problems found in review of the dog-mind changes, each pinned so it stays fixed."""
+
+    def test_time_away_firms_up_the_saved_memories_not_an_empty_store(self):
+        home = tempfile.mkdtemp()
+        p = grown_pet(300)
+        mem = mind.Memory(home, now=0)
+        mem.attach(p)
+        p.episodes.record("a treat", 0, "middle", "you", "food", feel=0.4)
+        p.episodes.record("praise", 1, "middle", "you", "praise", feel=0.3)
+        brain.save(p, 10, home)
+        mem.save()
+        later = 10 + 10 * 3600
+        q = brain.load(PLAN, later, home)
+        self.assertIsNotNone(q.slept_away)                       # the sleep waits for the memories
+        mem2 = mind.Memory(home, now=later)
+        mem2.attach(q)
+        old = [r for r in q.episodes.records if r["what"] in ("a treat", "praise")]
+        self.assertEqual(len(old), 2)
+        self.assertTrue(all(r["slept"] for r in old))
+        greeting = [r for r in q.episodes.records if r["what"] == "greeted its person"]
+        self.assertTrue(greeting and not greeting[0]["slept"])  # after it woke: not slept on
+        self.assertIsNone(q.slept_away)
+
+    def test_a_second_sentence_while_listening_does_not_lose_the_first(self):
+        p = grown_pet(301)
+        p.assoc.notice("word:walk", 0)
+        p.assoc.v["word:walk"] = {"walk": 0.8}
+        m = mind.Mind(mind.Memory(tempfile.mkdtemp()), asker=lambda *a: {"thought": "walk?"})
+        asked = []
+        m._start = lambda kind, *a: asked.append(kind)          # nothing answers until we say so
+        m.hear(p, "Biscuit walk", 0)
+        m.hear(p, "good boy", 1)
+        self.assertEqual(asked, ["tone"])
+        self.assertEqual(m.heard["known"][-1], "walk")           # the first still waits for its tone
+        m.answers.put(("tone", {"tone": "excited"}, None))
+        m.step(p, 2)
+        heard = [r["what"] for r in p.episodes.records if r["what"].startswith("heard")]
+        self.assertEqual(len(heard), 2)
+        self.assertTrue(any("walk" in h and "(excited)" in h for h in heard))
+
+    def test_a_thought_captions_only_a_memory_it_was_told_of(self):
+        p = grown_pet(302)
+        seen = []
+        m = mind.Mind(mind.Memory(tempfile.mkdtemp()),
+                      asker=lambda s, prompt, schema: seen.append(prompt) or {"thought": "so sleepy", "dream": "",
+                                                                             "grows_from": ""})
+        m._start = lambda *a: m._run(*a)
+        m.memory.attach(p)
+        rec = p.episodes.record("a treat", 0, "middle", "you", "food", feel=0.4)
+        p.episodes.consolidate(400)                              # a nap firms it up: its "at" is now 400
+        p.canine.last_thought, p.canine.next_idle = -1e9, 0
+        live(p, m, 400, 1)
+        self.assertEqual(rec["words"], "")                       # made long ago: no caption
+        self.assertNotIn("a treat", seen[0])
+        fresh = p.episodes.record("a pat", 500, "middle", "you", "praise", feel=0.3)
+        p.canine.last_thought, p.canine.next_idle = -1e9, 0
+        live(p, m, 510, 1)
+        self.assertIn("a pat", seen[-1])                         # told of it, so it may caption it
+        self.assertEqual(fresh["words"], "so sleepy")
+
+    def test_its_own_show_off_does_not_unmaster_a_trick(self):
+        p = grown_pet(303)
+        p.training["Sit"] = {"strength": 0.92, "best": 0.92, "tries": 0}
+        p.awaiting = {"trick": "Sit", "ok": True, "until": 0, "spacing": 1.0, "own": True}
+        p._settle(10)
+        self.assertEqual(p.strength("Sit"), 0.92)
+        p.awaiting = {"trick": "Sit", "ok": True, "until": 0, "spacing": 1.0, "own": False}
+        p._settle(10)
+        self.assertLess(p.strength("Sit"), 0.92)                 # a cue that went unrewarded still counts
+
+    def test_an_old_mastered_trick_survives_one_unrewarded_cue(self):
+        rec = brain.migrate({"level": 3, "progress": 0}, PLAN.get("Sit"))
+        self.assertGreater(rec["strength"], brain.MASTERED)
+        p = grown_pet(304)
+        p.training["Sit"] = rec
+        top = p.top(PLAN.get("Sit"))
+        p.awaiting = {"trick": "Sit", "ok": True, "until": 0, "spacing": 1.0}
+        p._settle(10)
+        self.assertEqual(p.level("Sit"), top)
+
+    def test_who_it_has_become_never_reaches_a_thought_prompt(self):
+        p = grown_pet(305)
+        seen = []
+        m = mind.Mind(mind.Memory(tempfile.mkdtemp()),
+                      asker=lambda s, prompt, schema: seen.append(s + prompt) or {"thought": "hm", "dream": "",
+                                                                                  "grows_from": ""})
+        m._start = lambda *a: m._run(*a)
+        m._apply("reflect", {"personality": "A SECRETPROSE dog.", "likes": [], "dislikes": []}, p, 0)
+        self.assertTrue(any("SECRETPROSE" in n for n in p.news))  # still shown to you
+        p.canine.next_idle = 1e9
+        p.pet(1)                                                  # stirred: what happened goes in the prompt
+        live(p, m, 1, 10)
+        self.assertTrue(seen)
+        self.assertFalse(any("SECRETPROSE" in s for s in seen))
+
+    def test_an_exhausted_dog_naps_by_its_drives_in_the_game(self):
+        noon = time.mktime((2026, 6, 1, 12, 0, 0, 0, 0, -1))
+        p = brain.Pet("Biscuit", PLAN, now=noon, seed=306)
+        p.growth, p.hunger, p.energy = 120, 20, 10
+        p.choose(noon)
+        self.assertIn(p.act.name, ("go-bed", "sleep"))
+        self.assertEqual(p.why["does"], "nap")                    # chosen by value, not a rule

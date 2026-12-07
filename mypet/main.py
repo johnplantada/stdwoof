@@ -10,6 +10,10 @@ In Ghostty (or kitty) the room is a real picture sent with the kitty graphics pr
 taking turns so the cells are never empty in between. Anywhere else it is drawn in half-block
 characters. Every frame is sent whole (synchronized output), and a text row is only written again
 when it changes.
+
+Every key and click tells the dog its person is there (brain.Pet.seen). Where the terminal reports
+focus (focus events, ESC [?1004h, which Ghostty, kitty and most others send), losing focus tells it
+you have looked away.
 """
 
 import argparse
@@ -144,6 +148,7 @@ def fit(s, width):
 class Game:
     BUTTONS = (("f", "Feed", 0), ("p", "Play", 0), ("w", "Walk", 0), ("s", "Sleep", 0), ("t", "Train", 0),
                ("⏎", "⏎ Talk", 0), ("l", "Log", 0), (",", ", Settings", 0))   # key, label, which letter of the label is the key
+    REWARDS = (("r", "r Treat", 0), ("g", "g Praise", 0))   # shown after Train while a try waits for its reward
     HINT_S = 40                        # how long the keys you cannot see are told, at the start
 
     # the settings screen: label, key in settings (None for the name), what it is for
@@ -341,6 +346,7 @@ class Game:
             self.row(r, f" {fg(ACCENT)}{BOLD}›{RESET} {fg(INK)}{shown}{ESC}[7m {RESET}")
         elif self.show_who:
             who = self.memory.personality or f"{p.name} is still finding out who they are."
+            who += f"  · Bond {p.bond:.2f}  · Knows: " + ", ".join(f"{w} {s:.2f}" for w, s in self.known_words())
             if p.learned and p.learned.things:
                 does, goes = p.learned.names("ability"), p.learned.names("place")
                 who += (f"  · Taught themself: {', '.join(does) or 'nothing yet'}"
@@ -364,7 +370,11 @@ class Game:
             return
         line, col = " ", 1
         chip = f"{ESC}[48;2;52;50;48m"
-        for key, label, at in self.BUTTONS:
+        buttons = list(self.BUTTONS)
+        if p.awaiting:                                  # a try waits for its reward: offer one, after Train
+            i = next(k for k, b in enumerate(buttons) if b[0] == "t") + 1
+            buttons[i:i] = self.REWARDS
+        for key, label, at in buttons:
             text = f" {label} "
             self.buttons.append((r + 1, col, col + len(text), key))
             if key == "⏎":
@@ -535,22 +545,28 @@ class Game:
             if model:
                 self.prefs.set("model", model)
 
+    def known_words(self):
+        """The words the dog knows, with how well: its name first, which it always knows."""
+        return [(self.pet.name, 1.0)] + list(self.pet.assoc.known().items())
+
     def training(self, now):
-        """The trick in training, short: its name, its sessions, and whether it can train now."""
+        """The trick in training, short: its name, its strength, and whether it can train now."""
         p = self.pet
         if not p.focus:
             return ""
         t = p.plan.get(p.focus)
         lv, top = p.level(t["name"]), p.top(t)
-        need = t["sessions"][min(lv, top - 1)]
-        done = top if lv >= top else p.progress(t["name"])
+        filled = round(min(1.0, p.strength(t["name"]) / brain.MASTERED) * 8)
         if lv >= top:
             pips, status = f"{fg(GOOD)}★", f"{fg(GOOD)}mastered"
         else:
-            pips = fg(GOOD) + "▰" * done + fg((80, 78, 72)) + "▱" * (need - done)
+            pips = fg(GOOD) + "▰" * filled + fg((80, 78, 72)) + "▱" * (8 - filled)
             why = p.why_not_train(now)
-            if why is None:
-                status = f"{fg(GOOD)}{BOLD}ready"
+            if p.awaiting:
+                status = f"{fg(ACCENT)}{BOLD}reward? r · g"
+            elif why is None:
+                status = f"{fg(GOOD)}{BOLD}" + (f"try {p.session['tries'] + 1}/{brain.TRIALS}" if p.in_session(now)
+                                                else "ready")
             elif p.rest_left(now) > 0 and "resting" in why:
                 status = f"{fg(DIM)}rest {brain.clock(p.rest_left(now))}"
             else:
@@ -563,6 +579,11 @@ class Game:
 
     def press(self, key):
         p, now = self.pet, self.now()
+        if key in ("focus-in", "focus-out"):           # the window gained or lost focus
+            journal.write("focus", on=key == "focus-in")
+            p.window_focus(key == "focus-in", now)
+            return
+        p.seen(now)                                     # any key at all: you are there
         if self.setting is not None:
             self.settings_press(key)
             return
@@ -593,7 +614,11 @@ class Game:
             p.sleep(now)
         elif key == "t":
             p.train(now)
-            self.save()                    # a session is worth keeping at once
+            self.save()                    # a try is worth keeping at once
+        elif key == "r":
+            p.treat(now)
+        elif key == "g":
+            p.praise(now)
         elif key == " ":
             p.pet(now)
         elif key == "i":
@@ -617,6 +642,7 @@ class Game:
     def click(self, col, row):
         """A click at a 0-based cell."""
         journal.write("click", col=col, row=row)
+        self.pet.seen(self.now())
         if self.setting is not None:
             for r, i in self.setting_rows:
                 if row == r:
@@ -694,6 +720,10 @@ def keys(data):
                 out.append("left")
                 i += 3
                 continue
+            if text.startswith("[I", i + 1) or text.startswith("[O", i + 1):    # focus in, focus out
+                out.append("focus-in" if text[i + 2] == "I" else "focus-out")
+                i += 3
+                continue
             if text.startswith("[A", i + 1) or text.startswith("OA", i + 1):
                 out.append("up")
                 i += 3
@@ -735,7 +765,7 @@ def run(pet, memory, the_mind, speed, mode, prefs=None):
         signal.signal(sig, lambda *_: setattr(game, "quit", True))
     try:
         tty.setraw(fd)
-        out.write(f"{ESC}[?1049h{ESC}[?25l{ESC}[?1000h{ESC}[?1006h".encode())
+        out.write(f"{ESC}[?1049h{ESC}[?25l{ESC}[?1000h{ESC}[?1006h{ESC}[?1004h".encode())
         out.flush()
         last = time.time()
         while not game.quit:
@@ -766,7 +796,7 @@ def run(pet, memory, the_mind, speed, mode, prefs=None):
         game.save()                        # first, so a closed window cannot stop it
         try:
             out.write((f"\x1b_Ga=d,d=A,q=2\x1b\\" if mode == "kitty" else "").encode())
-            out.write(f"{ESC}[?1006l{ESC}[?1000l{ESC}[?25h{ESC}[?1049l".encode())
+            out.write(f"{ESC}[?1004l{ESC}[?1006l{ESC}[?1000l{ESC}[?25h{ESC}[?1049l".encode())
             out.flush()
             termios.tcsetattr(fd, termios.TCSADRAIN, old)
         except (OSError, termios.error):
@@ -817,7 +847,8 @@ def main(argv=None):
         brain.save(pet, now)
     prefs = settings.Settings()
     settings.apply(prefs)
-    memory = mind.Memory()
+    memory = mind.Memory(now=now)
+    memory.attach(pet)                             # the dog and its mind remember into one store
     pet.learned = learned.Store()
     the_mind = mind.Mind(memory, store=pet.learned)
     if a.no_mind or not prefs.get("mind"):
@@ -825,7 +856,7 @@ def main(argv=None):
     mode = "blocks" if a.blocks else graphics(os.environ)
     journal.write("start", name=pet.name, stage=pet.stage_name, days_old=pet.days_old(now), model=mind.MODEL,
                   thoughts_per_hour=mind.PER_HOUR, learn_per_day=learned.PER_DAY, mind=the_mind.state,
-                  why_no_mind=the_mind.reason, drawn_as=mode, speed=a.speed, memories=len(memory.lines),
+                  why_no_mind=the_mind.reason, drawn_as=mode, speed=a.speed, memories=len(memory.events.records),
                   personality=memory.personality, knows=[t["name"] for t in pet.learned.things.values()])
     run(pet, memory, the_mind, a.speed, mode, prefs)
     journal.write("quit", name=pet.name, doing=pet.act.name)

@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A More Dog-Like Mind</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,500..800&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a design proposal for the game's owner; decision first, then reasons, then plan
+   IDEA a vet's before/after chart: today's wiring and the proposed wiring drawn as the same row of stations
+   PICTURE two pipelines, today and proposed, stations as blocks; the LLM shrinks from decider to narrator
+   COLOUR same as the research page: white, leash indigo band, fur tan, tennis-ball yellow marks the LLM
+   TYPE Archivo wide 800 + Inter
+   LAYOUT laptop: indigo band with title and conclusion, then the two pipelines full width; phone: pipelines stack vertically */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1226);--ink:light-dark(#14172b,#e9eaf3);--mute:light-dark(#5b5f78,#a3a7c2);--rule:light-dark(#dcdeea,#2b3052);--band:light-dark(#1f2a5a,#161c40);--bandink:#f3f4fb;--tan:light-dark(#b97a3f,#d79a5c);--ball:#d4e83a;--ballink:#2a3000;--soft:light-dark(#f4f5fa,#161a36)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+a{color:inherit;text-decoration-color:var(--tan);text-underline-offset:2px}
+h1,h2,h3{font-family:Archivo,system-ui,sans-serif;font-stretch:112%;letter-spacing:-.02em;line-height:1.05;text-wrap:balance;margin:0}
+h1{font-size:clamp(34px,5vw,52px);font-weight:800}
+h2{font-size:clamp(24px,3vw,32px);font-weight:800;margin-bottom:14px}
+h3{font-size:19px;font-weight:700;margin:22px 0 6px}
+p{margin:0 0 12px;max-width:72ch}
+code{font-size:.9em;background:var(--soft);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.top{background:var(--band);color:var(--bandink)}
+.top p{font-size:18px;max-width:64ch;margin-top:16px}
+.top .meta{font-size:14px;opacity:.8;margin-top:10px}
+.top code{background:rgba(255,255,255,.12);color:inherit}
+.pipe{display:grid;grid-template-columns:110px minmax(0,1fr);gap:10px 18px;align-items:center;margin-bottom:22px}
+.pipe .lab{font-family:Archivo,sans-serif;font-weight:800;font-size:20px;font-stretch:112%}
+.pipe .lab small{display:block;font:13px Inter,sans-serif;color:var(--mute);font-stretch:100%}
+.row{display:flex;align-items:stretch;gap:0}
+.st{flex:1 1 0;border:2px solid var(--ink);border-radius:8px;padding:10px 12px;font-size:14px;line-height:1.35;background:var(--bg)}
+.st b{display:block;font-size:15px;margin-bottom:3px}
+.st.llm{background:var(--ball);color:var(--ballink);border-color:var(--ballink)}
+.st.new{border-color:var(--tan);box-shadow:inset 0 0 0 2px var(--tan)}
+.ar{flex:0 0 26px;display:grid;place-items:center;color:var(--mute);font-size:20px}
+.side{margin-top:8px;display:flex;gap:10px;flex-wrap:wrap}
+.side .st{flex:0 1 auto}
+.leg{display:flex;flex-wrap:wrap;gap:18px;font-size:14px;color:var(--mute)}
+.leg span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:16px;height:16px;border-radius:4px;border:2px solid var(--ink);display:inline-block}
+@media(max-width:760px){.pipe{grid-template-columns:minmax(0,1fr)}.row{flex-direction:column}.ar{flex-basis:22px;transform:rotate(90deg)}}
+.nav{display:flex;gap:18px;overflow-x:auto;padding:12px max(5vw,16px);border-bottom:1px solid var(--rule);font-size:15px;background:var(--bg)}
+.nav a{flex:none;text-decoration:none;font-weight:600}
+@media(min-width:900px){.nav{position:sticky;top:0;z-index:2}}
+section{border-bottom:1px solid var(--rule)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:8px 40px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px 9px 0;border-bottom:1px solid var(--rule)}
+th{font-weight:600;color:var(--mute);font-size:13px}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:1px 7px;border-radius:9px;white-space:nowrap}
+.t-s{border:1px solid var(--mute);color:var(--mute)}
+.t-m{background:var(--tan);color:#fff}
+.t-l{background:var(--band);color:var(--bandink)}
+.ok{color:var(--mute)}
+.callout{background:var(--soft);border-left:4px solid var(--ball);padding:16px 20px;margin:8px 0 16px;max-width:84ch}
+ul.tight,ol.tight{margin:0 0 12px;padding-left:22px}
+ul.tight li,ol.tight li{margin:5px 0}
+.chg{border-top:1px solid var(--rule);padding-top:6px;margin-top:22px}
+.chg h3{margin-top:10px}
+.chg .why{color:var(--mute);font-size:15px}
+pre{background:var(--soft);padding:14px 16px;border-radius:8px;overflow-x:auto;font-size:13.5px;line-height:1.45;margin:6px 0 14px}
+.phase{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px}
+.ph{border:2px solid var(--ink);border-radius:8px;padding:14px}
+.ph b{font-family:Archivo,sans-serif;font-size:18px;font-stretch:112%;display:block}
+.ph small{color:var(--mute)}
+.foot{color:var(--mute);font-size:14px}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:block;border:0;padding:3px 0}.stack td::before{content:attr(data-l);display:block;color:var(--mute);font-weight:600;font-size:12px}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band top"><div class="wrap">
+<h1>Making my-pet's mind more like a dog's</h1>
+<p>Today Haiku decides what the dog does. A dog's mind, as the research describes it, runs on drives, associations and smell, not language. The change is to move every decision into a code-side dog brain that learns by reward, give the dog a nose, and let it understand only the words it has actually learned. Haiku stays, but only to hear tone of voice and to put the dog's chosen action into words.</p>
+<div class="meta">Design proposal for the my-pet codebase, 7 December 2026 · based on the review "Modelling a Dog's Mind" · nothing here is built yet</div>
+</div></header>
+
+<section class="band"><div class="wrap">
+<h2>The LLM moves from decider to narrator</h2>
+<div class="pipe">
+<div class="lab">Today<small>mind.py + canine.py</small></div>
+<div class="row">
+<div class="st"><b>Events</b>Feed, play, walk, pet, talk</div><div class="ar">→</div>
+<div class="st"><b>Lower brain</b>Arousal, habituation, naps; decides <i>when</i> to think</div><div class="ar">→</div>
+<div class="st llm"><b>Haiku decides</b>Picks the want, writes the thought, reads any sentence, picks memories, writes the personality</div><div class="ar">→</div>
+<div class="st"><b>Body</b>Does it, unless starving or exhausted</div>
+</div>
+</div>
+<div class="pipe">
+<div class="lab">Proposed<small>new and changed</small></div>
+<div>
+<div class="row">
+<div class="st new"><b>Senses</b>Scent map, cues, your attention, tone of voice</div><div class="ar">→</div>
+<div class="st new"><b>Learning</b>Cue → outcome values, word lexicon, trick strength</div><div class="ar">→</div>
+<div class="st new"><b>Action selection</b>Drives + triggers + boredom; behaviours compete</div><div class="ar">→</div>
+<div class="st"><b>Body</b>Does what won</div><div class="ar">→</div>
+<div class="st llm"><b>Haiku narrates</b>Short thought for the chosen act</div>
+</div>
+<div class="side"><div class="st llm"><b>Haiku hears tone</b>Friendly, stern, excited, soothing; never meaning</div><div class="st new"><b>Event memory</b>Structured, fading, consolidated in sleep</div></div>
+</div>
+</div>
+<div class="leg"><span><span class="sw" style="background:var(--ball);border-color:var(--ballink)"></span>Calls Haiku</span><span><span class="sw" style="border-color:var(--tan);box-shadow:inset 0 0 0 2px var(--tan)"></span>New or rebuilt</span><span><span class="sw"></span>Kept as it is</span></div>
+</div></section>
+
+<nav class="nav" aria-label="Sections">
+<a href="#already">Already dog-like</a><a href="#gaps">Gaps</a><a href="#changes">The changes</a><a href="#llm">What Haiku keeps</a><a href="#decide">Your decisions</a><a href="#tests">How to check it</a><a href="#plan">Order of work</a><a href="#limits">Limits</a>
+</nav>
+
+<section class="band" id="already"><div class="wrap">
+<h2>A good part of the lower brain already follows the research</h2>
+<p><code>canine.py</code> is already the right kind of thing: a pre-verbal brain that sets the pace. These parts stay.</p>
+<div class="cols">
+<ul class="tight">
+<li><b>Arousal that decays</b> with a half-life, stirred only by outside events, never by the dog's own acts (<code>canine.py:89-107</code>).</li>
+<li><b>Habituation</b>: the same stimulus within a minute counts half as much each time.</li>
+<li><b>Panksepp-style urges</b>: seeking, play, care, panic and rest lead what it does alone (<code>canine.py:155-166</code>).</li>
+</ul>
+<ul class="tight">
+<li><b>Sleep in bouts</b>, and new things worked out during naps, after Kis et al. 2017.</li>
+<li><b>Spaced training</b>: a rest period between sessions, after Meyer &amp; Ladewig 2008.</li>
+<li><b>Breed temperament</b> as parameters (<code>Temperament</code>), which is how the science treats individual differences.</li>
+</ul>
+</div>
+</div></section>
+
+<section class="band" id="gaps"><div class="wrap">
+<h2>Eight places where the game and the research part ways</h2>
+<div class="scroll"><table class="stack">
+<thead><tr><th>What the research says</th><th>What the game does now</th><th>Change</th><th>Size</th></tr></thead>
+<tbody id="gaps-t"></tbody>
+</table></div>
+<p class="foot">Sizes are rough: S is a day or less, M a few days, L a week or more of evenings. They are guesses, not estimates from a breakdown.</p>
+</div></section>
+
+<section class="band" id="changes"><div class="wrap">
+<h2>The changes, one by one</h2>
+
+<div class="chg">
+<h3>1. Action selection in code, not in Haiku</h3>
+<p class="why">Why: the richest dog-mind models (Blumberg's Silas, AIBO) choose behaviour from drives and stimuli. An LLM choosing from a menu brings human reasoning into the dog.</p>
+<p>Turn <code>canine.py</code> into the decider. Each behaviour in <code>brain.WANTS</code> gets a score built from three parts. When the body is free, the highest score wins. <code>Mind.step</code> stops asking "what next" (<code>WANT_SCHEMA</code> goes) and <code>choose()</code> in <code>brain.py</code> calls the selector instead of its random table.</p>
+<pre>value(behaviour) = drive × trigger × (1 − boredom) + learned_value
+  drive    from needs and urges: hunger → beg-food, energy → nap, care → cuddle
+  trigger  what is present now: a scent, the bowl, you just typed, a cue word
+  boredom  rises while a behaviour runs, decays when it stops (Blumberg's level of interest)
+  learned  from change 2: how well this behaviour paid off here before</pre>
+<p>The hard overrides in <code>Pet.intend</code> for hunger above 85 and energy below 15 stop being special cases; they fall out of the drive term.</p>
+</div>
+
+<div class="chg">
+<h3>2. Learning by association and reward</h3>
+<p class="why">Why: dogs learn what predicts food, play, walks and praise (Pavlovian and operant conditioning, the core of Blumberg's dogs). In fMRI, praise cues drew about the same caudate response as food in most dogs (Berns 2016). Training in the game is a session counter, so the dog never learns anything from experience.</p>
+<p>Add <code>mypet/learn.py</code> with a Rescorla–Wagner table. A cue is anything the dog can notice: a word, a key the person pressed, the time of day, being near the bowl. An outcome is food, play, a walk, touch or praise.</p>
+<pre>V[cue, outcome] += rate × (reward − sum of V for the cues present)
+  reward: food 1.0, praise or touch ≈ 0.9 (Berns), play 0.9, walk 1.0, scolding −0.6
+  anticipation: a cue with high V for "walk" makes it excited before you press w</pre>
+<ul class="tight">
+<li><b>Training becomes trials, not sessions.</b> <code>t</code> gives a cue and the dog tries. Success is likely in proportion to the trick's strength. A reward (treat or praise, your choice in the UI) strengthens it, and no reward weakens it slowly (extinction). Fumble, slow and clean are drawn from strength instead of a level counter.</li>
+<li><b>Shaping and cues, like Terence.</b> A trick is first rewarded when the dog does it by chance; then a word is paired with it. <code>plan.toml</code> stays the curriculum, but <code>sessions</code> turns into learning rate and difficulty.</li>
+<li><b>Bring the reward weights into line.</b> <code>STIR</code> has touch at 0.4 against food at 0.6. The research puts praise close to food.</li>
+</ul>
+</div>
+
+<div class="chg">
+<h3>3. A vocabulary the dog has to learn</h3>
+<p class="why">Why: most dogs learn a few words, and a rare "Gifted Word Learner" learns hundreds (Fugazza 2021). Dogs process the meaning of a word and its intonation separately (Andics et al. 2016). Today the system prompt tells Haiku the dog knows "a handful of words", but Haiku still reads every sentence in full, so the dog understands "want to go to the mountains?".</p>
+<ul class="tight">
+<li>Keep a lexicon in code: word → strength, learned through change 2 when a word comes just before an outcome. "Walk" said before <code>w</code> becomes a cue for walks.</li>
+<li>Before Haiku sees your sentence, the game keeps only the words the dog knows, plus its own name. Everything else becomes the tone Haiku heard. Haiku gets "[friendly, excited] … walk … Bruno", not the sentence.</li>
+<li>Give each dog a vocabulary capacity drawn from a long-tailed distribution: most dogs cap out at a few dozen words, and one dog in many is a gifted learner. Press <code>i</code> and the dog's known words are listed with their strength.</li>
+</ul>
+</div>
+
+<div class="chg">
+<h3>4. A nose</h3>
+<p class="why">Why: smell is the dog's main sense, and about three-quarters of dog-cognition studies are visual (Horowitz &amp; Franks 2020). The game has a <code>sniff</code> animation but nothing to smell.</p>
+<ul class="tight">
+<li>Add a scent map to the room: a few sources along the room's x axis (bowl, bed, your chair, the door), each with a strength that fades over minutes to hours. Food left in the bowl smells, and the spot where you last petted it smells of you.</li>
+<li>A walk or a visited place brings scents home that fade. Seeking is driven by scent gradients and novelty, so the dog sniffs where something new happened, not at random.</li>
+<li>Scent is a trigger in change 1 and a cue in change 2. Draw it faintly if you like (a light shimmer in half-blocks), or leave it invisible and let behaviour show it.</li>
+</ul>
+</div>
+
+<div class="chg">
+<h3>5. Tracking your attention, not your beliefs</h3>
+<p class="why">Why: dogs reliably track whether a person can see them and what they have seen. They take food more when the person's eyes are closed or the room is dark. There is no evidence they reason about what someone falsely believes (Huber &amp; Lonardo 2023).</p>
+<ul class="tight">
+<li>Model "attending": you pressed a key or typed in the last N seconds, and the terminal has focus where the terminal reports it. Not attending: idle, or the window unfocused.</li>
+<li>Behaviours depend on it. Begging and showing off happen mostly while you attend. Sneaking to the bowl, or a mischief behaviour, happens mostly when you don't. Nothing represents what you think.</li>
+</ul>
+</div>
+
+<div class="chg">
+<h3>6. Memory of events that fades</h3>
+<p class="why">Why: dogs show episodic-like memory that weakens with delay (Fugazza 2016). Today memories are free-text lines that Haiku chooses to keep, never fade, and are capped at 40.</p>
+<ul class="tight">
+<li>Store events as records: what, where, who, outcome, how strong a feeling. Each has a strength that decays over time and is boosted in sleep (consolidation, which the nap cycle already gives you).</li>
+<li>Strong events feed change 2 (a vet visit makes the carrier a cue). Haiku may still word a memory for the log, but the record is the truth.</li>
+</ul>
+</div>
+
+<div class="chg">
+<h3>7. Attachment and greeting</h3>
+<p class="why">Why: in the Strange Situation test, dogs treat their person as a secure base and greet them after a separation (Topál 1998). Today <code>away()</code> lowers happiness and prints "missed you".</p>
+<ul class="tight">
+<li>On return, play a greeting whose strength scales with time away and the bond, made of tail, jump, whine and lean.</li>
+<li>Let the bond grow from good outcomes with you, using the values from change 2. Make separation distress a trait, which a Bernese has moderately.</li>
+</ul>
+</div>
+
+<div class="chg">
+<h3>8. Personality as parameters, described by Haiku</h3>
+<p class="why">Why: individual differences in dogs are measurable traits, such as reactivity, sociability and food versus social reward. Today Haiku writes the personality from memories, and that prose then steers Haiku.</p>
+<ul class="tight">
+<li>Give each dog seeded traits (reactivity, sociability, boldness, food versus praise preference, vocabulary capacity) on top of the breed's <code>Temperament</code>. They drift slowly with experience.</li>
+<li>Reflection in sleep stays. Haiku describes the numbers and the strongest memories, and its words never feed back into choices.</li>
+</ul>
+</div>
+</div></section>
+
+<section class="band" id="llm"><div class="wrap">
+<h2>What Haiku still does, and why</h2>
+<div class="cols">
+<div>
+<h3>Keeps</h3>
+<ul class="tight">
+<li><b>Hearing tone.</b> It classifies your sentence as friendly, stern, excited or soothing. This is perception, the job dogs do with intonation.</li>
+<li><b>Narration.</b> It receives the chosen act and its reasons ("sniffing; scent of the park on the rug; bored of the bed") and writes the 8-word thought.</li>
+<li><b>Describing who the dog is</b>, from its traits and strongest memories, in sleep.</li>
+</ul>
+</div>
+<div>
+<h3>Loses</h3>
+<ul class="tight">
+<li>Choosing wants (<code>WANT_SCHEMA</code>).</li>
+<li>Deciding what you meant (<code>CHAT_SCHEMA</code> intent and trick).</li>
+<li>Choosing what to remember.</li>
+<li>Possibly dreaming up new abilities and places. See decision 2.</li>
+</ul>
+</div>
+</div>
+<div class="callout">A side effect: narration is a small, cacheable call and can be skipped when nothing changed, so there should be fewer and cheaper calls. The dog would also run without Haiku, apart from its thoughts in words.</div>
+</div></section>
+
+<section class="band" id="decide"><div class="wrap">
+<h2>Three decisions only you can make</h2>
+<ol class="tight">
+<li><b>Should chat get dumber?</b> A dog-like dog no longer follows "want to go to the mountains?". That is the point, but it removes the game's most surprising moments. A middle path is to let tone plus known words trigger acts, and to show Haiku's full reading only in the log.</li>
+<li><b>Keep "teaching itself"?</b> A dog cannot long for a beach it has never smelt. Option: limit dreams to things grounded in experience, such as a place it was taken to, or a behaviour built from ones it already does, like digging after the scent of the park. Or keep it as a deliberate fantasy feature and label it as one.</li>
+<li><b>Thoughts in words at all?</b> Inner thoughts in English are the game's conceit, not a dog fact. Keep them, but say in the README that they are narration of the dog's state, not its literal thinking.</li>
+</ol>
+</div></section>
+
+<section class="band" id="tests"><div class="wrap">
+<h2>Checking it against dog behaviour, not vibes</h2>
+<p>No dataset exists to validate a dog mind against, as the review found. The honest check is to reproduce known behavioural results as unit tests with simulated time, in the style of the existing 53 tests in <code>tests/test_pet.py</code>.</p>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Test</th><th>Pass if</th><th>From</th></tr></thead>
+<tbody id="tests-t"></tbody>
+</table></div>
+<p class="foot">The pass thresholds are my proposals, chosen to match the direction of each finding, not effect sizes from the papers.</p>
+</div></section>
+
+<section class="band" id="plan"><div class="wrap">
+<h2>Order of work: decisions first, then learning, then senses</h2>
+<div class="phase">
+<div class="ph"><b>1 · Brain decides</b><small>Changes 1 and 8, plus the narrator prompt</small><p>Code picks the act and Haiku narrates. Biggest shift in feel, and it can be shipped alone.</p></div>
+<div class="ph"><b>2 · It learns</b><small>Changes 2 and 3</small><p>Association table, trials-based training, lexicon and tone filter for chat.</p></div>
+<div class="ph"><b>3 · A nose</b><small>Change 4</small><p>Scent map, triggers, sniffing driven by novelty.</p></div>
+<div class="ph"><b>4 · Social and memory</b><small>Changes 5, 6 and 7</small><p>Attention, fading event memory, greeting and bond. Then the full behaviour test suite.</p></div>
+</div>
+<p class="foot" style="margin-top:14px">Each phase ends with the game playable and its new tests passing. Save files need migration from phase 2, because <code>training</code> levels become strengths and <code>memory.json</code> lines become records.</p>
+</div></section>
+
+<section class="band" id="limits"><div class="wrap">
+<h2>Limits of this plan</h2>
+<ul class="tight">
+<li>Every number above (reward weights, decay rates, vocabulary caps) is a design choice informed by the research, not a measurement. The README should keep saying so, as it does now.</li>
+<li>Several findings are based on few dogs: fMRI with 13–15, episodic memory with 17, and word learners with a handful. Treat them as directions, not laws.</li>
+<li>I read the code paths named here, but have not prototyped any change. The sizes are guesses.</li>
+<li>The Andics 2016 word and intonation result, and the Topál and Harris citations, come from the review agents' recall, not from papers fetched in this session.</li>
+</ul>
+</div></section>
+
+<script>
+{
+const S={S:['S','t-s'],M:['M','t-m'],L:['L','t-l']};
+const gaps=[
+['Behaviour comes from drives, triggers and boredom competing (Blumberg, AIBO)','Haiku picks the next want from 12 options; code only overrides when starving or exhausted (<code>mind.py:410</code>, <code>brain.py:341</code>)','1. Action selection in code','M'],
+['Dogs learn what predicts outcomes, and praise is a reward close to food','Training counts sessions to a level; no cue ever gains meaning; touch stirs 0.4 against food 0.6 (<code>brain.py:239</code>, <code>canine.py:58</code>)','2. Associative learning and reward-based training','L'],
+['Most dogs know few words; tone and meaning are processed separately','Haiku reads every sentence in full; the prompt only claims the dog knows few words (<code>mind.py:130</code>)','3. Learned lexicon plus tone-only hearing','M'],
+['Smell is the main sense','No scent anywhere; <code>sniff</code> is an animation chosen at random','4. Scent map','M'],
+['Dogs track what you can see, not what you believe','Nothing tracks whether you are present or paying attention','5. Attention-sensitive behaviour','S'],
+['Event memory fades with delay','40 free-text lines that Haiku chooses, never fading (<code>mind.py:92</code>)','6. Structured event memory with decay','M'],
+['Person as secure base; greeting after absence','Time away lowers happiness and prints a line (<code>brain.py:815</code>)','7. Greeting and bond','S'],
+['Individual differences are measurable traits','Personality is prose Haiku writes and then reads back','8. Seeded traits that drift; Haiku only describes them','S']
+];
+document.getElementById('gaps-t').innerHTML=gaps.map(g=>`<tr><td>${g[0]}</td><td>${g[1]}</td><td>${g[2]}</td><td><span class="tag ${S[g[3]][1]}">${S[g[3]][0]}</span></td></tr>`).join('');
+const tests=[
+['Cue learning','After about 10 pairings of "walk" with <code>w</code>, saying "walk" alone raises arousal and sends the dog to the door','Pavlovian conditioning; Blumberg thesis'],
+['Extinction','Asking for a trick 15 times without reward lowers its success rate, and rewards bring it back faster than first learning','Operant conditioning'],
+['Praise ≈ food','In a simulated choice between you (praise) and the bowl (food), a typical dog picks you 40–60% of the time; a food-preferring dog less','Berns 2016'],
+['Spaced beats massed','The same number of trials spread over days gives higher strength than all in one hour','Meyer &amp; Ladewig 2008'],
+['Smell leads seeking','After a walk, more than half of seeking time goes to new scent sources','Horowitz &amp; Franks 2020'],
+['Attention','Begging is at least twice as likely while you attend; sneaking to the bowl at least twice as likely while you don\'t','Huber &amp; Lonardo 2023 review'],
+['Forgetting','A once-seen event is recalled less after a day than after a minute; a strong one lasts longer','Fugazza 2016'],
+['Vocabulary','Across 1,000 seeded dogs, most know fewer than 30 words after a simulated year, and a few know over 100','Fugazza 2021'],
+['Sleep share','A dog left alone sleeps 35–60% of a simulated day, in bouts','Lucas 1977 (already in the README)']
+];
+document.getElementById('tests-t').innerHTML=tests.map(t=>`<tr><td><b>${t[0]}</b></td><td>${t[1]}</td><td>${t[2]}</td></tr>`).join('');
+}
+</script>
+</body>
+</html>

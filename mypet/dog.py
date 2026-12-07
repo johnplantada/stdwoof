@@ -389,11 +389,13 @@ def pose_for(act, age, t, moving, how="good", ball=False):
     if act == "trick" and how:
         return None, f
     if act in ("wander", "go-eat", "go-bed", "sniff-bowl", "fetch", "go-watch", "go-beg", "cuddle", "zoomies",
-               "go-do") and moving:
-        fast = act in ("fetch", "zoomies")
+               "go-do", "go-door", "go-sniff", "go-sneak", "go-greet") and moving:
+        fast = act in ("fetch", "zoomies", "go-greet")
         p = gait(STAND, t, 15 if fast else 9, 38 if fast else 24)
-        if act == "sniff-bowl":
+        if act in ("sniff-bowl", "go-sniff", "go-sneak"):
             p["head"] = -20
+        if act == "go-sneak":                 # low and quiet: tail down, no wag
+            return dict(p, tail=96), Face(blink(t), "shut")
         return wag(p, t, 1.4 if fast else 0.8), Face(blink(t), "open" if fast and not ball else "shut", ball=ball)
     if act in ("walk", "visit"):
         p = gait(STAND, t, 10, 28)
@@ -429,6 +431,16 @@ def pose_for(act, age, t, moving, how="good", ball=False):
         p = dict(STAND, head=12)
         p["lift"] = abs(math.sin(t * 9)) * 2.5
         return wag(p, t, 2.0, 50), Face("happy", "open", ball=ball)
+    if act == "sneak":                        # licking the bowl, head down, glancing up now and then
+        p = dict(STAND, head=-48 + (30 if (t % 3) < 0.5 else 4 * math.sin(t * 12)), ff=-6, nf=-6, tail=96)
+        return p, Face("open" if (t % 3) < 0.5 else "closed")
+    if act == "greet":                        # jumps up, tail going, then leans in
+        if age < 3.0:
+            p = dict(STAND, head=20)
+            p["lift"] = abs(math.sin(t * 6)) * 6
+        else:
+            p = dict(STAND, head=6)
+        return wag(p, t, 2.6, 60), Face("happy", "open")
     if act == "sad":
         p = dict(DOWN, head=-18, ear=-12, tail=100)
         return p, Face("open")

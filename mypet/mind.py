@@ -1,70 +1,76 @@
 """The pet's mind: Claude Haiku, through the claude command line tool and its existing login.
 
-The body (brain.Pet) does things; the mind decides what the dog wants next, what it thinks, what it
-makes of what you say to it, and what is worth remembering. Every question runs on a thread, so the
-picture never waits for an answer. Each one is an ordinary `claude -p` run: your settings, tools,
+The mind does not decide what the dog does: its lower brain (canine.py) does that, in code. The mind
+puts the dog's state into a few words (a thought), hears the tone of what you say to it, and, while the
+dog sleeps, describes who it has become from its traits and strongest memories. That description is for
+you; it never steers a choice.
+
+What you say: the dog understands only the words it has learned (learn.py) and its own name. Haiku sees
+your sentence in one place only, the tone call, which gives back a tone of voice (friendly, stern,
+excited, soothing or neutral) and nothing about what the words mean: dogs hear intonation apart from
+the words (Andics et al. 2016). What the dog does about it is decided in code from the known words and
+the tone (brain.Pet.respond). The thought about it is narrated from the known words and the tone,
+never from your sentence. With no mind, the tone is guessed from the punctuation alone. Every question runs on a thread, so the picture never waits for an
+answer. Each one is an ordinary `claude -p` run: your settings, tools,
 hooks and MCP servers load as they would for any other, and the dog's own instructions are added to
 Claude Code's system prompt rather than replacing it.
 
-If `claude` is not found, or a call fails, the dog lives on its own simple habits and the screen
-says so. What the dog remembers is kept in memory.json beside pet.json, and every so often, while
-the dog sleeps, the mind reads it back and says who the dog has become.
+If `claude` is not found, or a call fails, the dog goes on just the same, since its choices never
+came from here (it still learns, trains, and answers what you say); only its worded thoughts shrink to a few plain ones from a list, and the screen says
+why. What the dog remembers is kept in memory.json beside pet.json, as records of what happened that
+the dog makes itself and that fade (episodes.py); the mind does not choose them. It may put the newest
+one into words for the log, when a thought was told of it, but the record is the truth. Every so often, while the dog sleeps, the mind
+reads the strongest back and says who the dog has become.
 
-When to think is not decided here but by the dog's lower brain (canine.py): a thought comes when its
-person has stirred it up, or now and then when nothing has, and never sooner than its temperament
-allows. A new thing to learn is worked out in a nap, and the memories are gone over in sleep.
+When to think is not decided here but by the dog's lower brain: a thought comes when its person has
+stirred it up, or now and then when nothing has, and never sooner than its temperament allows. Now and
+then the narrator may name a new thing the dog longs for, but only one that grows out of something it
+has known itself: the code checks both that the root is one of its own experiences and that the wish
+has a word of it in it (shares_a_word). It is worked out in a nap, and the memories are gone over in sleep.
 """
 
 import json
 import os
 import queue
+import random
 import shutil
 import subprocess
 import threading
 import time
 
-from . import brain, canine, journal, learned
+from . import brain, canine, episodes, journal, learn, learned
 
 MODEL = os.environ.get("MY_PET_MODEL", "haiku")
 PER_HOUR = int(os.environ.get("MY_PET_THOUGHTS_PER_HOUR", "30"))   # calls of its own an hour, at most
 REFLECT_AFTER = 8                 # new memories before the mind, asleep, looks again at who the dog is
-KEEP = 40                         # memories kept
+STRONGEST = 12                    # memories the description of the dog is drawn from
+FEEL = 0.3                        # how strongly a memory was felt, when nothing says (old memories too)
+DREAM_CHANCE = 0.1                # share of thoughts that may carry a wish: a design choice, to keep wishes rare
 TIMEOUT = 120                     # seconds a call may take: your MCP servers start with each one
 
-INTENTS = ("none", "feed", "play", "walk", "sleep", "train", "pet")
+# Thoughts with no mind to word them: a few plain ones, by what it set out to do.
+PLAIN = {"beg-food": "food?", "nap": "so sleepy", "lie-down": "comfy", "sit": "…", "wander": "what's over there",
+         "sniff": "sniff sniff", "watch-window": "something out there?", "invite-play": "play? play?",
+         "cuddle": "my person", "show-off": "look at me", "sulk": "all alone", "zoomies": "zoom!",
+         "walk": "walk!", "food": "dinner!", "play": "ball!", "touch": "♥", "wait-door": "walk? walk?",
+         "feed": "food?", "comfort": "my person", "scolded": "uh oh", "puzzled": "?", "praise": "good me",
+         "sneak-food": "bowl… quiet…", "greet": "you're back!"}
 
-WANT_SCHEMA = {"type": "object", "additionalProperties": False,
-               "required": ["want", "trick", "own", "dream", "thought", "remember"],
+NARRATE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["thought", "dream", "grows_from"],
+                  "properties": {
+                      "thought": {"type": "string", "description": "The dog's state as a thought: at most 8 words, lowercase."},
+                      "dream": {"type": "string", "description": "Usually empty. Only when the prompt allows it: a new thing "
+                                                               "to do or place to go, a few words, like 'dig in the rug'."},
+                      "grows_from": {"type": "string", "description": "If there is a dream: the thing it has known that "
+                                                                    "the dream grows out of, exactly as listed. Else empty."}}}
+
+TONE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["tone"],
+               "properties": {"tone": {"type": "string", "enum": list(brain.TONES),
+                                       "description": "How it was said, as a dog hears a voice. Nothing about meaning."}}}
+
+CHAT_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["thought"],
                "properties": {
-                   "own": {"type": "string", "description": "Something the dog taught itself (an ability or a place on its own "
-                                                     "list), by its exact name, if that is what it wants. Else empty."},
-                   "dream": {"type": "string", "description": "Rarely: only if the dog longs for something to do or "
-                                                       "somewhere to go that is not a want, a trick or on its own list. "
-                                                       "A few words, like 'dig in the rug' or 'go to the beach'. Else empty."},
-
-                   "want": {"type": "string", "enum": list(brain.WANTS)},
-                   "trick": {"type": "string", "description": "Only for show-off: a trick it knows. Else empty."},
-                   "thought": {"type": "string", "description": "Its inner thought: at most 8 words, lowercase."},
-                   "remember": {"type": "string", "description": "Usually empty. Only something new and notable that the dog would remember tomorrow, in one short line."}}}
-
-CHAT_SCHEMA = {"type": "object", "additionalProperties": False,
-               "required": ["intent", "trick", "want", "own", "dream", "sound", "thought", "remember"],
-               "properties": {
-                   "own": {"type": "string", "description": "Something the dog taught itself (an ability or a place on its own "
-                                                     "list), by its exact name, if the person asks for it or it is what the dog wants. Else empty."},
-                   "dream": {"type": "string", "description": "Rarely: only if the person offers, or the dog longs for something to do or "
-                                                       "somewhere to go that is not a want, a trick or on its own list. "
-                                                       "A few words, like 'dig in the rug' or 'go to the beach'. Else empty."},
-
-                   "intent": {"type": "string", "enum": list(INTENTS),
-                              "description": "What the person is offering or asking for, if the dog would get it."},
-                   "trick": {"type": "string",
-                             "description": "If the person asked for a trick the dog knows: its exact name. Else empty."},
-                   "want": {"type": "string", "enum": ["none"] + list(brain.WANTS)},
-                   "sound": {"type": "string", "description": "What the dog does out loud: a bark, a whine, "
-                                                              "*tilts head*, *wags*... at most 4 words."},
-                   "thought": {"type": "string", "description": "Its inner thought: at most 10 words, lowercase."},
-                   "remember": {"type": "string", "description": "Usually empty. Only something new and notable that the dog would remember tomorrow, in one short line."}}}
+                   "thought": {"type": "string", "description": "Its inner thought: at most 10 words, lowercase."}}}
 
 REFLECT_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["personality", "likes", "dislikes"],
                   "properties": {
@@ -74,29 +80,49 @@ REFLECT_SCHEMA = {"type": "object", "additionalProperties": False, "required": [
 
 
 class Memory:
-    def __init__(self, where=None):
+    """memory.json: the dog's memories of what happened (episodes.Episodes, shared with the dog), who it
+    has become in its mind's words, and the last few things said."""
+
+    def __init__(self, where=None, now=None):
         self.path = os.path.join(where or brain.home(), "memory.json")
-        self.lines, self.personality, self.likes, self.dislikes, self.since = [], "", [], [], 0
+        self.personality, self.likes, self.dislikes = "", [], []
+        self.events = episodes.Episodes()
         self.talk = []                 # the last few things said, as (who, words)
         try:
             with open(self.path) as f:
                 d = json.load(f)
-            self.lines = d.get("lines", [])
-            self.personality = d.get("personality", "")
-            self.likes, self.dislikes = d.get("likes", []), d.get("dislikes", [])
-            self.since = d.get("since", 0)
-            self.talk = [tuple(x) for x in d.get("talk", [])]
         except (FileNotFoundError, json.JSONDecodeError):
-            pass
+            d = None
+        if isinstance(d, dict):
+            # an old file has "lines" of words Haiku chose to keep: they become records (episodes.py)
+            self.events = episodes.Episodes.from_saved(d.get("events"), d.get("lines"), now)
+            self.personality = str(d.get("personality", ""))
+            self.likes, self.dislikes = list(d.get("likes", [])), list(d.get("dislikes", []))
+            try:
+                self.events.since = int(d.get("since", 0))
+            except (TypeError, ValueError):
+                pass
+            self.talk = [tuple(x) for x in d.get("talk", []) if isinstance(x, (list, tuple)) and len(x) == 2]
 
-    def add(self, line, now):
-        line = " ".join(str(line).split())[:140]
-        if not line or any(line.lower() == old["text"].lower() for old in self.lines[-6:]):
-            return
-        self.lines.append({"t": now, "text": line})
-        journal.write("memory", words=line, kept=min(len(self.lines), KEEP))
-        del self.lines[:-KEEP]
-        self.since += 1
+    def attach(self, pet):
+        """The dog and its mind share one store of memories. What the dog remembered before (its own
+        store) is taken in."""
+        if pet.episodes is not self.events:
+            self.events.merge(pet.episodes)
+            pet.episodes = self.events
+        pet.settle_away()              # a sleep while the window was closed firms up these, not an empty store
+
+    @property
+    def since(self):
+        return self.events.since
+
+    @since.setter
+    def since(self, n):
+        self.events.since = n
+
+    def add(self, line, now, feel=FEEL, who=""):
+        """Remember something in words: a record with only a what (who taught itself what, say)."""
+        self.events.record(line, now, who=who, feel=feel)
 
     def said(self, who, words):
         self.talk.append((who, " ".join(str(words).split())[:200]))
@@ -104,35 +130,53 @@ class Memory:
         del self.talk[:-8]
 
     def recent(self, n=8):
-        return [m["text"] for m in self.lines[-n:]]
+        return self.events.recent(n)
+
+    def strongest(self, now, n=STRONGEST):
+        """The n strongest memories now, oldest first, each as a line."""
+        return [self.events.text(r) for r in self.events.strongest(n, now)]
 
     def save(self):
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
         tmp = self.path + ".tmp"
         with open(tmp, "w") as f:
-            json.dump({"lines": self.lines, "personality": self.personality, "likes": self.likes,
+            json.dump({"events": self.events.to_list(), "personality": self.personality, "likes": self.likes,
                        "dislikes": self.dislikes, "since": self.since, "talk": self.talk}, f, indent=1)
         os.replace(tmp, self.path)
 
 
 # ----------------------------------------------------------------- prompts ----
 
-def daypart(now):
-    h = time.localtime(now).tm_hour
-    return ("night" if h < 6 else "morning" if h < 12 else "afternoon" if h < 17 else "evening" if h < 22
-            else "night")
+daypart = learn.daypart
 
 
 def system(pet, memory):
-    who = f"\n\nWho {pet.name} is so far: {memory.personality}" if memory.personality else ""
-    likes = (f"\nLoves: {', '.join(memory.likes) or 'not sure yet'}. Dislikes: {', '.join(memory.dislikes) or 'not sure yet'}."
-             if memory.likes or memory.dislikes else "")
-    return (f"You are the mind of {pet.name}, a {pet.stage_name} and {pet.canine.t.words}. {pet.name} lives in "
-            f"a little room inside a terminal window on a Mac, with one person who looks after them. You think like a real dog: simple, in the "
-            f"moment, led by food, play, sleep, smells, walks and your person. You understand tone, your name, "
-            f"and a handful of words a dog learns (walk, ball, treat, dinner, good, no, sit and the other cues you "
-            f"have been taught); everything else is just a friendly or unfriendly sound. You never speak human "
-            f"words. Thoughts are short, lowercase, warm and doggy.{who}{likes}")
+    """For a thought about what you said. Who the dog has become is never in here: that is for you, not
+    for its choices."""
+    return (f"You narrate the inner state of {pet.name}, a {pet.stage_name} and {pet.canine.t.words}, in a small "
+            f"game. {pet.name}'s person just said something. {pet.name} caught only the tone and the few words it "
+            f"knows; the rest was just sound, and you are not told it. {pet.name} has already done something about "
+            f"it, in code; you never choose and cannot change it. Put its state into a thought: at most 10 words, "
+            f"lowercase, simple and in the moment. No human reasoning, no human words it would not know.")
+
+
+TONE_SYSTEM = ("You hear a voice the way a dog does: the tone, not the words. Say only which tone a sentence "
+               "is said in: friendly, stern, excited, soothing or neutral. Say nothing about what it means.")
+
+
+def tone_prompt(words):
+    return f'Said to a dog: "{words}"\nWhich tone is it said in?'
+
+
+def local_tone(words):
+    """The tone with no mind to hear it, from the punctuation and capitals alone, never the words: a
+    shout or ! is excited, a question friendly (a voice that rises), anything else neutral."""
+    letters = [c for c in words if c.isalpha()]
+    if "!" in words or (len(letters) > 2 and all(c.isupper() for c in letters)):
+        return "excited"
+    if "?" in words:
+        return "friendly"
+    return "neutral"
 
 
 def doing(pet):
@@ -140,55 +184,114 @@ def doing(pet):
             "trick": "doing a trick", "wander": "wandering about", "sit": "sitting", "lie": "lying down",
             "sniff": "sniffing around", "watch": "watching the window", "sulk": "sulking",
             "happy": "wagging", "do": f"doing their own thing ({pet.act.data.get('thing', {}).get('name', '')})",
-            "go-do": "trotting off to do their own thing",
+            "go-do": "trotting off to do their own thing", "go-door": "trotting to the door",
+            "go-sniff": f"following its nose to a smell of {pet.act.data.get('kind', 'something')}",
+            "go-sneak": "creeping to its bowl", "sneak": "licking its bowl", "go-greet": "running to its person",
+            "greet": "greeting its person",
             "visit": f"at the {pet.act.data.get('thing', {}).get('name', 'park')}"}.get(pet.act.name, "standing about")
 
 
-def state(pet, memory, now):
-    known = [t["name"] for t in pet.plan.tricks if pet.level(t["name"]) >= brain.OPENS_AT]
-    lines = [f"It is {daypart(now)}. {pet.name} is {pet.mood()} and {doing(pet)}.",
-             f"Inside, {pet.name} is {pet.canine.describe(pet, now)}.",
-             f"Hunger {pet.hunger:.0f}/100 (100 is starving). Energy {pet.energy:.0f}/100. "
-             f"Happiness {pet.happy:.0f}/100.",
-             f"Tricks {pet.name} knows: {', '.join(known) if known else 'none yet'}."]
-    if pet.focus:
-        lines.append(f"Being taught now: {pet.focus} (level {pet.level(pet.focus)}).")
-    store = pet.learned
-    if store is not None:
-        own = [f"{t['name']} ({t['words']})" for t in store.things.values() if t["kind"] == "ability"]
-        places = store.names("place")
-        lines.append(f"Things {pet.name} taught themself to do: {', '.join(own) if own else 'none yet'}. "
-                     f"Places {pet.name} knows: {', '.join(['park'] + places)}.")
-        left = store.left_today(now)
-        lines.append(f"{pet.name} can still dream up {left} new thing{'s' if left != 1 else ''} today."
-                     if left else f"{pet.name} has dreamed up all the new things they can for today.")
-    old = memory.recent(6)
-    if old:
-        lines.append("Remembers: " + " ".join(f"({m})" for m in old))
-    return lines
+def narrator(pet):
+    """The narrator's instructions: it words the dog's state, and never chooses for it."""
+    return (f"You narrate the inner state of {pet.name}, a {pet.stage_name} and {pet.canine.t.words}, in a small "
+            f"game. {pet.name} has already chosen what to do; you never choose for it and cannot change it. Put its "
+            f"state into a thought: at most 8 words, lowercase, simple and in the moment, led by smells, food, play, "
+            f"rest and its person. No human reasoning, no plans, no human words it would not know.")
 
 
-def want_prompt(pet, memory, now, happened):
-    lines = state(pet, memory, now)
-    lines.append(f"Just now: {' '.join(happened)}" if happened else "Nothing new has happened for a while.")
-    lines.append(f"What does {pet.name} want to do next, and what is {pet.name} thinking?")
+def reasons(pet, now):
+    """Why it is doing what it does, in a few words: the top drive, the trigger, and what bores it."""
+    why = pet.why or {}
+    if why.get("by") == "what it heard":
+        bits = [f"it heard its person say \"{why.get('heard', '')}\" in a {why.get('tone', 'neutral')} voice, "
+                f"and {why.get('does', '')}"]
+    elif why.get("by") == "its person":
+        bits = [f"its person just started this ({why.get('does', '')})"]
+    elif why:
+        bits = [f"it chose {why.get('does', '').replace('learned:', '')}", f"pulled by {why.get('drive_words', '')}",
+                f"because of {why.get('trigger_words', '')}"]
+        if why.get("boredom", 0) >= 0.3:
+            bits.append("though it is getting bored of it")
+    else:
+        bits = []
+    c = pet.canine
+    others = {b: c.boredom(b, now) for b in c.bored if b != c.running}
+    tired_of = max(others, key=others.get) if others else None
+    if tired_of and others[tired_of] >= 0.3:
+        bits.append(f"bored of {tired_of.replace('learned:', '')}")
+    return "; ".join(bits)
+
+
+def narrate_prompt(pet, now, happened, known=None, memory=""):
+    """The chosen act and its reasons, for a thought. known lists what it has known for itself, when
+    this thought may carry a wish; else None and there is no wish. memory is the plain line of a
+    memory made just now, which the thought may then become the caption of."""
+    lines = [f"It is {daypart(now)}. {pet.name} is {doing(pet)}, and feels {pet.canine.state_word(now)}.",
+             f"Why: {reasons(pet, now) or 'nothing in particular'}."]
+    if happened:
+        lines.append(f"Just now: {' '.join(happened)}")
+    if memory:
+        lines.append(f"It has just {memory}.")
+    if known:
+        lines.append(f"Rarely, and only if it truly fits: a new thing to do or a new place to go may grow out of one "
+                     f"of these, which {pet.name} has known: {', '.join(known)}. Then put it in dream, using a word "
+                     f"of the one it grows from (like 'sniff out a bone' from sniff, or 'a bigger park' from park), "
+                     f"and that one, exactly as written, in grows_from. Usually leave both empty.")
+    else:
+        lines.append("Leave dream and grows_from empty.")
+    lines.append(f"What is {pet.name} thinking?")
     return "\n".join(lines)
 
 
-def chat_prompt(pet, memory, now, words):
-    lines = state(pet, memory, now)
-    if memory.talk:
-        lines.append("Said lately: " + " / ".join(f"{who}: {w}" for who, w in memory.talk[-6:]))
-    lines.append(f'Your person says to {pet.name}: "{words}"')
-    lines.append(f"How does {pet.name} take it, and what does {pet.name} do?")
-    return "\n".join(lines)
+def chat_prompt(pet, now, heard, tone, did):
+    """What it made of what you said, for a thought: only the words it knows and the tone, never what
+    you typed. heard is the line it caught, such as "… walk … Biscuit"."""
+    return "\n".join([f"It is {daypart(now)}. {pet.name} feels {pet.canine.state_word(now)}.",
+                      f'{pet.name} heard: "[{tone}] {heard}" (… is sound it did not understand).',
+                      f"{pet.name} {did}.",
+                      f"What is {pet.name} thinking?"])
 
 
-def reflect_prompt(pet, memory):
-    return (f"Here is what {pet.name}, a {pet.stage_name}, remembers, oldest first:\n"
-            + "\n".join(f"- {m}" for m in memory.recent(KEEP))
-            + (f"\nUntil now they were described as: {memory.personality}" if memory.personality else "")
-            + f"\nWho has {pet.name} become? Be specific to these memories, and kind.")
+def reflect_prompt(pet, memory, now=None):
+    """Who the dog is, from its traits and its strongest memories now. What comes back is shown to you
+    and never goes into another prompt."""
+    if now is None:
+        now = max((r["at"] for r in memory.events.records), default=0.0)
+    return (f"{pet.name} is a {pet.stage_name}, {pet.canine.t.breed}. Its own traits, 0 to 1 against other dogs: "
+            f"{pet.traits.words()}. Its bond with its person: {pet.bond:.2f}.\n"
+            f"Its strongest memories, oldest first:\n"
+            + "\n".join(f"- {m}" for m in memory.strongest(now))
+            + f"\nWho has {pet.name} become? Describe it from these traits and memories only. Be specific, and kind.")
+
+
+PLAIN_WORDS = {"a", "an", "the", "to", "of", "in", "on", "at", "by", "and", "or", "go", "do", "some", "my",
+               "its", "with", "for", "from", "new", "smell", "more", "bigger", "big", "little", "other"}
+
+
+def content_words(text):
+    """The words of a line that carry what it is about: lowercase, split at anything not a letter,
+    without the little words and the ones any wish may use (a new, bigger, other …)."""
+    out, w = [], ""
+    for c in text.lower() + " ":
+        if c.isalpha():
+            w += c
+        elif w:
+            if w not in PLAIN_WORDS and len(w) > 2:
+                out.append(w)
+            w = ""
+    return out
+
+
+def shares_a_word(wish, grows_from):
+    """Whether a wish has in it something of what it grows from: one word the same, or one the start
+    of the other (sniff and sniffing, park and parks). This is how the code, not Haiku's say-so, keeps a
+    wish grounded: from the park a bigger park, but not a beach it has never smelt."""
+    mine = content_words(grows_from)
+    for a in content_words(wish):
+        for b in mine:
+            if a == b or (min(len(a), len(b)) >= 4 and (a.startswith(b) or b.startswith(a))):
+                return True
+    return False
 
 
 # ----------------------------------------------------------------- calling ----
@@ -231,12 +334,16 @@ class Mind:
     def __init__(self, memory, asker=ask, store=None):
         self.memory, self.asker, self.store = memory, asker, store
         self.learning = None           # what the dog is working out how to do, while it is asked for
-        self.dreamed = False           # the last answer started it learning something new
         self.wish = None               # something new it wants to work out, in its next nap
         self.answers = queue.Queue()
         self.thinking = False          # a thought is being asked for
         self.listening = False         # what you said is being thought about
         self.own = True                # it has thoughts of its own, not only answers to you
+        self.dream_chance = DREAM_CHANCE
+        self.rng = random.Random()
+        self.known = None              # what the thought now asked for may grow a wish from, or None
+        self.about = None              # the memory the thought now asked for was told of, to caption
+        self.heard = None              # what the dog caught of what you said, while its tone is being heard
         self.calls = []                # when each call was made, for the hourly budget
         self._reflected = None         # the sleep it last went over its memories in
         self.state, self.reason = ("ready", "") if shutil.which("claude") or asker is not ask else (
@@ -266,7 +373,8 @@ class Mind:
     def _start(self, kind, system_text, prompt, schema):
         threading.Thread(target=self._run, args=(kind, system_text, prompt, schema), daemon=True).start()
 
-    ASKS = {"chat": "what you said", "want": "what next", "reflect": "who it has become", "learn": "how to"}
+    ASKS = {"tone": "the tone of what you said", "chat": "a thought about what you said", "narrate": "a thought",
+            "reflect": "who it has become", "learn": "how to"}
 
     def _ask(self, kind, pet, system_text, prompt, schema, about=""):
         """Start a call, and put it in the side panel's log."""
@@ -286,36 +394,64 @@ class Mind:
             pet.jot("error", f"{kind} failed after {took:.1f}s: {err}")
             return
         bits = []
-        for key in ("want", "intent", "trick", "own", "dream", "sound"):
+        for key in ("tone", "dream", "grows_from"):
             v = str(ans.get(key, "") or "").strip()
-            if v and v != "none":
+            if v:
                 bits.append(f"{key} {v}")
         if kind == "learn":
             bits.append(f"{ans.get('kind', '')} {ans.get('name', '')}".strip())
-        if ans.get("remember"):
-            bits.append(f"remembers \"{ans['remember']}\"")
         pet.jot("mind", f"{kind} answered in {took:.1f}s" + (": " + ", ".join(bits) if bits else ""))
 
     def hear(self, pet, words, now):
-        """You said something to the dog."""
+        """You said something to the dog. It catches its name and the words it knows. Your sentence goes
+        to Haiku only to hear its tone; what the dog does is worked out in code once the tone is back.
+        With no mind, the tone is guessed from punctuation and it answers at once."""
         words = " ".join(words.split())[:300]
         if not words:
             return
+        self.memory.attach(pet)
         self.memory.said("you", words)
         journal.write("you.said", words=words, mind=self.state)
         pet.jot("you", words)
-        if self.state != "ready":
-            pet.tell(f"{pet.name} tilts their head. (No mind: {self.reason}.)")
-            pet.react_puzzled(now)
+        heard = dict(pet.hear(words, now), fallback=local_tone(words))
+        pet.canine.thought(now, pet.stage)       # what it makes of your words is its thought for now
+        if self.state != "ready" or self.listening:
+            # no mind, or still hearing the tone of what was said before: this one is answered now, by
+            # its punctuation, and what was said before still waits for its own tone (self.heard)
+            pet.wake(now)
+            pet.stir("talk", now)
+            self._answer_heard(pet, heard, heard["fallback"], now, narrate=False)
             return
+        self.heard = heard
         self.listening = True
         pet.listen(now)
-        pet.canine.thought(now, pet.stage)       # what it makes of your words is its thought for now
         self.calls.append(now)
-        self._ask("chat", pet, system(pet, self.memory), chat_prompt(pet, self.memory, now, words), CHAT_SCHEMA)
+        self._ask("tone", pet, TONE_SYSTEM, tone_prompt(words), TONE_SCHEMA)
+
+    def _answer_heard(self, pet, heard, tone, now, narrate=True):
+        """The tone is known: the dog acts on what it caught (in code), and the mind may word a thought
+        from the known words and the tone alone."""
+        if heard is None:
+            return
+        did = pet.respond(heard, tone, now)          # the dog remembers it itself (brain.Pet.respond)
+        if narrate and self.state == "ready":
+            self.calls.append(now)
+            self.thinking = True
+            self._ask("chat", pet, system(pet, self.memory), chat_prompt(pet, now, heard["line"], tone, did),
+                      CHAT_SCHEMA)
+        else:
+            self._plain_thought(pet, now)
+
+    def _failed(self, err, pet):
+        self.failures += 1
+        if self.failures >= 3:
+            self.state, self.reason = "absent", err
+            journal.write("mind", state="absent", reason=err, after="3 failures in a row")
+            pet.jot("error", f"mind gave up after 3 failures: {err}")
 
     def step(self, pet, now):
         """Called every frame: act on any answer, notice what happened, think when it is time."""
+        self.memory.attach(pet)
         while True:
             try:
                 kind, ans, err = self.answers.get_nowait()
@@ -323,31 +459,37 @@ class Mind:
                 break
             if ans is not None or err:
                 self._jot_answer(kind, ans or {}, err, pet)
-            if kind == "chat":
+            if kind == "tone":
                 self.listening = False
-            elif kind == "learn":
+                if err:
+                    self._failed(err, pet)
+                else:
+                    self.failures = 0
+                heard, self.heard = self.heard, None
+                tone = str((ans or {}).get("tone", "")).strip().lower()
+                if err or tone not in brain.TONES:
+                    tone = (heard or {}).get("fallback", "neutral")
+                self._answer_heard(pet, heard, tone, now, narrate=not err)
+                continue
+            if kind == "learn":
                 wish, self.learning = self.learning, None
                 if err:
                     pet.tell(f"{pet.name} could not work out how to {wish}. ({err})")
                     continue
             else:
                 self.thinking = False
+                if err:
+                    self.known = self.about = None   # no thought came, so no wish rides on it
             if err:
-                self.failures += 1
-                if kind == "chat":
-                    pet.tell(f"{pet.name} looks at you, puzzled. ({err})")
-                    pet.react_puzzled(now)
-                if self.failures >= 3:
-                    self.state, self.reason = "absent", err
-                    journal.write("mind", state="absent", reason=err, after="3 failures in a row")
-                    pet.jot("error", f"mind gave up after 3 failures: {err}")
+                self._failed(err, pet)
                 continue
             self.failures = 0
             self._apply(kind, ans, pet, now)
-        if self.state != "ready" or self.thinking or self.listening or self.learning:
+        if self.thinking or self.listening or self.learning:
             return
         if pet.asleep():
-            self._asleep(pet, now)
+            if self.state == "ready":
+                self._asleep(pet, now)
             return
         if not self.own:
             return
@@ -355,19 +497,46 @@ class Mind:
         if not why:
             return
         pet.canine.thought(now, pet.stage)
-        if not canine.per_hour(self.calls, now, PER_HOUR):
+        if self.state == "ready" and not canine.per_hour(self.calls, now, PER_HOUR):
             journal.write("think.skipped", why=why, reason=f"{PER_HOUR} calls an hour already")
             pet.jot("mind", f"lets a thought go by: {PER_HOUR} an hour already")
             return                     # thought enough this hour: it lets this one go by
         happened = pet.events[-3:] if why == "stirred" else []
-        journal.write("think", why=why, arousal=round(pet.canine.level(now), 3), feeling=pet.canine.urge(pet, now),
-                      events=happened, calls_this_hour=len(self.calls))
-        for line in happened:
-            self.memory.add(line, now)
-        pet.events.clear()
+        feel = pet.canine.level(now)
+        journal.write("think", why=why, arousal=round(feel, 3), feeling=pet.canine.urge(pet, now),
+                      events=happened, calls_this_hour=len(self.calls), mind=self.state)
+        pet.events.clear()                # the dog remembered what happened itself, as records
+        if self.state != "ready":
+            self._plain_thought(pet, now)
+            return
         self.calls.append(now)
         self.thinking = True
-        self._ask("want", pet, system(pet, self.memory), want_prompt(pet, self.memory, now, happened), WANT_SCHEMA)
+        self.known = pet.experiences() if self._may_wish(pet, now) else None
+        self.about = self.memory.events.fresh(now)
+        memory = episodes.Episodes.text(self.about) if self.about else ""
+        self._ask("narrate", pet, narrator(pet), narrate_prompt(pet, now, happened, self.known, memory),
+                  NARRATE_SCHEMA)
+
+    def _may_wish(self, pet, now):
+        """Whether this thought may carry a wish: rarely, while it is not already working one out, and
+        only while it still may learn today."""
+        return (self.store is not None and not self.wish and not self.learning
+                and self.store.left_today(now) > 0 and self.rng.random() < self.dream_chance)
+
+    def _plain_thought(self, pet, now):
+        """No mind to put it into words: a plain thought from a short list, so the dog still shows a little."""
+        does = (pet.why or {}).get("does", "")
+        words = PLAIN.get(does) or PLAIN.get(pet.act.name)
+        if words:
+            self._show(pet, words, now, 4.0)
+
+    @staticmethod
+    def _show(pet, thought, now, seconds=4.5):
+        """A thought in the bubble, or just after the sound now in it."""
+        if pet.bubble and not pet.bubble[3] and pet.bubble[2] > now:
+            pet.later = (thought, pet.bubble[2])
+        else:
+            pet.say(thought, now, seconds, thought=True)
 
     def _asleep(self, pet, now):
         """Asleep it has no thoughts of its own. It works out what it wished to learn, and goes over
@@ -379,19 +548,18 @@ class Mind:
             self._work_out(pet, now)
             return
         if (self._reflected != nap and self.memory.since >= REFLECT_AFTER
-                and len(self.memory.lines) >= REFLECT_AFTER):
+                and len(self.memory.events.records) >= REFLECT_AFTER):
             self._reflected = nap
-            journal.write("think", why="asleep: going over its memories", memories=len(self.memory.lines),
+            journal.write("think", why="asleep: going over its memories", memories=len(self.memory.events.records),
                           new=self.memory.since)
             self.memory.since = 0
             self.calls.append(now)
             self.thinking = True
-            self._ask("reflect", pet, "You describe a dog from what it remembers.", reflect_prompt(pet, self.memory),
-                        REFLECT_SCHEMA)
+            self._ask("reflect", pet, "You describe a dog from its traits and what it remembers.",
+                      reflect_prompt(pet, self.memory, now), REFLECT_SCHEMA)
 
     def _apply(self, kind, ans, pet, now):
-        if ans.get("remember"):
-            self.memory.add(ans["remember"], now)
+        ans = ans if isinstance(ans, dict) else {}
         if kind == "reflect":
             self.memory.personality = str(ans.get("personality", ""))[:300]
             self.memory.likes = [str(x)[:40] for x in ans.get("likes", [])][:3]
@@ -399,41 +567,47 @@ class Mind:
             journal.write("personality", words=self.memory.personality, likes=self.memory.likes,
                           dislikes=self.memory.dislikes)
             if self.memory.personality:
-                pet.tell(f"{pet.name}: {self.memory.personality}")
+                pet.tell(f"{pet.name}: {self.memory.personality}", to_mind=False)    # for you; never in a prompt
             return
         if kind == "learn":
             self._learned(ans, pet, now)
             return
-        thought = str(ans.get("thought", "")).strip()[:70]
-        self.dreamed = False
-        own = self._own_or_dream(ans, pet, now)
-        if kind == "want":
-            pet.intend(str(ans.get("want", "")), str(ans.get("trick", "")), thought, now, learned=own)
+        thought = learned.words(ans.get("thought", ""), 70).rstrip(".").lower()
+        journal.write("narrated", thought=thought, does=(pet.why or {}).get("does", ""))
+        if kind == "narrate":
+            about, self.about = self.about, None
+            if thought:
+                pet.say(thought, now, 4.5, thought=True)
+                self.memory.events.word(about, thought)    # a caption for the memory it was told of; the record stays the truth
+            self._wish(ans, pet, now)
             return
-        sound = str(ans.get("sound", "")).strip()[:30]
-        self.memory.said(pet.name, f"{sound} ({thought})" if sound else f"({thought})")
-        intent = str(ans.get("intent", "none"))
-        if self.dreamed and intent == "walk":
-            intent = "none"            # it waits for the new place it is dreaming up, not the park
-        pet.answer(intent, str(ans.get("trick", "")), str(ans.get("want", "none")), sound, thought, now, learned=own)
+        if thought:                       # a thought about what it heard: it may follow the sound it made
+            self.memory.said(pet.name, f"({thought})")
+            self._show(pet, thought, now)
 
     # -- learning something new
 
-    def _own_or_dream(self, ans, pet, now):
-        """The name of something the dog taught itself that the answer asks for, if any. A wish for
-        something new starts it learning, if it still may today."""
-        own = learned.words(ans.get("own", ""), 40)
-        if self.store is None:
-            return ""
-        if own and self.store.find(own):
-            return own
+    def _wish(self, ans, pet, now):
+        """A wish in a thought is kept only if this thought was allowed one and it grows out of
+        something the dog has known for itself. Then it sleeps on it."""
         wish = learned.words(ans.get("dream", ""), 60)
+        known, self.known = self.known, None
         if not wish:
-            return ""
+            return False
+        grows = learned.words(ans.get("grows_from", ""), 40).lower()
+        if known is None:
+            journal.write("dream.refused", wish=wish, reason="this thought was not one that may wish")
+            return False
+        if grows not in [k.lower() for k in known]:
+            journal.write("dream.refused", wish=wish, grows_from=grows, reason="not grown from anything it has known")
+            return False
+        if not shares_a_word(wish, grows):
+            journal.write("dream.refused", wish=wish, grows_from=grows, reason="nothing in it of what it grows from")
+            return False
         if self.store.find(wish):
-            return wish
-        self.dreamed = self.learn(wish, pet, now)
-        return ""
+            return False               # it knows that one already
+        journal.write("dream.grounded", wish=wish, grows_from=grows)
+        return self.learn(wish, pet, now)
 
     def learn(self, wish, pet, now):
         """The dog wishes for something new to do, or somewhere to go. It sleeps on it: the wish is
@@ -479,10 +653,10 @@ class Mind:
         self.store.add(thing, now)
         if thing["kind"] == "place":
             pet.tell(f"{pet.name} dreamed up a new place: the {thing['name']} ({thing['words']}).")
-            self.memory.add(f"dreamed up the {thing['name']}", now)
+            self.memory.add(f"dreamed up the {thing['name']}", now, feel=0.6, who="itself")
         else:
             pet.tell(f"{pet.name} taught themself something new: {thing['name']} ({thing['words']}).")
-            self.memory.add(f"taught themself to {thing['name']}", now)
+            self.memory.add(f"taught themself to {thing['name']}", now, feel=0.6, who="itself")
         if pet.asleep() and pet.nap_until is not None:
             pet.nap_until = min(pet.nap_until, now + 15)    # it wakes up soon, knowing how
         if pet.act.name in brain.BUSY:

@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Modelling a Dog's Mind</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,500..800&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a research review, calm and exact
+   IDEA a field guide plate: every known work pinned on one map, the empty patch is the finding
+   PICTURE scatter map: x = grounded in real dog data, y = models internal state; LLM work in tennis-ball yellow; empty top-right quadrant hatched
+   COLOUR white ground, leash indigo dominant band, fur tan support, tennis-ball accent for LLM work
+   TYPE Archivo wide 800 for titles + Inter for text
+   LAYOUT laptop: indigo title band, map 2/3 + numbered key 1/3; phone: title, map, key, then sections */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1226);--ink:light-dark(#14172b,#e9eaf3);--mute:light-dark(#5b5f78,#a3a7c2);--rule:light-dark(#dcdeea,#2b3052);--band:light-dark(#1f2a5a,#161c40);--bandink:#f3f4fb;--tan:light-dark(#b97a3f,#d79a5c);--ball:#d4e83a;--ballink:#2a3000;--soft:light-dark(#f4f5fa,#161a36)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+a{color:inherit;text-decoration-color:var(--tan);text-underline-offset:2px}
+h1,h2,h3{font-family:Archivo,system-ui,sans-serif;font-stretch:112%;letter-spacing:-.02em;line-height:1.05;text-wrap:balance;margin:0}
+h1{font-size:clamp(34px,5vw,52px);font-weight:800}
+h2{font-size:clamp(24px,3vw,32px);font-weight:800;margin-bottom:14px}
+h3{font-size:19px;font-weight:700;margin:22px 0 6px}
+p{margin:0 0 12px;max-width:70ch}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.top{background:var(--band);color:var(--bandink)}
+.top p{font-size:18px;max-width:62ch;margin-top:16px}
+.top .meta{font-size:14px;opacity:.8;margin-top:10px}
+.mapgrid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:28px;align-items:stretch}
+.fig{position:relative;min-height:440px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{paint-order:stroke;stroke:var(--bg);stroke-width:4px;font:13px Inter,sans-serif;fill:var(--ink)}
+.key{list-style:none;margin:0;padding:0;font-size:14px;line-height:1.35}
+.key li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:8px;padding:6px 0;border-bottom:1px solid var(--rule)}
+.dot{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:600;border:2px solid var(--ink)}
+.dot.llm{background:var(--ball);border-color:var(--ballink);color:var(--ballink)}
+.key small{color:var(--mute);display:block}
+.legend{display:flex;flex-wrap:wrap;gap:16px;font-size:14px;color:var(--mute);margin-top:10px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.nav{display:flex;gap:18px;overflow-x:auto;padding:12px max(5vw,16px);border-bottom:1px solid var(--rule);font-size:15px;background:var(--bg)}
+.nav a{flex:none;text-decoration:none;font-weight:600}
+.nav a:hover{text-decoration:underline}
+@media(min-width:900px){.nav{position:sticky;top:0;z-index:2}}
+section{border-bottom:1px solid var(--rule)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px 40px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:9px 10px 9px 0;border-bottom:1px solid var(--rule)}
+th{font-weight:600;color:var(--mute);font-size:13px}
+td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:1px 7px;border-radius:9px;white-space:nowrap}
+.t-s{background:var(--band);color:var(--bandink)}
+.t-m{background:var(--tan);color:#fff}
+.t-w{border:1px solid var(--mute);color:var(--mute)}
+.t-llm{background:var(--ball);color:var(--ballink)}
+.callout{background:var(--soft);border-left:4px solid var(--ball);padding:16px 20px;margin:8px 0 16px;max-width:80ch}
+ul.tight{margin:0 0 12px;padding-left:20px}
+ul.tight li{margin:4px 0}
+.src{columns:2 340px;column-gap:40px;font-size:14px;padding:0;list-style:none}
+.src li{break-inside:avoid;margin:0 0 8px}
+.foot{color:var(--mute);font-size:14px}
+@media(max-width:760px){.mapgrid{grid-template-columns:minmax(0,1fr)}.fig{min-height:360px}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0}.stack td::before{content:attr(data-l);color:var(--mute);font-weight:600;flex:none;max-width:40%}.stack td.n{white-space:normal}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band top"><div class="wrap">
+<h1>Modelling a dog's mind with AI and LLMs</h1>
+<p>No published work combines an LLM with real dog behaviour data to model a dog's mind and checks the result against real dogs. Work that models a dog's inner state is hand-built and pre-LLM. Work grounded in real dogs models only movement or sound. LLM work either builds companions or tests how well models read dogs.</p>
+<div class="meta">Literature review, 7 December 2026 · about 40 sources · adversarially checked claims plus full-text reads of key papers</div>
+</div></header>
+
+<section class="band"><div class="wrap">
+<div class="mapgrid">
+<div>
+<h2>The top-right corner is empty</h2>
+<div class="fig" id="fig"><svg id="map" role="img" aria-label="Map of works by grounding in real dog data and by modelling of internal state. No work sits in the high-high corner."></svg></div>
+<div class="legend"><span><span class="dot llm" style="width:14px;height:14px"></span>Uses an LLM or multimodal LLM</span><span><span class="dot" style="width:14px;height:14px"></span>No LLM</span><span>Positions are judgements from this review, not measurements</span></div>
+</div>
+<ol class="key" id="key"></ol>
+</div>
+</div></section>
+
+<nav class="nav" aria-label="Sections">
+<a href="#science">Dog science</a><a href="#early">Pre-LLM models</a><a href="#llm">LLM-era work</a><a href="#corrections">Corrections</a><a href="#claims">Commercial claims</a><a href="#mypet">For my-pet</a><a href="#limits">Limits</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="science"><div class="wrap">
+<h2>Canine science says what a model would need to represent</h2>
+<p>This is the evidence base a dog-mind model would have to reproduce. No one has fitted a Bayesian, reinforcement-learning or Rescorla-Wagner model to dog cognition data, so that gap is real too.</p>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Capability</th><th>Key evidence</th><th>Strength</th></tr></thead>
+<tbody id="sci"></tbody>
+</table></div>
+<h3>Contested or weaker than first reported</h3>
+<ul class="tight">
+<li><b>Pointing.</b> ManyDogs 1 (455 dogs, 20 sites) found dogs above chance on pointing, with no extra effect from eye contact and calling the dog's name. Following momentary pointing with the opposite arm was weaker than older reports suggested.</li>
+<li><b>Theory of mind.</b> Dogs pass "what can they see / what do they know" tasks. There is no evidence for false-belief reasoning, and some argue the results come from learned cues (Udell, Dorey &amp; Wynne 2011).</li>
+<li><b>fMRI.</b> Samples are small. The "praise beats food" headline is confounded by the dog's association of the owner with food.</li>
+<li><b>Smell and vision.</b> The 2022 brain-imaging study shows the connections exist anatomically. The authors say it is unknown whether dogs "see" smells.</li>
+</ul>
+</div></section>
+
+<section class="band" id="early"><div class="wrap">
+<h2>The richest dog-mind architectures predate LLMs</h2>
+<div class="cols">
+<div>
+<h3>Blumberg's Silas (MIT, 1996)</h3>
+<p>Each behaviour receives external triggers (releasing mechanisms) and internal motivations. A level-of-interest term models boredom, and behaviours inhibit each other within groups. Learning uses the Sutton–Barto temporal-difference model of Pavlovian conditioning, including chained tricks such as sit, then beg. It is inspired by ethology, not validated against real dogs.</p>
+<h3>Terence, the clicker-trained pup (SIGGRAPH 2002)</h3>
+<p>This is reinforcement-learning-style learning built on animal-training practice. The trainer clicks for sit until it is reliable, then adds the word "sit", and the pup learns the cue. Luring adds new movements, such as an S-shaped walk. Shaping raises a paw shake higher and higher. It was a qualitative demo with no metrics. The authors list its limits: it is biased to immediate consequences and has no spatial or social learning.</p>
+</div>
+<div>
+<h3>Sony AIBO (1999, 2018)</h3>
+<p>Separate instinct, emotion and behaviour models. The original had five instincts (affection, curiosity, movement, hunger, sleep) and six emotions. It is designed from the ethology literature and not fitted to dog data. In Kubinyi et al. 2004, 24 adult dogs and 16 puppies met an AIBO. That is real dog data, but about dogs reacting to the robot.</p>
+<h3>Bodies are well modelled</h3>
+<p>Peng et al. (RSS 2020 Best Paper) taught a robot to pace and trot from real dog motion capture. Mode-adaptive networks (SIGGRAPH 2018) animate quadruped gaits from motion capture. These models cover movement only, not decisions.</p>
+</div>
+</div>
+</div></section>
+
+<section class="band" id="llm"><div class="wrap">
+<h2>LLM-era work builds companions or tests perception</h2>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Work</th><th>What it is</th><th>Real dog data?</th><th>Evaluated against</th><th>Status</th></tr></thead>
+<tbody id="llmt"></tbody>
+</table></div>
+<p class="foot">NatureLM-audio, the bioacoustics audio-language model, never mentions dogs in its paper or model card. It is strongest on birds and marine mammals. Using it on dogs would be untested.</p>
+</div></section>
+
+<section class="band" id="corrections"><div class="wrap">
+<h2>Reading the full papers changed several claims</h2>
+<div class="cols">
+<div>
+<h3>EgoPet is mostly cats</h3>
+<p>The dataset has 6,646 segments from 819 TikTok and YouTube videos, about 84 hours. Segments are 69% cat and 29% dog. It was published at ECCV 2024. Gains over Kinetics and Ego4D pretraining are tiny, for example a 4-second position error of 0.474 against 0.479.</p>
+<h3>Dog barks: one task gains a lot, the rest little</h3>
+<div class="scroll"><table>
+<thead><tr><th>Task (74 dogs)</th><th class="n">Majority</th><th class="n">Scratch</th><th class="n">Pretrained</th></tr></thead>
+<tbody>
+<tr><td>Which dog</td><td class="n">5.0%</td><td class="n">23.7%</td><td class="n">50.0%</td></tr>
+<tr><td>Breed</td><td class="n">58.8%</td><td class="n">60.2%</td><td class="n">62.3%</td></tr>
+<tr><td>Context</td><td class="n">56.4%</td><td class="n">58.5%</td><td class="n">62.2%</td></tr>
+<tr><td>Sex</td><td class="n">68.7%</td><td class="n">70.1%</td><td class="n">68.9%</td></tr>
+</tbody></table></div>
+<p class="foot">Pretrained means wav2vec2 pretrained on 960 hours of human speech. The dogs are 42 Chihuahuas, 21 Poodles and 11 Schnauzers, recorded in Mexico. The data is not public.</p>
+</div>
+<div>
+<h3>The "canine vocabulary" is sound patterns</h3>
+<p>A "word" is a sequence of 2 to 6 sound units that more than one dog produces. The paper does no test of meaning. A related paper with different authors is in Findings of EMNLP 2024 and has not been compared here.</p>
+<h3>iPET's "reflections" do nothing in the paper</h3>
+<p>They appear once, in the abstract. The "world simulation" is an LLM writing the pet's daily schedule and inner monologue offline, once a day. The pet can be any species. It was scored by GPT-4o on 50 samples. The A/B test reports usage time up from 3.5 to 5.2 minutes, with no sample size given.</p>
+<h3>Pet-Bench and PEPA</h3>
+<p>Pet-Bench (CIKM 2025) uses simulated pet–owner text and is scored with text-similarity metrics. GPT-4o tops it at 41.2. PEPA's personality comes from human psychology, written as three sentences. It reports 10/10 stair climbs and 1 cloud LLM call a day instead of 320.6.</p>
+</div>
+</div>
+</div></section>
+
+<section class="band" id="claims"><div class="wrap">
+<h2>"Dog translators" have no independent evidence</h2>
+<ul class="tight">
+<li><b>Baidu patent</b> (filed December 2024, published May 2025): maps sound, behaviour and physiology to emotion and then to "meaning". It is not granted and has no published evaluation.</li>
+<li><b>AI collar from a Chinese startup</b> (about $118): claims 95% accuracy. The figure is self-reported, and scientists quoted dispute calling it translation.</li>
+<li><b>Traini, Zoolingua</b>: marketing claims only. Zoolingua says a translator is about five years away.</li>
+</ul>
+</div></section>
+
+<section class="band" id="mypet"><div class="wrap">
+<h2>For my-pet: a hybrid design is the defensible one</h2>
+<div class="callout">Drives and action selection come from a Blumberg/AIBO-style layer. Learning works like conditioning, through rewards and gradual shaping. The LLM narrates and talks, but does not decide.</div>
+<div class="cols">
+<ul class="tight">
+<li>Give smell first-class status in the world. Scent should persist after the thing that left it is gone.</li>
+<li>Track what others can see and know. Do not simulate beliefs.</li>
+<li>Treat praise as a reward signal alongside food.</li>
+</ul>
+<ul class="tight">
+<li>Make vocabulary size a per-dog trait with a long tail. Most dogs learn few names.</li>
+<li>Remember events, with memory fading over time.</li>
+<li>Describe the result as "inspired by canine science", not "modelled on a dog". There is no dataset to validate a dog mind against.</li>
+</ul>
+</div>
+</div></section>
+
+<section class="band" id="limits"><div class="wrap">
+<h2>What is still unverified</h2>
+<ul class="tight">
+<li>Two dog-emotion papers on PubMed Central (Martvel et al.; Cetintav et al.). The site blocked automated reads, so the reported 77% for GPT-4o is from a secondary snippet.</li>
+<li>K9-Bench's best model at about 40% against humans at about 70%. This is from a third-party summary, and the abstract gives no numbers.</li>
+<li>Pawgaze, the EMNLP version of the vocabulary paper, and several AIBO venues.</li>
+<li>The "nothing in the top-right corner" finding rests on targeted searches, not an exhaustive systematic review.</li>
+</ul>
+<p class="foot">Method: an automated pass searched five angles, extracted 74 claims and checked 25 with three independent verifiers (24 held, 1 refuted). Five follow-up agents then covered the dropped sources, canine science, robots and RL, work from 2025–26, and full-text reads.</p>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+<h2>Sources</h2>
+<ul class="src" id="src"></ul>
+</div></section>
+
+<script>
+{
+const pts=[
+{n:'Silas virtual dog',y0:'Blumberg, MIT 1996',x:.07,y:.88,l:0},
+{n:'Terence clicker pup',y0:'Blumberg et al., SIGGRAPH 2002',x:.2,y:.77,l:0},
+{n:'Sony AIBO',y0:'1999 and 2018',x:.1,y:.64,l:0},
+{n:'PEPA robot dog',y0:'preprint 2026',x:.05,y:.48,l:1},
+{n:'iPET virtual pet',y0:'ACL demo 2025',x:.22,y:.38,l:1},
+{n:'Pet-Bench',y0:'CIKM 2025',x:.13,y:.24,l:1},
+{n:'Dog emotion with VLMs',y0:'Martvel; Cetintav, 2025',x:.6,y:.4,l:1},
+{n:'K9-Bench',y0:'preprint 2026, 907 videos',x:.86,y:.28,l:1},
+{n:'DECADE, one dog',y0:'CVPR 2018',x:.66,y:.17,l:0},
+{n:'HuBERT "vocabulary"',y0:'preprint 2024',x:.46,y:.22,l:0},
+{n:'EgoPet, mostly cats',y0:'ECCV 2024',x:.36,y:.08,l:0},
+{n:'Bark classification',y0:'LREC-COLING 2024',x:.8,y:.1,l:0},
+{n:'Dog mocap locomotion',y0:'Peng et al., RSS 2020',x:.94,y:.04,l:0}
+];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+document.getElementById('key').innerHTML=pts.map((p,i)=>`<li><span class="dot${p.l?' llm':''}">${i+1}</span><span>${esc(p.n)}<small>${esc(p.y0)}</small></span></li>`).join('');
+const s=document.getElementById('map');
+const draw=()=>{
+ const W=s.clientWidth,H=s.clientHeight,ml=W<520?28:40,mr=16,mt=16,mb=W<520?40:48;
+ const pw=W-ml-mr,ph=H-mt-mb,X=v=>ml+v*pw,Y=v=>mt+(1-v)*ph,r=W<520?10:12;
+ let o=`<defs><pattern id="h" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="var(--soft)"/><line x1="0" y1="0" x2="0" y2="8" stroke="var(--ball)" stroke-width="3"/></pattern></defs>`;
+ o+=`<rect x="${X(.5)}" y="${Y(1)}" width="${pw/2}" height="${ph/2}" fill="url(#h)" opacity=".9"/>`;
+ o+=`<text x="${X(.75)}" y="${Y(.78)}" text-anchor="middle" style="font-weight:600;font-size:${W<520?13:15}px">Nothing found here</text>`;
+ o+=`<text x="${X(.75)}" y="${Y(.78)+18}" text-anchor="middle" style="fill:var(--mute)">${W<520?'LLM + real dog data + inner state':'LLM grounded in real dogs, modelling inner state'}</text>`;
+ o+=`<line x1="${X(0)}" y1="${Y(0)}" x2="${X(1)}" y2="${Y(0)}" stroke="var(--ink)"/><line x1="${X(0)}" y1="${Y(0)}" x2="${X(0)}" y2="${Y(1)}" stroke="var(--ink)"/>`;
+ o+=`<line x1="${X(.5)}" y1="${Y(0)}" x2="${X(.5)}" y2="${Y(1)}" stroke="var(--rule)" stroke-dasharray="3 4"/><line x1="${X(0)}" y1="${Y(.5)}" x2="${X(1)}" y2="${Y(.5)}" stroke="var(--rule)" stroke-dasharray="3 4"/>`;
+ o+=`<text x="${X(1)}" y="${H-12}" text-anchor="end" style="fill:var(--mute)">Grounded in real dog data →</text><text x="${X(0)}" y="${H-12}" style="fill:var(--mute)">${W<520?'none':'none'}</text>`;
+ o+=`<text transform="translate(${ml-14},${Y(1)}) rotate(-90)" text-anchor="end" style="fill:var(--mute)">Models inner state →</text>`;
+ o+=pts.map((p,i)=>`<g><circle cx="${X(p.x)}" cy="${Y(p.y)}" r="${r}" fill="${p.l?'var(--ball)':'var(--bg)'}" stroke="${p.l?'var(--ballink)':'var(--ink)'}" stroke-width="2"/><text x="${X(p.x)}" y="${Y(p.y)+4}" text-anchor="middle" style="stroke-width:0;font-size:${W<520?11:12}px;font-weight:600;fill:${p.l?'var(--ballink)':'var(--ink)'}">${i+1}</text></g>`).join('');
+ s.innerHTML=o;
+};
+const ro=new ResizeObserver(draw);ro.observe(s);
+
+const sci=[
+['Learned value, with praise as a reward alongside food','<a href="https://academic.oup.com/scan/article/11/12/1853/2544448">Berns 2016</a>: in fMRI, praise cues ≥ food cues in 13 of 15 dogs, and the response predicted choices','m'],
+['Smell as the main sense, with scent that lingers','<a href="https://doi.org/10.1007/s10071-019-01311-z">Horowitz &amp; Franks 2020</a>: about ¾ of studies are visual and rarely control for smell','s'],
+['Smell wired to vision, memory and emotion','<a href="https://pubmed.ncbi.nlm.nih.gov/35817576">Andrews 2022</a>: brain imaging of 23 dogs; anatomy only','w'],
+['Following human gaze and pointing','<a href="https://sites.brown.edu/cocodevlab/files/2023/06/md1_final_preprint.pdf">ManyDogs 1</a>, 455 dogs: real, but weaker than older studies','s'],
+['Tracking what others see and know, not beliefs','<a href="https://pubmed.ncbi.nlm.nih.gov/36629935/">Huber &amp; Lonardo 2023</a> review','m'],
+['Memory of events, fading with delay','<a href="https://doi.org/10.1016/j.cub.2016.09.057">Fugazza 2016</a>, Current Biology, 17 dogs','m'],
+['Learning object names, only in rare dogs','<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC8263709">Fugazza 2021</a>: Gifted Word Learners','m'],
+['Perception tuned to actions more than objects','<a href="https://www.jove.com/t/64442">Phillips 2022</a>: decoding from 2 dogs\' brains','w'],
+['Attachment and jealousy','Topál 1998; Harris &amp; Prouvost 2014 (possibly just arousal)','m']
+];
+const st={s:['Strong','t-s'],m:['Moderate','t-m'],w:['Weak','t-w']};
+document.getElementById('sci').innerHTML=sci.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td><span class="tag ${st[r[2]][1]}">${st[r[2]][0]}</span></td></tr>`).join('');
+
+const llm=[
+['<a href="https://arxiv.org/abs/2607.02680">K9-Bench</a>','907 dog videos, about 5,000 questions; frontier models do poorly zero-shot','Yes (web video)','Human answers','Preprint 2026'],
+['Dog emotion with VLMs (<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC12638295/">Martvel</a>, <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC11851729">Cetintav</a>)','GPT-4o and others label emotion from photos','Yes (images)','Unvalidated emotion labels','Journals 2025'],
+['<a href="https://arxiv.org/abs/2609.33458">"Dog" in an audio LLM</a>','Finds and steers a "dog" direction inside Qwen2.5-Omni','No','The model itself','Preprint 2026'],
+['<a href="https://aclanthology.org/2025.acl-demo.40">iPET</a>','LLM writes a pet\'s daily life; companion app','No','GPT-4o and engagement','ACL demo 2025'],
+['<a href="https://arxiv.org/abs/2506.03761">Pet-Bench</a>','28 LLMs role-playing e-pets','No (simulated)','Text similarity','CIKM 2025'],
+['<a href="https://arxiv.org/abs/2603.00117">PEPA</a>','Personality-driven agent on a Unitree Go2-W','No','Simulator, stairs','Preprint 2026'],
+['<a href="https://arxiv.org/abs/2503.15518">Robot character</a>, <a href="https://arxiv.org/abs/2405.20189">Nadine</a>','Big Five plus appraisal plus memory','No','Qualitative','Preprints']
+];
+document.getElementById('llmt').innerHTML=llm.map(r=>`<tr><td>${r[0]} <span class="tag t-llm">LLM</span></td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td><td>${r[4]}</td></tr>`).join('');
+
+const src=[
+['Blumberg, Old Tricks, New Dogs (PhD thesis, MIT 1996)','https://characters.media.mit.edu/Theses/blumberg_phd.pdf'],
+['Blumberg et al., Integrated learning for interactive synthetic characters (SIGGRAPH 2002)','https://characters.media.mit.edu/Papers/siggraph2002.pdf'],
+['Arkin, Fujita et al., Ethological modeling for an entertainment robot (AIBO)','https://repository.gatech.edu/entities/publication/5f2f97cb-07d6-4f74-8d8b-f4c0428e0691'],
+['Ehsani et al., Who Let the Dogs Out? (CVPR 2018)','https://arxiv.org/abs/1803.10827'],
+['Bar et al., EgoPet (ECCV 2024)','https://arxiv.org/abs/2404.09991'],
+['Abzaliev et al., Towards Dog Bark Decoding (LREC-COLING 2024)','https://aclanthology.org/2024.lrec-main.1432'],
+['Li et al., Canine language with HuBERT (preprint 2024)','https://arxiv.org/abs/2402.15985'],
+['Wang et al., Phonetic and lexical discovery of canine vocalization (Findings of EMNLP 2024)','https://aclanthology.org/2024.findings-emnlp.816'],
+['Robinson et al., NatureLM-audio (preprint)','https://arxiv.org/abs/2411.07186'],
+['Xie et al., iPET (ACL 2025 demo)','https://aclanthology.org/2025.acl-demo.40'],
+['Guo et al., Pet-Bench (CIKM 2025)','https://arxiv.org/abs/2506.03761'],
+['Liu et al., PEPA (preprint 2026)','https://arxiv.org/abs/2603.00117'],
+['Li et al., OpenGo on Unitree Go2 (preprint 2026)','https://arxiv.org/abs/2604.01708'],
+['Tang et al., Robot character generation (preprint 2025)','https://arxiv.org/abs/2503.15518'],
+['Kang et al., Nadine (preprint 2024)','https://arxiv.org/abs/2405.20189'],
+['Sun &amp; Wu, LLM persona taxonomy (NeurIPS 2025 workshop)','https://arxiv.org/abs/2511.02979'],
+['Attarde et al., K9-Bench (preprint 2026)','https://arxiv.org/abs/2607.02680'],
+['Wang et al., When does "dog" emerge in an audio LLM? (preprint 2026)','https://arxiv.org/abs/2609.33458'],
+['Pawgaze (OpenReview, unverified)','https://openreview.net/forum?id=6DxxI05WSk'],
+['Martvel et al., LVLMs in dog emotion recognition (unverified)','https://pmc.ncbi.nlm.nih.gov/articles/PMC12638295/'],
+['Cetintav et al., GPT-4 for pet emotion detection (Animals 2025, unverified)','https://pmc.ncbi.nlm.nih.gov/articles/PMC11851729'],
+['Peng et al., Learning agile locomotion by imitating animals (RSS 2020)','https://arxiv.org/abs/2004.00784'],
+['Zhang et al., Mode-adaptive neural networks for quadruped motion (SIGGRAPH 2018)','https://doi.org/10.1145/3197517.3201366'],
+['Huber &amp; Lonardo, Canine perspective-taking (Animal Cognition 2023)','https://pubmed.ncbi.nlm.nih.gov/36629935/'],
+['Udell, Dorey &amp; Wynne, perspective-taking critique (2011)','https://pubmed.ncbi.nlm.nih.gov/21870213/'],
+['ManyDogs Project, ManyDogs 1 (2023)','https://sites.brown.edu/cocodevlab/files/2023/06/md1_final_preprint.pdf'],
+['Berns et al., Praise vs food in dog fMRI (SCAN 2016)','https://academic.oup.com/scan/article/11/12/1853/2544448'],
+['Phillips et al., Decoding video from dog brains (JoVE 2022)','https://www.jove.com/t/64442'],
+['Horowitz &amp; Franks, What smells? (Animal Cognition 2020)','https://doi.org/10.1007/s10071-019-01311-z'],
+['Andrews et al., Olfactory connections in the dog brain (J Neurosci 2022)','https://pubmed.ncbi.nlm.nih.gov/35817576'],
+['Fugazza et al., Episodic-like memory in dogs (Current Biology 2016)','https://doi.org/10.1016/j.cub.2016.09.057'],
+['Fugazza et al., Gifted Word Learner dogs (Sci Rep 2021)','https://pmc.ncbi.nlm.nih.gov/articles/PMC8263709'],
+['SCMP, Baidu patent for animal-sound translation (2025)','https://www.scmp.com/tech/big-tech/article/3309416/baidu-ai-patent-application-reveals-plans-turning-animal-sounds-words'],
+['IBTimes, Chinese AI collar claims (press)','https://www.ibtimes.co.uk/chinese-startup-ai-collar-translates-pet-sounds-1798849']
+];
+document.getElementById('src').innerHTML=src.map(r=>`<li><a href="${r[1]}">${r[0]}</a></li>`).join('')+'<li>Kubinyi et al., Dogs encountering AIBO (Behavioural Processes 65:231–239, 2004)</li>';
+}
+</script>
+</body>
+</html>

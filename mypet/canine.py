@@ -1,7 +1,10 @@
-"""The dog's brain below words: how stirred up it is, what it feels most, and when it gets drowsy.
+"""The dog's brain below words: how stirred up it is, what it feels most, when it gets drowsy, and
+what it does next.
 
-Claude Haiku is the dog's cortex: it puts a want and a thought into words. This module is the older
-brain underneath, and it decides when the cortex is asked at all. It never calls Claude.
+This module decides. Each thing the dog can do of its own accord competes for the body, and the one
+worth most right now wins (choose). Claude Haiku only narrates: once the choice is made, it may be
+asked to put the dog's state into a few words, at the moments this module says it is time to think.
+Nothing here calls Claude, so the whole dog works with the mind switched off.
 
 How it maps onto research. Each value is a design choice, loosely based on the work named:
 
@@ -23,16 +26,47 @@ How it maps onto research. Each value is a design choice, loosely based on the w
   sleep spindles predicted the gain (Kis et al. 2017; Iotchev & Kis 2017). So a new thing the dog
   wants to learn is worked out during a nap, and only one per nap. That also spaces lessons out:
   beagles trained once a week needed fewer sessions than beagles trained daily (Meyer & Ladewig 2008).
+- Action selection. Behaviour comes from drives and what is around competing, after Blumberg's
+  dog Silas (MIT, 1996) and the AIBO behaviour engine. Each behaviour is worth
+      drive x trigger x (1 - boredom) + learned value
+  The drive comes from needs and feelings, the trigger from what is there now, and boredom (Blumberg's
+  "level of interest") rises while a behaviour runs and fades once it stops, so the dog moves on.
+  The learned value comes from learning by reward (learn.py): what the behaviour, and what is around
+  it now, have been followed by before (learned_value).
+- Smell leads seeking. Smell is a dog's main sense (Horowitz & Franks 2020), so sniffing is drawn by
+  the newest scent in the room (nose.py), and a bowl that smells of food draws a hungry dog more.
+- Needs that cannot wait. Hunger and tiredness pull harder and harder near the end of their range,
+  the way drive-reduction models of motivation (Hull 1943) treat a deficit. Near starving or exhausted
+  they beat anything else even at full boredom, so no special rule is needed for them.
+- Individual dogs. Dogs differ in measurable traits such as reactivity, sociability, boldness and
+  whether food or praise pulls harder (Jones & Gosling 2005 review; Cook et al. 2016 for food against
+  praise). Each dog draws its own on top of its breed, and they drift slowly with what happens to it:
+  dog personality is fairly stable but not fixed (Fratkin et al. 2013 meta-analysis), and a puppy is
+  shaped more than a grown dog (the socialisation period, Scott & Fuller 1965). Vocabulary capacity is
+  long-tailed: most dogs learn a few dozen words at most, and a rare gifted learner hundreds (Fugazza
+  et al. 2021).
+- Your attention, not your beliefs. Dogs track whether a person can see them: they take forbidden food
+  more when the person's eyes are closed, their back is turned or they are not looking (Call et al.
+  2003; Huber & Lonardo 2023 review), and there is no good evidence that they reason about what a person
+  believes. So the dog here knows only whether you are attending (you pressed or typed something
+  lately, and the window has focus where the terminal says): begging and showing off pull mostly while
+  you attend, sneaking to the bowl mostly while you don't. Nothing stands for what you think.
+- Attachment. Dogs treat their person as a secure base and greet them after a separation (Topal et al.
+  1998), more after two hours apart than after half an hour, though not more after four than after two
+  (Rehn & Keeling 2011). The bond with its person grows from good things that come from them, and how
+  much it minds being left (separation distress) is one of its traits; a Bernese, moderately.
 - Breed. Brain networks differ by breed (Hecht et al. 2019), and so does behaviour such as
   excitability and energy (MacLean et al. 2019). The Bernese mountain dog numbers below come from
   breed descriptions, not measurements: a calm, gentle, devoted dog that is slow to get worked up,
   boisterous as a puppy, and that settles down as it grows.
 """
 
+import math
 import random
+import time
 from dataclasses import dataclass
 
-from . import journal
+from . import journal, learn
 
 
 @dataclass(frozen=True)
@@ -46,29 +80,157 @@ class Temperament:
     nap: tuple               # minutes of a daytime nap
     puppy: float             # how much more a puppy is stirred, and how much sooner it thinks
     words: str               # how the cortex is told what kind of dog it is
+    sociable: float = 0.5    # the breed's middle for each dog's own traits, 0-1
+    bold: float = 0.5
+    food: float = 0.5        # food against praise: 1 lives for food, 0 for its person's praise
+    separation: float = 0.5  # how much it minds being left: a Bernese, moderately (breed descriptions)
 
 
 BERNESE = Temperament(
     breed="Bernese mountain dog", reactivity=0.55, settle=45.0, gap=40.0, idle=(150.0, 300.0),
-    awake=(25.0, 45.0), nap=(15.0, 35.0), puppy=1.6,
+    awake=(25.0, 45.0), nap=(15.0, 35.0), puppy=1.6, sociable=0.65, bold=0.4, food=0.5,
+    separation=0.5,
     words="a Bernese mountain dog: calm, gentle and devoted to their person, a little sensitive, slow to get "
           "worked up and quick to settle; boisterous as a puppy, an easygoing couch-lover once grown")
 
-# How much each kind of thing stirs the dog, before temperament and habituation.
-STIR = {"food": 0.6, "play": 0.7, "walk": 0.8, "touch": 0.4, "talk": 0.5, "train": 0.5, "news": 0.4}
+# How much each kind of thing stirs the dog, before temperament and habituation. Touch and praise sit
+# close to food, as the reward research has them (Cook et al. 2016). "cue" is a thing it has learned
+# means something good is coming, scaled by how sure it is (anticipation).
+STIR = {"food": 0.6, "play": 0.7, "walk": 0.8, "touch": 0.55, "praise": 0.55, "talk": 0.5, "train": 0.5,
+        "news": 0.4, "cue": 0.7, "greet": 0.8}
 THINK_AT = 0.3               # stirred up past this, the next thought comes soon
 SETTLE_S = 2.0               # seconds after being stirred before it thinks about it
 HABIT_S = 60.0               # the same kind of thing within this many seconds counts for less
 ALONE_S = 300.0              # seconds with nothing from its person before it may nap by day
 SLEEP_ON_IT = (90.0, 180.0)  # seconds of the short nap it takes to work out something new
 
+# -- one dog's own traits. Design choices, after the research named in the module docstring.
+TRAIT_SPREAD = 0.15          # how far one dog's trait sits from its breed's middle, as a standard deviation
+TRAIT_RANGE = (0.05, 0.95)   # no dog is all one thing
+DRIFT = 0.0005               # how far one thing that happens moves a grown dog's trait toward where it pulls
+PUPPY_DRIFT = 3.0            # a puppy's traits move this many times faster (the socialisation period)
+VOCAB = (20.0, 0.75, 5, 400)  # words it can ever learn: lognormal median and spread, then the fewest and most.
+                              # With these, about 1 dog in 33 can learn over 80 words and 1 in 300 over 150:
+                              # a long tail, after Fugazza et al. 2021's rare gifted word learners.
+
+
+class Traits:
+    """One dog's own make-up, on top of its breed: each 0-1, 0.5 in the middle.
+
+    reactivity      how much a thing done to it stirs it, against others of its breed
+    sociability     how much it wants to be with its person
+    boldness        how readily it goes at things: zoomies, the window, showing off
+    food_vs_praise  1 lives for food, 0 for its person's praise (Cook et al. 2016 found both kinds)
+    separation      how much it minds being left by its person (separation distress)
+    vocab_capacity  how many words it could ever learn; it never drifts
+    """
+
+    NAMES = ("reactivity", "sociability", "boldness", "food_vs_praise", "separation")
+
+    def __init__(self, reactivity=0.5, sociability=0.5, boldness=0.5, food_vs_praise=0.5, vocab_capacity=20,
+                 separation=0.5):
+        self.reactivity, self.sociability, self.boldness = reactivity, sociability, boldness
+        self.food_vs_praise, self.vocab_capacity = food_vs_praise, int(vocab_capacity)
+        self.separation = separation
+
+    @classmethod
+    def seeded(cls, seed, temperament=None):
+        """The traits a dog is born with, the same every time for the same seed."""
+        t = temperament or BERNESE
+        r = random.Random(f"traits-{seed}")
+        lo, hi = TRAIT_RANGE
+
+        def draw(middle):
+            return round(max(lo, min(hi, r.gauss(middle, TRAIT_SPREAD))), 3)
+        median, spread, fewest, most = VOCAB
+        vocab = int(max(fewest, min(most, r.lognormvariate(math.log(median), spread))))
+        # separation is drawn last, so a dog keeps the other traits it had before there was one
+        return cls(draw(0.5), draw(t.sociable), draw(t.bold), draw(t.food), vocab, draw(t.separation))
+
+    def drift(self, name, toward, stage=2):
+        """Something happened that pulls one trait toward a value. It moves a very little way."""
+        rate = DRIFT * (PUPPY_DRIFT if stage == 0 else 1.0)
+        lo, hi = TRAIT_RANGE
+        v = getattr(self, name)
+        setattr(self, name, max(lo, min(hi, v + rate * (toward - v))))
+
+    def to_dict(self):
+        return {**{n: round(getattr(self, n), 4) for n in self.NAMES}, "vocab_capacity": self.vocab_capacity}
+
+    @classmethod
+    def from_dict(cls, d, seed, temperament=None):
+        """Traits from a save file. An old file has none: the dog gets the ones its seed gives."""
+        born = cls.seeded(seed, temperament)
+        if not isinstance(d, dict):
+            return born
+        lo, hi = TRAIT_RANGE
+        for n in cls.NAMES:
+            try:
+                setattr(born, n, max(lo, min(hi, float(d.get(n, getattr(born, n))))))
+            except (TypeError, ValueError):
+                pass
+        try:
+            born.vocab_capacity = int(d.get("vocab_capacity", born.vocab_capacity))
+        except (TypeError, ValueError):
+            pass
+        return born
+
+    def words(self):
+        """The traits in plain words, for whoever describes the dog."""
+        def how(v, low, high):
+            return low if v < 0.4 else high if v > 0.6 else "in between"
+        return (f"reactivity {self.reactivity:.2f} ({how(self.reactivity, 'calmer than most', 'easily stirred')}), "
+                f"sociability {self.sociability:.2f} ({how(self.sociability, 'independent', 'loves company')}), "
+                f"boldness {self.boldness:.2f} ({how(self.boldness, 'cautious', 'bold')}), "
+                f"food against praise {self.food_vs_praise:.2f} ({how(self.food_vs_praise, 'lives for praise', 'lives for food')}), "
+                f"minds being left {self.separation:.2f} ({how(self.separation, 'easy alone', 'pines when left')}), "
+                f"could learn about {self.vocab_capacity} words")
+
+
+# -- choosing what to do. Design choices, after Blumberg's Silas and drive-reduction models.
+BORED_RISE = 0.15            # boredom added the moment a behaviour starts
+BORED_PER_S = 0.03           # and for each second it goes on
+BORED_HALF = 180.0           # seconds for boredom with a behaviour to halve once it stops
+BORED_MAX = 0.8              # boredom never takes away more than this share: interest dulls, it never vanishes
+NEED_TOP = 10.0              # how hard a need pulls at its end (starving, exhausted). Even at full boredom
+                             # (x 0.2) and the least food-minded dog (x 0.84) that is 1.7, past any other
+                             # value, which is at most 1: so no special rule is needed for a starving dog
+NEED_SHAPE = 16              # how late a need's pull climbs: hardly at all below 70 of 85, then steeply
+NOISE = 0.04                 # a little randomness, so two close values don't always fall the same way
+WITH_YOU_S = 120.0           # seconds since its person did something, while it still counts them as there
+SNIFF_BASE = 0.4             # how much the floor draws the nose with nothing new to smell; a new scent adds
+                             # up to the rest, so seeking goes after smells (Horowitz & Franks 2020). A design choice.
+BOWL_SMELL = 0.2             # how much more the bowl draws a dog when it smells of food. A design choice.
+LEARNED = 0.5                # how much what it has learned weighs against its drives, which are at most 1
+# What a behaviour goes after, and where: what it has learned about that outcome there adds to its value.
+SEEKS = {"beg-food": ("food", "bowl"), "sneak-food": ("food", "bowl"), "cuddle": ("praise", "door"), "invite-play": ("play", None),
+         "show-off": ("praise", None), "wait-door": ("walk", "door")}
+
+
+# -- your attention. Design choices, after Call et al. 2003 and the Huber & Lonardo 2023 review.
+UNSEEN = 0.25                # how much begging and showing off pull while you are not attending, and how
+                             # much sneaking to the bowl pulls while you are: a quarter, so each is several
+                             # times likelier one way than the other
+SCAVENGE = 0.3               # how much a smelly bowl draws a dog that is not hungry, as a share of its seeking:
+                             # dogs pick at food left out even when fed
+BOND_PULL = (0.8, 0.4)       # wanting its person is this much, plus this times the bond
+
+
+def need(level, end):
+    """How hard a need pulls: about 0 well short of its end, NEED_TOP at it (end is 85 for 85/100)."""
+    return NEED_TOP * min(1.5, max(0.0, level / end)) ** NEED_SHAPE
+
 
 class Canine:
     """One dog's lower brain. Time is always passed in."""
 
-    def __init__(self, temperament=BERNESE, now=0.0, rng=None):
+    def __init__(self, temperament=BERNESE, now=0.0, rng=None, traits=None):
         self.t = temperament
+        self.traits = traits or Traits()      # a plain middle-of-the-road dog unless it is given its own
         self.rng = rng or random.Random()
+        self.bored = {}                # behaviour -> (boredom, when it was worked out)
+        self.running = None            # the behaviour it chose that is going on now
+        self.done = {}                 # behaviour -> how many times it has chosen it, ever
         self.arousal, self._at = 0.0, now
         self.stirred = None            # when it was last stirred
         self.habit = {}                # kind -> (how many in a row, when last)
@@ -92,12 +254,13 @@ class Canine:
             self._at = now
         return self.arousal
 
-    def stir(self, kind, now, stage=2, person=True):
-        """Something happened to it. Returns how much it was stirred."""
+    def stir(self, kind, now, stage=2, person=True, scale=1.0):
+        """Something happened to it. Returns how much it was stirred. scale is for a cue it is more or
+        less sure of."""
         n, last = self.habit.get(kind, (0, -1e9))
         n = n + 1 if now - last < HABIT_S else 0
         self.habit[kind] = (n, now)
-        amount = STIR.get(kind, 0.4) * self.t.reactivity * self.youth(stage) * 0.5 ** n
+        amount = STIR.get(kind, 0.4) * scale * self.t.reactivity * self.youth(stage) * 0.5 ** n * self.reactive()
         self.arousal = min(1.0, self.level(now) + amount)
         self.stirred = now
         journal.write("stir", by=kind, amount=round(amount, 3), arousal=round(self.arousal, 3), repeats=n,
@@ -105,6 +268,11 @@ class Canine:
         if person:
             self.last_you = now
         return amount
+
+    def reactive(self):
+        """Its own reactivity against its breed's: 0.75 to 1.25 times as stirred. A design choice: a
+        narrow band, so the breed's character still shows through."""
+        return 0.75 + 0.5 * self.traits.reactivity
 
     def state_word(self, now):
         a = self.level(now)
@@ -134,6 +302,7 @@ class Canine:
     # -- sleep
 
     def woke(self, now):
+        self.begin(None, now)          # whatever it chose before it slept is over
         self.awake_since = now
         self.bout = self.rng.uniform(*self.t.awake) * 60
 
@@ -153,12 +322,17 @@ class Canine:
     # -- feelings
 
     def feelings(self, pet, now):
-        """How strongly each of its feelings pulls, 0-1."""
-        alone = min(1.0, (now - self.last_you) / 1800)
+        """How strongly each of its feelings pulls, 0-1. Being alone is counted from the last time its
+        person did anything at all, a key or a word; a dog that minds being left (its separation trait)
+        feels lonely sooner."""
+        last = max(self.last_you, getattr(pet, "seen_at", self.last_you))
+        alone = min(1.0, (now - last) / 1800)
         return {"seeking": 0.2 + 0.6 * pet.hunger / 100,
                 "play": max(0.0, (pet.energy - 30) / 70) * (pet.happy / 100) * (1.2 if pet.stage == 0 else 0.8),
                 "care": 0.25 + 0.6 * alone,                       # a Bernese wants to be near its person
-                "panic": max(0.0, (40 - pet.happy) / 40) * alone,
+                # lonely: low spirits while alone, plus, for a dog that minds it, being alone itself
+                # (0.4 times the trait: a design choice, enough to sulk now and then, not to pine all day)
+                "panic": min(1.0, alone * (max(0.0, (40 - pet.happy) / 40) + 0.4 * self.traits.separation)),
                 "rest": max(0.0, (60 - pet.energy) / 60)}
 
     def urge(self, pet, now):
@@ -171,6 +345,130 @@ class Canine:
 
     def describe(self, pet, now):
         return f"{self.state_word(now)}, and most of all wants {self.URGE_WORDS[self.urge(pet, now)]}"
+
+
+    # -- choosing what to do
+
+    def boredom(self, behaviour, now):
+        """How tired of a behaviour it is, 0 to BORED_MAX: rising while it runs, fading after."""
+        level, at = self.bored.get(behaviour, (0.0, now))
+        if behaviour == self.running:
+            level += BORED_PER_S * max(0.0, now - at)
+        else:
+            level *= 0.5 ** (max(0.0, now - at) / BORED_HALF)
+        return min(BORED_MAX, level)
+
+    def begin(self, behaviour, now):
+        """A behaviour starts (None: its person started something, and what it chose is over)."""
+        for b in set(self.bored) | {self.running} - {None}:
+            self.bored[b] = (self.boredom(b, now), now)
+        self.running = behaviour
+        if behaviour is not None:
+            self.bored[behaviour] = (min(BORED_MAX, self.bored.get(behaviour, (0.0, now))[0] + BORED_RISE), now)
+            self.done[behaviour] = self.done.get(behaviour, 0) + 1
+
+    def learned_value(self, behaviour, pet, now):
+        """What doing this has paid off before (its own did: cue, a reward for it being a lesson), and
+        what the cues around now (words just heard, the time of day, the place it would go) say about
+        the outcome it goes after. Negative when it was scolded for it. 0 for a dog that has learned
+        nothing."""
+        a = getattr(pet, "assoc", None)
+        if a is None:
+            return 0.0
+        own = sum(a.v.get("did:" + behaviour, {}).values())
+        seeks, where = SEEKS.get(behaviour, (None, None))
+        around = a.expect(a.present(now, pet.context(now, where)))[seeks] if seeks else 0.0
+        return round(LEARNED * (own + around), 4)
+
+    def with_you(self, now):
+        """1 if its person did something lately, falling to 0.3 when they have been gone a while."""
+        return 1.0 if now - self.last_you < WITH_YOU_S else 0.3
+
+    def drives(self, pet, now):
+        """Each behaviour's drive and trigger, with a few words for each. See the module docstring."""
+        f = self.feelings(pet, now)
+        tr = self.traits
+        a = self.level(now)
+        you = self.with_you(now)
+        hour = time.localtime(now).tm_hour
+        day = 7 <= hour < 19
+        known = pet.known_tricks()
+        food = need(pet.hunger, 85) * (0.8 + 0.4 * tr.food_vs_praise)
+        tired = need(100 - pet.energy, 85)
+        social = 0.6 + 0.8 * tr.sociability
+        bold = 0.6 + 0.8 * tr.boldness
+        energy = max(0.0, (pet.energy - 40) / 60)
+        calm = max(0.0, 1 - a / THINK_AT)
+        nose = getattr(pet, "nose", None)
+        pull = nose.pull(now) if nose else 0.0
+        new = nose.best(now) if nose else None
+        smell = (f"a new smell of {new['kind']} by the {learn.place(new['x'])}" if new and pull >= 0.2
+                 else "smells on the floor")
+        bowl = min(1.0, pet.smell_at("food", "bowl", now)) if nose else 0.0
+        seen = pet.attending(now) if hasattr(pet, "attending") else True   # is its person attending?
+        watched, unwatched = (1.0, UNSEEN) if seen else (UNSEEN, 1.0)
+        bond = getattr(pet, "bond", 0.5)
+
+        def capped(v):
+            return min(1.0, v)
+        return {
+            "beg-food": (food, "hunger", (1.0 - BOWL_SMELL + BOWL_SMELL * bowl) * watched,
+                         ("the bowl smells of food" if bowl >= 0.3 else "the bowl is over there")
+                         + ("" if seen else ", but no one is watching")),
+            # Sneaking: the bowl while no one is watching. Hunger pulls, and so does a smelly bowl a little
+            # even when it is fed; an empty bowl that smells of nothing hardly draws it at all.
+            "sneak-food": (max(food, SCAVENGE * f["seeking"] * bold), "hunger, or the smell of the bowl",
+                           (0.2 + 0.8 * bowl) * unwatched,
+                           ("no one is watching" if not seen else "its person is watching")
+                           + (", and the bowl smells of food" if bowl >= 0.3 else "")),
+            "nap": (max(tired, 0.5 * f["rest"]), "tiredness", 1.0, "its bed is right there"),
+            "lie-down": (capped(0.7 * f["rest"] + 0.2 + 0.2 * calm), "wanting a rest", 1.0,
+                         "a quiet room" if calm > 0.5 else "a comfy spot"),
+            "sit": (0.3, "nothing much to do", 1.0 - 0.5 * a, "it is quiet"),
+            "wander": (capped(0.5 * f["seeking"] + 0.1), "wanting to look about", 0.8, "the room"),
+            "sniff": (capped(f["seeking"]), "wanting to sniff about", SNIFF_BASE + (1 - SNIFF_BASE) * pull, smell),
+            "watch-window": (capped(0.4 * f["seeking"] * bold), "curiosity", 1.0 if day else 0.3,
+                             "daylight at the window" if day else "the dark window"),
+            "invite-play": (capped(f["play"]), "wanting to play", you,
+                            "its person is here" if you == 1 else "its person is quiet"),
+            "cuddle": (capped(f["care"] * social * (BOND_PULL[0] + BOND_PULL[1] * bond)), "wanting its person",
+                       0.6 + 0.4 * you,
+                       "its person is here" if you == 1 else "missing its person"),
+            "show-off": (capped(0.5 * f["play"] + 0.4 * (1 - tr.food_vs_praise)), "wanting praise",
+                         (1.0 if known else 0.0) * watched,
+                         "a trick it knows, and its person is watching" if seen else "a trick it knows"),
+            "sulk": (capped(f["panic"]), "loneliness", 1.0, "no one about"),
+            "zoomies": (capped(f["play"] * energy * bold), "bursting energy", 0.2 + 0.8 * a,
+                        "all stirred up" if a >= 0.3 else "a quiet room"),
+            # Waiting for a walk is worth little until it has learned when walks come (learned_value).
+            "wait-door": (capped(0.05 + 0.1 * energy), "wanting a walk", 0.5 + 0.5 * (you == 1), "the way out"),
+        }
+
+    def values(self, pet, now, choices, own=()):
+        """What each behaviour is worth now: {behaviour: reasons}, value first.
+        own is the abilities it taught itself, which compete as 'learned:<name>'."""
+        d = self.drives(pet, now)
+        f = self.feelings(pet, now)
+        for name in own:                  # its own abilities: something to do when it feels like doing things
+            d["learned:" + name] = (min(1.0, 0.6 * max(f["play"], f["seeking"])), "feeling like doing its thing",
+                                    0.8, "something it taught itself")
+        out = {}
+        for b in list(choices) + ["learned:" + n for n in own]:
+            if b not in d:
+                continue
+            drive, drive_words, trigger, trigger_words = d[b]
+            bored = self.boredom(b, now)
+            learned = self.learned_value(b, pet, now)
+            out[b] = {"value": drive * trigger * (1 - bored) + learned, "drive": round(drive, 3),
+                      "drive_words": drive_words, "trigger": round(trigger, 3), "trigger_words": trigger_words,
+                      "boredom": round(bored, 3), "learned": learned}
+        return out
+
+    def choose(self, pet, now, choices, own=()):
+        """The behaviour worth most now, with its reasons. A little noise breaks near ties."""
+        vals = self.values(pet, now, choices, own)
+        best = max(vals, key=lambda b: vals[b]["value"] + self.rng.uniform(0, NOISE))
+        return best, dict(vals[best], value=round(vals[best]["value"], 3))
 
 
 def per_hour(calls, now, limit):
