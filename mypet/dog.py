@@ -15,15 +15,14 @@ from PIL import Image, ImageDraw, ImageOps
 
 SS = 4                       # parts are drawn this many times larger, then shrunk: smooth edges
 
-COATS = (                    # base, shade, light (snout and belly)
-    ((205, 150, 92), (150, 100, 58), (244, 224, 186)),     # tan
-    ((62, 56, 58), (36, 32, 34), (206, 160, 112)),          # black and tan
-    ((238, 220, 182), (204, 176, 132), (252, 248, 236)),    # cream
-    ((140, 92, 58), (98, 62, 38), (222, 184, 146)),         # brown
-    ((158, 158, 168), (112, 112, 124), (232, 232, 238)),    # grey
-    ((200, 104, 54), (146, 70, 34), (248, 226, 196)),       # red
+# A Bernese mountain dog: a black coat, rust on the cheeks, brows and legs, and white on the blaze,
+# muzzle, chest, paws and tail tip.
+COATS = (                    # base, shade, light (blaze, muzzle, chest, paws)
+    ((44, 42, 50), (26, 25, 31), (246, 244, 238)),
 )
-NOSE, EYE, TONGUE, BLUSH, BALL = (34, 28, 30), (30, 24, 26), (232, 112, 120), (240, 150, 150), (222, 72, 60)
+RUST, RUST_SHADE = (178, 98, 46), (128, 68, 32)
+NOSE, EYE, IRIS, LID, TONGUE, BALL = ((28, 24, 26), (22, 18, 20), (104, 60, 30), (190, 170, 160), (232, 112, 120),
+                                      (222, 72, 60))
 
 
 def rot(x, y, deg):
@@ -94,16 +93,19 @@ def _darker(c, f=0.62):
 
 
 @lru_cache(maxsize=64)
-def leg_part(ppu, length, width, colour, rear):
+def leg_part(ppu, length, width, colour, rear, sock, paw):
+    """A leg: colour at the top, a rust sock below, a white paw."""
     big, d, p, k, side = _canvas(length + width, ppu)
-    ink = _darker(colour)
+    ink = _darker(colour, 0.7)
     lw = _line_w(k)
     if rear:     # a thigh at the top
         d.ellipse(_box(p, -0.5, 1.5, width * 0.95, width * 1.05), fill=colour, outline=ink, width=lw)
     x0, y0 = p(-width / 2, 0)
     x1, y1 = p(width / 2, length)
     d.rounded_rectangle([x0, y0, x1, y1], radius=width * k / 2, fill=colour, outline=ink, width=lw)
-    d.ellipse(_box(p, 0.8, length - 0.6, width * 0.62, width * 0.42), fill=colour, outline=ink, width=lw)
+    sx0, sy0 = p(-width / 2, length * 0.48)
+    d.rounded_rectangle([sx0, sy0, x1, y1], radius=width * k / 2, fill=sock, outline=ink, width=lw)
+    d.ellipse(_box(p, 0.8, length - 0.6, width * 0.62, width * 0.42), fill=paw, outline=_darker(paw, 0.7), width=lw)
     if rear:
         d.ellipse(_box(p, -0.5, 1.5, width * 0.95 - 0.5, width * 1.05 - 0.5), fill=colour)
     return _done(big, side)
@@ -114,9 +116,9 @@ def body_part(ppu, rx, ry, coat):
     base, shade, light = COATS[coat]
     big, d, p, k, side = _canvas(rx + 1, ppu)
     d.ellipse(_box(p, 0, 0, rx, ry), fill=base, outline=_darker(shade, 0.8), width=_line_w(k))
-    d.chord(_box(p, 1.5, 1.2, rx * 0.78, ry * 0.72), 20, 160, fill=light)     # the belly
-    d.ellipse(_box(p, rx * 0.62, 0.5, rx * 0.3, ry * 0.62), fill=light)       # the chest
-    d.ellipse(_box(p, -rx * 0.25, -ry * 0.45, rx * 0.45, ry * 0.32), fill=_mix(base, (255, 255, 255), 0.12))
+    d.ellipse(_box(p, rx * 0.5, ry * 0.55, rx * 0.2, ry * 0.32), fill=RUST)    # rust at the elbow
+    d.ellipse(_box(p, rx * 0.7, 0.0, rx * 0.26, ry * 0.7), fill=light)        # the white chest
+    d.ellipse(_box(p, -rx * 0.25, -ry * 0.45, rx * 0.45, ry * 0.32), fill=_mix(base, (255, 255, 255), 0.1))
     return _done(big, side)
 
 
@@ -124,10 +126,10 @@ def body_part(ppu, rx, ry, coat):
 def tail_part(ppu, length, coat):
     base, shade, light = COATS[coat]
     big, d, p, k, side = _canvas(length + 2, ppu)
-    x0, y0 = p(-1.7, -length)
-    x1, y1 = p(1.7, 1)
-    d.rounded_rectangle([x0, y0, x1, y1], radius=1.7 * k, fill=base, outline=_darker(shade, 0.8), width=_line_w(k))
-    d.ellipse(_box(p, 0, -length + 1.6, 1.45, 1.9), fill=light)
+    x0, y0 = p(-2.3, -length)
+    x1, y1 = p(2.3, 1)
+    d.rounded_rectangle([x0, y0, x1, y1], radius=2.3 * k, fill=base, outline=_darker(shade, 0.8), width=_line_w(k))
+    d.ellipse(_box(p, 0, -length + 2.0, 2.0, 2.3), fill=light)     # the white tip
     return _done(big, side)
 
 
@@ -155,9 +157,17 @@ def head_part(ppu, hk, coat, eyes, mouth):
         d.ellipse(_box(p, x, y, rx * hk, ry * hk), **kw)
 
     oval(2, -1, 5, 5, fill=base)                                   # the neck, under the head
+    oval(5.5, -0.5, 3.2, 3.6, fill=light)                         # the white throat
     oval(3, -8, 8, 7.6, fill=base, outline=ink, width=lw)         # the skull
-    oval(10.5, -4.5, 5.6, 4.0, fill=light, outline=ink, width=lw)  # the snout
-    oval(5.5, -9.5, 4.5, 3.2, fill=_mix(base, (255, 255, 255), 0.12))  # a shine on the brow
+    oval(5.8, -3.6, 3.4, 2.4, fill=RUST)                          # the rust cheek
+    oval(10.5, -4.5, 5.6, 4.0, fill=light, outline=ink, width=lw)  # the white muzzle
+    a, b = p(*h(9.6, -7.0)), p(*h(6.4, -13.3))                    # the white blaze up the forehead
+    bw = 2.4 * hk * k
+    d.line([a, b], fill=light, width=round(bw))
+    for x, y in (a, b):
+        d.ellipse([x - bw / 2, y - bw / 2, x + bw / 2, y + bw / 2], fill=light)
+    oval(3.6, -12.4, 3.6, 2.4, fill=_mix(base, (255, 255, 255), 0.1))  # a shine on the crown
+    oval(5.2, -12.7, 1.3, 0.85, fill=RUST)                        # the rust brow
     if mouth == "open":
         oval(12, 0.2, 1.7, 2.4, fill=TONGUE, outline=_darker(TONGUE, 0.7), width=lw)
         d.line([p(*h(8.6, -1.6)), p(*h(14.5, -1.6))], fill=ink, width=lw)
@@ -165,20 +175,20 @@ def head_part(ppu, hk, coat, eyes, mouth):
         d.line([p(*h(9.2, -1.6)), p(*h(13, -1.9))], fill=ink, width=lw)
     oval(15.6, -6.0, 2.0, 1.6, fill=NOSE)                          # the nose
     oval(15.0, -6.6, 0.6, 0.45, fill=(120, 110, 112))
-    oval(5.2, -4.8, 1.8, 1.0, fill=BLUSH)                          # cheek
-    ex, ey = h(6.8, -10.0)
+    ex, ey = h(5.6, -10.0)
     r = 1.6 * hk
-    if eyes == "open":
-        d.ellipse(_box(p, ex, ey, r, r * 1.15), fill=EYE)
+    if eyes == "open":           # a brown eye, so it shows on the black coat
+        d.ellipse(_box(p, ex, ey, r, r * 1.15), fill=IRIS)
+        d.ellipse(_box(p, ex + 0.15 * hk, ey, r * 0.62, r * 0.72), fill=EYE)
         d.ellipse(_box(p, ex + 0.45 * hk, ey - 0.55 * hk, r * 0.38, r * 0.38), fill=(255, 255, 255))
     elif eyes == "closed":
-        d.arc(_box(p, ex, ey - 0.4 * hk, r, r), 20, 160, fill=EYE, width=max(lw, round(0.5 * k)))
+        d.arc(_box(p, ex, ey - 0.4 * hk, r, r), 20, 160, fill=LID, width=max(lw, round(0.5 * k)))
     elif eyes == "happy":
-        d.arc(_box(p, ex, ey + 0.6 * hk, r, r), 200, 340, fill=EYE, width=max(lw, round(0.5 * k)))
+        d.arc(_box(p, ex, ey + 0.6 * hk, r, r), 200, 340, fill=LID, width=max(lw, round(0.5 * k)))
     elif eyes == "x":
         for a, b in (((-1, -1), (1, 1)), ((-1, 1), (1, -1))):
             d.line([p(ex + a[0] * r * 0.8, ey + a[1] * r * 0.8), p(ex + b[0] * r * 0.8, ey + b[1] * r * 0.8)],
-                   fill=EYE, width=max(lw, round(0.45 * k)))
+                   fill=LID, width=max(lw, round(0.45 * k)))
     return _done(big, side)
 
 
@@ -432,10 +442,11 @@ def draw(pose, face, ppu, grown, coat):
     def put(part, x, y, angle=0.0):
         _paste(layer, part, (ox + x) * q, (oy + y) * q, angle)
 
-    far_leg_f = leg_part(q, lk.leg, lk.legw * 0.95, shade, False)
-    far_leg_r = leg_part(q, lk.leg, lk.legw * 0.95, shade, True)
-    near_leg_f = leg_part(q, lk.leg, lk.legw, base, False)
-    near_leg_r = leg_part(q, lk.leg, lk.legw, base, True)
+    far_paw = _darker(light, 0.82)
+    far_leg_f = leg_part(q, lk.leg, lk.legw * 0.95, shade, False, RUST_SHADE, far_paw)
+    far_leg_r = leg_part(q, lk.leg, lk.legw * 0.95, shade, True, RUST_SHADE, far_paw)
+    near_leg_f = leg_part(q, lk.leg, lk.legw, base, False, RUST, light)
+    near_leg_r = leg_part(q, lk.leg, lk.legw, base, True, RUST, light)
     put(far_leg_f, *legs["ff"], pose["ff"])
     put(far_leg_r, *legs["fr"], pose["fr"])
     put(tail_part(q, lk.tail_len, coat), *tl, pose["tail"] + a)

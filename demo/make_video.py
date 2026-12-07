@@ -238,7 +238,7 @@ def main_():
     clock = {"t": start}
 
     plan = brain.load_plan(brain.PLAN_FILE)
-    pet = brain.Pet("Biscuit", plan, now=start - 3 * 86400, seed=6 * 1234)   # a tan coat
+    pet = brain.Pet("Biscuit", plan, now=start - 3 * 86400, seed=6 * 1234)
     pet.growth, pet.hunger, pet.energy, pet.happy = 32, 58, 85, 70
     pet.training = {"Sit": {"level": 2, "progress": 1}, "Spin": {"level": 1, "progress": 1}}
     pet._opened = set(pet.open_tricks())
