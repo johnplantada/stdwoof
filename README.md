@@ -29,10 +29,18 @@ signed in.
 | `1`–`9` | Ask for a trick it knows. |
 | space | Pet it. So does a click on the dog. |
 | return | Talk to it. Return again says it; esc lets it go. |
-| `i` | Who your dog has become, in its mind's words. |
+| `i` | Who your dog has become, in its mind's words. So does a click on its name. |
 | `q` | Leave (so does ctrl-c). It saves, and time goes on while you are away. |
 
-The buttons on the screen can be clicked too.
+The buttons on the screen can be clicked too, and so can the tricks it knows.
+
+## The screen
+
+One line at the top says who the dog is, and whether its mind is there. The room takes the rest, but for
+two lines at the bottom: what just happened and the trick in training, then the buttons and the tricks
+it knows. What the dog says or thinks appears in a bubble over its head, in the terminal's own letters.
+How full, happy and rested it is shows as a bowl, a ball and a bolt in the room's top corner. In half
+blocks, or a window too narrow for them, those are words on the top line instead.
 
 ## Training
 
@@ -40,7 +48,7 @@ The plan is [mypet/plan.toml](mypet/plan.toml), worked top to bottom: Sit and Sp
 tricks that build on them, and some only once the dog is a young dog or grown. Each press of `t` is
 one session: the dog plays the trick as well as it can at its level (a fumble at first, then slowly,
 then cleanly), and then it rests for 4 minutes before the next one. A level takes a set number of
-sessions. At level 2 a trick goes on the "Knows" line and opens the tricks after it; at the top level
+sessions. At level 2 a trick shows up at the bottom right and opens the tricks after it; at the top level
 it is mastered. A starving or worn-out dog will not train.
 
 Change the plan freely: add a trick, change the numbers or the rest time. A mistake in the file is
@@ -106,7 +114,7 @@ It counts against your Claude usage. That is one measured call times a simulatio
 The code, not the model, has the last word: a starving dog begs for food whatever its mind says, and
 anything the model names that the dog cannot do is made into something it can. Training follows the
 plan exactly. If `claude` is missing or fails three times in a row, the dog lives on its own simple
-habits and the bottom right of the screen says why. `./pet --no-mind` turns the mind off.
+habits and the top right of the screen says why. `./pet --no-mind` turns the mind off.
 
 ## Teaching itself
 
@@ -172,7 +180,7 @@ open at a time.
   every stage, keys and clicks, and teaching itself with a stand-in for Claude: the checker, the daily
   limit, learning in a nap and doing an ability, visiting a place, and drawing every kind; and the
   lower brain: no chain of thoughts from its own doings, the cooldown, habituation, a puppy against a
-  grown dog, the hourly cap, napping, and going over memories asleep (36 tests). The whole game has run in a pretend terminal, both as
+  grown dog, the hourly cap, napping, and going over memories asleep; and the screen: where the bubble goes, the meters, and clicks (41 tests). The whole game has run in a pretend terminal, both as
   Ghostty and as a plain terminal, and quit cleanly.
 - The mind has answered for real through `claude -p`. Those timings (2.6 to 4.1 seconds) were with
   the setup stripped out; with your full setup one call took 8.9 seconds.
@@ -181,5 +189,5 @@ open at a time.
   (waves, shells, sun, clouds, birds) in 8.2 seconds for $0.0053; a chat about the mountains took 6.6
   seconds and $0.0102. Both passed the checker unchanged. One run each, so these are not averages.
 - The lower brain has not run with real Haiku yet; the rates above are from a simulation.
-- Not yet seen in a real Ghostty window, and nobody has lived with the dog for a day yet. The rest
+- The new screen (bubble, meters, two bottom lines) was seen working in a real Ghostty 1.4 window on 6 December 2026. Nobody has lived with the dog for a day yet. The rest
   time, session counts and how fast needs change are first guesses.

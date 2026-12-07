@@ -1,8 +1,9 @@
 """my-pet: a puppy that lives in your terminal. Run ./pet.
 
-The screen, top to bottom: who the dog is and how it is; what it is saying or thinking; the room it
-lives in, drawn fresh every frame; what just happened; the trick it is being trained in; the tricks it
-knows; the things you can do; and, when you press return, a line to talk to it on.
+The screen, top to bottom: who the dog is and how it is; the room it lives in, drawn fresh every frame,
+with what it says or thinks in a bubble over its head; one line for what just happened and the trick in
+training (or, when you press return, a line to talk to it on); and one line of things you can do and
+tricks it knows.
 
 In Ghostty (or kitty) the room is a real picture sent with the kitty graphics protocol, two pictures
 taking turns so the cells are never empty in between. Anywhere else it is drawn in half-block
@@ -13,12 +14,14 @@ when it changes.
 import argparse
 import base64
 import fcntl
+import math
 import os
 import select
 import signal
 import struct
 import sys
 import termios
+import textwrap
 import time
 import tty
 import zlib
@@ -84,10 +87,11 @@ def _kitty(ctrl, payload):
 
 
 def kitty_frame(im, cols, rows, turn):
-    """A picture over cols by rows cells where the cursor is, and the last one taken away."""
+    """A picture over cols by rows cells where the cursor is, and the last one taken away. It sits under
+    the text (z=-1), so the dog's words can be written over it."""
     raw = im.tobytes()
     me, other = 81 + turn % 2, 81 + (turn + 1) % 2
-    return (_kitty(f"a=T,i={me},p=1,f=24,s={im.width},v={im.height},o=z,c={cols},r={rows},C=1,q=2",
+    return (_kitty(f"a=T,i={me},p=1,f=24,s={im.width},v={im.height},o=z,c={cols},r={rows},C=1,z=-1,q=2",
                    zlib.compress(raw, 1))
             + f"\x1b_Ga=d,d=I,i={other},q=2\x1b\\".encode())
 
@@ -137,18 +141,23 @@ def fit(s, width):
 # ------------------------------------------------------------------ the game ----
 
 class Game:
-    BUTTONS = (("f", "Feed"), ("p", "Play"), ("w", "Walk"), ("s", "Sleep"), ("t", "Train"), ("⏎", "Talk"))
+    BUTTONS = (("f", "Feed", 0), ("p", "Play", 0), ("w", "Walk", 0), ("s", "Sleep", 0), ("t", "Train", 0),
+               ("⏎", "⏎ Talk", 0))     # key, label, which letter of the label is the key
+    HINT_S = 40                        # how long the keys you cannot see are told, at the start
 
     def __init__(self, pet, memory, the_mind, out, fd, mode, speed=1.0):
         self.pet, self.memory, self.mind = pet, memory, the_mind
         self.out, self.fd, self.mode, self.speed = out, fd, mode, speed
         self.real0, self.game0 = time.time(), time.time()
+        self.started = None            # game time of the first frame
         self.chat = None               # the words being typed, while the talk line is open
         self.rows_drawn = {}
+        self.said = []                 # the bubble's words on screen: (row, col, text)
         self.turn = 0
         self.resized = True
         self.buttons = []              # (row, col from, col to, key)
         self.tricks_at = []            # (row, col from, col to, trick name)
+        self.name_at = (0, 0, 0)
         self.last_x = pet.x
         self.quit = False
         self.last_save = time.time()
@@ -160,10 +169,12 @@ class Game:
     # -- layout
 
     def layout(self):
+        """Top to bottom: one line for who the dog is, the picture, one line for what is going on and one
+        for what you can do."""
         cols, rows, pw, ph = term_size(self.fd)
         self.cols, self.rows = cols, rows
-        self.band = max(4, min(22, rows - 7))
-        self.band_top = 2                      # 0-based row
+        self.band = max(4, min(40, rows - 3))
+        self.band_top = 1                      # 0-based row
         self.cell_w = pw / cols if pw else 8
         self.cell_h = ph / rows if ph else 16
         h = self.band * self.cell_h
@@ -172,7 +183,9 @@ class Game:
         self.px_w, self.px_h = max(40, round(w * k)), max(20, round(h * k))
         if self.mode == "blocks":
             self.px_w, self.px_h = cols * 4, self.band * 8
+        self.hud = self.mode == "kitty" and scene.hud_fits(self.px_w, self.px_h)
         self.rows_drawn = {}
+        self.said = []
         self.write(f"{ESC}[2J" + (f"\x1b_Ga=d,d=A,q=2\x1b\\" if self.mode == "kitty" else ""))
 
     def write(self, s):
@@ -187,38 +200,102 @@ class Game:
         self.rows_drawn[r] = text
         self.write(f"{ESC}[{r + 1};1H{ESC}[2K{text}{RESET}")
 
+    # -- the bubble
+
+    def bubble(self):
+        """What the dog says or thinks, laid out on whole cells over its head: (lines, thought, the box in
+        cells as col, row, width, height, the cell the tail points at). None when it is quiet."""
+        p = self.pet
+        if p.bubble and p.bubble[0] != "♥":          # a heart is drawn in the picture
+            words, _, _, thought = p.bubble
+        elif self.mind.listening:
+            words, thought = "…", True
+        else:
+            return None
+        C, band = self.cols, self.band
+        wide = max(8, min(38, C - 8))
+        lines = textwrap.wrap(words, wide) or [words]
+        if len(lines) > 3:
+            lines = lines[:3]
+            lines[2] = fit(lines[2] + " …", wide)
+        tw = max(len(x) for x in lines)
+        hx, hy = scene.head(p, self.px_w, self.px_h)
+        hc, hr = hx / self.px_w * C, hy / self.px_h * band
+        face = 1 if p.act.name in brain.OUT else p.face
+        col = round(hc - tw / 2 + face * min(6, tw / 3))
+        col = max(2, min(C - tw - 2, col))
+        bottom = min(band - 1, int(hr) - 2)          # the last row of words; a row is left for the tail
+        top = max(1 if band > 8 else 0, bottom - len(lines) + 1)
+        if self.hud:                                  # keep clear of the meters in the top corner
+            hud_cols = math.ceil(scene.HUD_W * self.px_h / 100 / self.px_w * C) + 1
+            if top < scene.HUD_H / 100 * band + 0.5 and col + tw + 1 > C - hud_cols:
+                col = max(2, C - hud_cols - tw - 2)
+        return lines, thought, (col, top, tw, len(lines)), (hc, hr)
+
+    def draw_bubble(self, b):
+        """The words of the bubble, on top of the picture. In a kitty picture the terminal's own letters
+        sit over the drawn bubble; in half blocks the cells are painted the bubble's colour."""
+        said = []
+        if b:
+            lines, thought, (col, top, _, _), _ = b
+            ink = fg((84, 92, 140)) + ITAL if thought else fg((58, 44, 36)) + BOLD
+            paper = f"{ESC}[48;2;{scene.PAPER[0]};{scene.PAPER[1]};{scene.PAPER[2]}m" if self.mode == "blocks" else ""
+            for i, line in enumerate(lines):
+                said.append((self.band_top + top + i, col, line, paper + ink))
+        if self.mode == "kitty" and said == self.said:
+            return
+        if self.mode == "kitty":
+            for r, c, line, _ in self.said:          # rub out what was there
+                self.write(f"{ESC}[{r + 1};{c + 1}H" + " " * len(line))
+        for r, c, line, style in said:
+            self.write(f"{ESC}[{r + 1};{c + 1}H{style}{line}{RESET}")
+        self.said = said
+
+    def bubble_box(self, b):
+        """The bubble in fractions of the picture, for scene.frame: half a cell of paper round the words."""
+        if not b:
+            return None
+        _, thought, (col, top, tw, n), (hc, hr) = b
+        C, band = self.cols, self.band
+        return {"box": ((col - 1) / C, (top - 0.3) / band, (col + tw + 1) / C, (top + n + 0.3) / band),
+                "to": (hc / C, (hr - 0.4) / band), "thought": thought}
+
     # -- drawing
 
     def draw(self):
         p, now = self.pet, self.now()
+        if self.started is None:
+            self.started = now
         self.write(f"{ESC}[?2026h")
         if self.resized:
             self.layout()
             self.resized = False
         C = self.cols
 
+        # who the dog is, and how it is
         mood = p.mood()
+        self.name_at = (0, 1, 1 + len(p.name))
         left = f" {BOLD}{fg(ACCENT)}{p.name}{RESET}{fg(DIM)} · {p.stage_name} · day {p.days_old(now)} · {mood}"
-        right = f"full {bar(100 - p.hunger)}  fun {bar(p.happy)}  energy {bar(p.energy)} "
+        m = self.mind
+        if m.state != "ready":
+            state = f"{fg(WARN)}no mind: {fit(m.reason, 30)}"
+        elif m.listening or m.thinking:
+            state = f"{fg(THINK)}● {fg(DIM)}thinking"
+        else:
+            state = f"{fg(GOOD)}● {fg(DIM)}{mind.MODEL}"
+        right = state + " "
+        if not self.hud:
+            right = f"{fg(DIM)}full {bar(100 - p.hunger)}  {fg(DIM)}fun {bar(p.happy)}  {fg(DIM)}energy {bar(p.energy)}   " + right
         gap = C - visible(left) - visible(right)
+        if gap <= 0:
+            right = state + " "
+            gap = C - visible(left) - visible(right)
         self.row(0, left + " " * max(1, gap) + (right if gap > 0 else ""))
 
-        # what it says or thinks, over its head
-        px, share = scene.where(p, self.px_w, self.px_h)
-        bub = ""
-        if p.bubble:
-            words, _, _, thought = p.bubble
-            text = f"( {words} )" if thought else f"“{words}”" if words not in ("…", "?", "♥") else words
-            text = fit(text, C - 2)
-            col = max(0, min(C - len(text), round(share * C) - len(text) // 2))
-            style = fg(THINK) + ITAL if thought else fg(INK) + BOLD
-            bub = " " * col + style + text
-        elif self.mind.listening:
-            col = max(0, round(share * C) - 1)
-            bub = " " * col + fg(DIM) + "…"
-        self.row(1, bub)
-
-        im = scene.frame(p, now, now, self.px_w, self.px_h, p.moving() or abs(p.x - self.last_x) > 1e-4)
+        # the picture, with the bubble drawn in it
+        b = self.bubble()
+        im = scene.frame(p, now, now, self.px_w, self.px_h, p.moving() or abs(p.x - self.last_x) > 1e-4,
+                         hud=self.hud, bubble=self.bubble_box(b))
         self.last_x = p.x
         if self.mode == "kitty":
             self.write(f"{ESC}[{self.band_top + 1};1H")
@@ -227,9 +304,14 @@ class Game:
         else:
             for i, line in enumerate(block_rows(im, C, self.band)):
                 self.write(f"{ESC}[{self.band_top + i + 1};1H{line}")
+        self.draw_bubble(b)
 
+        # what is going on: the talk line, who the dog is, or the news and the trick in training
         r = self.band_top + self.band
-        if self.show_who:
+        if self.chat is not None:
+            shown = self.chat[-(C - 6):]
+            self.row(r, f" {fg(ACCENT)}{BOLD}›{RESET} {fg(INK)}{shown}{ESC}[7m {RESET}")
+        elif self.show_who:
             who = self.memory.personality or f"{p.name} is still finding out who they are."
             if p.learned and p.learned.things:
                 does, goes = p.learned.names("ability"), p.learned.names("place")
@@ -237,75 +319,73 @@ class Game:
                         f"  · Places: {', '.join(['park'] + goes)}")
             self.row(r, f" {fg(THINK)}{ITAL}{fit(who, C - 2)}")
         else:
-            self.row(r, f" {fg(DIM)}{fit(p.news[-1], C - 2) if p.news else ''}")
+            train = self.training(now)
+            if now - self.started < self.HINT_S:
+                news = "space pets · return talks · i about · q quits"
+            else:
+                news = p.news[-1] if p.news else ""
+            room = C - visible(train) - 4
+            self.row(r, f" {fg(DIM)}{fit(news, room)}" + " " * max(1, room - len(fit(news, room)) + 2) + train)
 
-        # training
-        if p.focus:
-            t = p.plan.get(p.focus)
-            lv, top = p.level(t["name"]), p.top(t)
-            need = t["sessions"][min(lv, top - 1)]
-            done = top if lv >= top else p.progress(t["name"])
-            pips = fg(GOOD) + "▰" * done + fg((80, 78, 72)) + "▱" * (need - done) + RESET if lv < top else fg(GOOD) + "★"
+        # what you can do, and the tricks it knows
+        self.buttons, self.tricks_at = [], []
+        if self.chat is not None:
+            self.row(r + 1, f" {fg(DIM)}return says it · esc lets it go")
+            self.write(f"{ESC}[?2026l")
+            self.out.flush()
+            return
+        line, col = " ", 1
+        chip = f"{ESC}[48;2;52;50;48m"
+        for key, label, at in self.BUTTONS:
+            text = f" {label} "
+            self.buttons.append((r + 1, col, col + len(text), key))
+            if key == "⏎":
+                body = f"{fg(ACCENT)}{BOLD}⏎{RESET}{chip}{fg(INK)}{label[1:]}"
+            else:
+                body = f"{fg(ACCENT)}{BOLD}{label[at]}{RESET}{chip}{fg(INK)}{label[at + 1:]}"
+            line += f"{chip} {body} {RESET} "
+            col += len(text) + 1
+        known = [t["name"] for t in p.plan.tricks if p.level(t["name"]) >= brain.OPENS_AT]
+        chips, at = [], C - 1
+        for i, name in reversed(list(enumerate(known[:9], 1))):
+            star = "★" if p.level(name) >= p.top(p.plan.get(name)) else ""
+            w = len(f"{i} {name}{star}")
+            if at - w - 2 < col + 2:
+                break
+            at -= w
+            self.tricks_at.append((r + 1, at, at + w, name))
+            chips.insert(0, (at, f"{fg(ACCENT)}{i} {fg(INK)}{name}{fg(GOOD)}{star}{RESET}"))
+            at -= 2
+        for a, text in chips:
+            line += " " * (a - col) + text
+            col = a + visible(text)
+        self.row(r + 1, line)
+        self.write(f"{ESC}[?2026l")
+        self.out.flush()
+
+    def training(self, now):
+        """The trick in training, short: its name, its sessions, and whether it can train now."""
+        p = self.pet
+        if not p.focus:
+            return ""
+        t = p.plan.get(p.focus)
+        lv, top = p.level(t["name"]), p.top(t)
+        need = t["sessions"][min(lv, top - 1)]
+        done = top if lv >= top else p.progress(t["name"])
+        if lv >= top:
+            pips, status = f"{fg(GOOD)}★", f"{fg(GOOD)}mastered"
+        else:
+            pips = fg(GOOD) + "▰" * done + fg((80, 78, 72)) + "▱" * (need - done)
             why = p.why_not_train(now)
-            if lv >= top:
-                status = f"{fg(GOOD)}mastered"
-            elif why is None:
-                status = f"{fg(GOOD)}{BOLD}ready — press t"
+            if why is None:
+                status = f"{fg(GOOD)}{BOLD}ready"
             elif p.rest_left(now) > 0 and "resting" in why:
                 status = f"{fg(DIM)}rest {brain.clock(p.rest_left(now))}"
             else:
-                status = f"{fg(WARN)}{fit(why, 40)}"
-            many = len(p.open_tricks()) > 1
-            self.row(r + 1, f" {fg(DIM)}Training {fg(INK)}{BOLD}{t['name']}{RESET}  {pips}  "
-                            f"{fg(DIM)}level {min(lv, top)}/{top}  {status}{RESET}"
-                            + (f"{fg(DIM)}   ← → other tricks" if many else ""))
-        else:
-            self.row(r + 1, f" {fg(DIM)}Nothing to train yet.")
-
-        # tricks it knows: a number shows one off
-        known = [t["name"] for t in p.plan.tricks if p.level(t["name"]) >= brain.OPENS_AT]
-        self.tricks_at = []
-        line, col = f" {fg(DIM)}Knows ", 7
-        if not known:
-            line += "nothing yet — train a trick to level 2 and it shows up here"
-        for i, name in enumerate(known[:9], 1):
-            label = f"{i} {name}"
-            if col + len(label) + 3 > C:
-                break
-            self.tricks_at.append((r + 2, col, col + len(label), name))
-            star = "★" if p.level(name) >= p.top(p.plan.get(name)) else ""
-            line += f"{fg(ACCENT)}{i} {fg(INK)}{name}{fg(GOOD)}{star}{RESET}   "
-            col += len(label) + len(star) + 3
-        self.row(r + 2, line)
-
-        # buttons
-        self.buttons = []
-        line, col = " ", 1
-        for key, label in self.BUTTONS:
-            text = f" {key} {label} "
-            self.buttons.append((r + 3, col, col + len(text), key))
-            line += f"{ESC}[48;2;52;50;48m{fg(ACCENT)}{BOLD} {key} {RESET}{ESC}[48;2;52;50;48m{fg(INK)}{label} {RESET} "
-            col += len(text) + 1
-        m = self.mind
-        if m.state != "ready":
-            state = f"{fg(WARN)}no mind: {fit(m.reason, 30)}"
-        elif m.listening or m.thinking:
-            state = f"{fg(THINK)}● thinking"
-        else:
-            state = f"{fg(GOOD)}● {mind.MODEL}"
-        if col + visible(state) + 2 < C:
-            line += " " * max(1, C - col - visible(state) - 1) + state
-        self.row(r + 3, line)
-
-        # the talk line
-        if self.chat is not None:
-            shown = self.chat[-(C - 6):]
-            self.row(r + 4, f" {fg(ACCENT)}{BOLD}›{RESET} {fg(INK)}{shown}{ESC}[7m {RESET}"
-                            f"{fg(DIM)}   return says it · esc lets it go")
-        else:
-            self.row(r + 4, f" {fg(DIM)}return talk to {p.name} · space pet · i who {p.name} is · q quit")
-        self.write(f"{ESC}[?2026l")
-        self.out.flush()
+                status = f"{fg(WARN)}{fit(why, 28)}"
+        many = len(p.open_tricks()) > 1
+        name = f"{fg(DIM)}‹ {fg(INK)}{t['name']} {fg(DIM)}›" if many else f"{fg(INK)}{t['name']}"
+        return (f"{name}{RESET}  {pips}{RESET}  {fg(DIM)}{min(lv, top)}/{top}  {status}{RESET}")
 
     # -- input
 
@@ -356,7 +436,11 @@ class Game:
 
     def click(self, col, row):
         """A click at a 0-based cell."""
-        if self.chat is None or row == self.band_top + self.band + 4:
+        r, a, b = self.name_at
+        if row == r and a <= col < b:
+            self.press("i")
+            return
+        if self.chat is None:
             for r, a, b, key in self.buttons:
                 if row == r and a <= col < b:
                     self.press("enter" if key == "⏎" else key)

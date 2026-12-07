@@ -197,6 +197,11 @@ def render(screen, picture, band_top, band_rows, fonts, caption):
                 d.text((x + CW / 2, y + CH / 2), ch, font=fonts.pick(ch, bold, ital), fill=fg, anchor="mm")
     if picture is not None:
         im.paste(picture.resize((W, band_rows * CH), Image.Resampling.LANCZOS), (0, band_top * CH))
+        for r in range(band_top, band_top + band_rows):    # the dog's words sit over the picture (z=-1)
+            for c, (ch, fg, bg, bold, ital) in enumerate(screen.cells[r]):
+                if ch != " ":
+                    d.text((c * CW + CW / 2, r * CH + CH / 2), ch, font=fonts.pick(ch, bold, ital), fill=fg,
+                           anchor="mm")
     d.rectangle([0, H, W, H + CAPTION_H], fill=(14, 14, 13))
     d.text((18, H + 12), caption, font=fonts.caption, fill=(236, 230, 218))
     d.text((18, H + 40), "Rendered from the game's own code, not a screen recording. "

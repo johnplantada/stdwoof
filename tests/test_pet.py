@@ -472,6 +472,65 @@ class Drawing(unittest.TestCase):
         self.assertIn(b"i=81", a)
         self.assertIn(b"a=d,d=I,i=82", a)
         self.assertIn(b"i=82", b)
+        self.assertIn(b"z=-1", a)              # under the text, so the dog's words can sit on it
+
+
+class Screen(unittest.TestCase):
+    """The game's screen in a pretend 89 by 23 terminal."""
+
+    def game(self, mode="kitty", grown=0.0):
+        import io
+        p = brain.Pet("Biscuit", PLAN, now=0, seed=14)
+        p.growth = grown * 120
+        p.x = 0.75
+        with tempfile.TemporaryDirectory() as home:
+            m = mind.Mind(mind.Memory(home), asker=lambda *a: None)
+        m.state = "ready"
+        main.term_size, saved = (lambda fd: (89, 23, 89 * 14, 23 * 28)), main.term_size
+        self.addCleanup(setattr, main, "term_size", saved)
+        g = main.Game(p, m.memory, m, io.BytesIO(), None, mode)
+        g.now = lambda: 100.0
+        g.draw()
+        return g, p
+
+    def test_picture_fills_all_but_three_rows(self):
+        g, _ = self.game()
+        self.assertEqual((g.band_top, g.band), (1, 20))
+        self.assertTrue(g.hud)
+        self.assertEqual({r for r, *_ in g.buttons}, {22})
+
+    def test_words_sit_over_the_head_and_clear_of_the_meters(self):
+        for grown in (0.0, 1.0):
+            g, p = self.game(grown=grown)
+            p.say("smells like a squirrel was here, I need to find it right now", 100.0, thought=True)
+            lines, _, (col, top, tw, n), (hc, hr) = g.bubble()
+            self.assertGreaterEqual(top, 0)
+            self.assertLess(top + n, hr)                       # above the head
+            self.assertLessEqual(col + tw, 89)
+            corner = scene.HUD_H / 100 * g.band
+            if top < corner:
+                self.assertLess(col + tw, 89 - scene.HUD_W * g.px_h / 100 / g.px_w * 89)
+            g.draw()
+            self.assertEqual(len(g.said), len(lines))
+
+    def test_bubble_words_are_rubbed_out_when_it_goes(self):
+        g, p = self.game()
+        p.say("woof", 100.0)
+        g.draw()
+        self.assertTrue(g.said)
+        p.bubble = None
+        g.draw()
+        self.assertEqual(g.said, [])
+
+    def test_half_blocks_keep_the_meters_in_words(self):
+        g, _ = self.game(mode="blocks")
+        self.assertFalse(g.hud)
+        self.assertIn("energy", g.rows_drawn[0])
+
+    def test_clicking_the_name_shows_who_it_is(self):
+        g, _ = self.game()
+        g.click(2, 0)
+        self.assertTrue(g.show_who)
 
 
 class Keys(unittest.TestCase):

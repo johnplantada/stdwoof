@@ -21,6 +21,12 @@ GROUND = 88            # where feet stand, in units from the top
 FLOOR = 60             # where the wall meets the floor
 MARGIN = 10            # units kept clear at each side of the room
 ART_K = 2.0            # pixels a unit the scene is drawn at, before it is scaled up
+LAMP_X = 0.47          # the floor lamp, as a share of the width
+
+HUD_W, HUD_H = 36, 26   # how much of the top corner the meters take, in units (about)
+
+PAPER = (250, 246, 236)          # what words are written on
+PAPER_EDGE = (92, 72, 58)
 
 
 def sky(hour):
@@ -97,10 +103,47 @@ def room(w, h, hour):
                       fill=(214, 204, 186))
     d.rectangle([px - 4.5 * k, 22.8 * k, px + 4.5 * k, 25.2 * k], fill=(214, 204, 186))
 
+    # a second picture: a paw print
+    qx = 0.27 * w
+    d.rectangle([qx - 6 * k, 20 * k, qx + 6 * k, 32 * k], fill=(120, 80, 50))
+    d.rectangle([qx - 4.8 * k, 21.2 * k, qx + 4.8 * k, 30.8 * k], fill=(214, 226, 214))
+    d.ellipse([qx - 2.4 * k, 25.6 * k, qx + 2.4 * k, 29.4 * k], fill=(92, 72, 58))
+    for tx, ty in ((-2.6, 24), (-0.9, 22.8), (0.9, 22.8), (2.6, 24)):
+        d.ellipse([qx + (tx - 0.9) * k, (ty - 0.9) * k, qx + (tx + 0.9) * k, (ty + 0.9) * k], fill=(92, 72, 58))
+
+    # a floor lamp beside the window; at night it is lit (see _frame)
+    lx = LAMP_X * w
+    d.rectangle([lx - 0.7 * k, 22 * k, lx + 0.7 * k, (FLOOR + 2) * k], fill=(70, 60, 52))
+    d.ellipse([lx - 5 * k, (FLOOR + 1) * k, lx + 5 * k, (FLOOR + 3.4) * k], fill=(70, 60, 52))
+    lit = not 7 <= hour < 17
+    d.polygon([(lx - 3.5 * k, 14 * k), (lx + 3.5 * k, 14 * k), (lx + 6.5 * k, 23 * k), (lx - 6.5 * k, 23 * k)],
+              fill=(252, 226, 160) if lit else (232, 210, 170))
+    d.line([(lx - 6.5 * k, 23 * k), (lx + 6.5 * k, 23 * k)], fill=(196, 160, 118), width=max(1, round(0.6 * k)))
+
+    # a plant in a pot, at the far end of the room
+    gx = 0.9 * w
+    for ang, ln, col in ((-60, 15, (64, 128, 72)), (-30, 18, (78, 146, 82)), (-95, 17, (70, 138, 76)),
+                         (-125, 15, (64, 128, 72)), (-150, 12, (78, 146, 82)), (-10, 12, (70, 138, 76))):
+        ex, ey = gx + ln * math.cos(math.radians(ang)) * k, (FLOOR - 4 + ln * math.sin(math.radians(ang))) * k
+        d.line([(gx, (FLOOR - 4) * k), (ex, ey)], fill=col, width=max(1, round(2.2 * k)))
+        d.ellipse([ex - 2.2 * k, ey - 1.4 * k, ex + 2.2 * k, ey + 1.4 * k], fill=col)
+    d.polygon([(gx - 6 * k, (FLOOR - 5) * k), (gx + 6 * k, (FLOOR - 5) * k), (gx + 4.5 * k, (FLOOR + 6) * k),
+               (gx - 4.5 * k, (FLOOR + 6) * k)], fill=(186, 104, 72))
+    d.rectangle([gx - 6.6 * k, (FLOOR - 6) * k, gx + 6.6 * k, (FLOOR - 4) * k], fill=(200, 120, 86))
+
+    # a rope toy on the floor
+    rx = 0.47 * w
+    for i in range(7):
+        c = (226, 92, 80) if i % 2 else (238, 228, 210)
+        d.ellipse([rx + (i * 2.2 - 7) * k, (GROUND + 4) * k, rx + (i * 2.2 - 4.4) * k, (GROUND + 6.4) * k], fill=c)
+    for ex in (-8.6, 8.2):
+        d.line([(rx + ex * k, (GROUND + 5.2) * k), (rx + (ex + (-1.6 if ex < 0 else 1.6)) * k, (GROUND + 7) * k)],
+               fill=(238, 228, 210), width=max(1, round(0.6 * k)))
+
     # the bed
     bx = _x(brain.BED_X, w, k)
-    d.ellipse([bx - 26 * k, (GROUND - 9) * k, bx + 26 * k, (GROUND + 4) * k], fill=(78, 92, 140))
-    d.ellipse([bx - 22 * k, (GROUND - 6) * k, bx + 22 * k, (GROUND + 2) * k], fill=(122, 140, 196))
+    d.ellipse([bx - 32 * k, (GROUND - 11) * k, bx + 32 * k, (GROUND + 5) * k], fill=(78, 92, 140))
+    d.ellipse([bx - 27 * k, (GROUND - 7.5) * k, bx + 27 * k, (GROUND + 2.5) * k], fill=(122, 140, 196))
     return im
 
 
@@ -111,8 +154,8 @@ def bed_front(w, h):
     im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
     bx = _x(brain.BED_X, w, k)
-    d.chord([bx - 26 * k, (GROUND - 9) * k, bx + 26 * k, (GROUND + 4) * k], 20, 160, fill=(78, 92, 140))
-    d.chord([bx - 24 * k, (GROUND - 6) * k, bx + 24 * k, (GROUND + 3.4) * k], 40, 140, fill=(98, 114, 166))
+    d.chord([bx - 32 * k, (GROUND - 11) * k, bx + 32 * k, (GROUND + 5) * k], 20, 160, fill=(78, 92, 140))
+    d.chord([bx - 29.5 * k, (GROUND - 7.5) * k, bx + 29.5 * k, (GROUND + 4.2) * k], 40, 140, fill=(98, 114, 166))
     return im
 
 
@@ -361,9 +404,22 @@ def _zed(d, x, y, s, a, w):
     d.line([(x, y), (x + s, y), (x, y + s), (x + s, y + s)], fill=c, width=w)
 
 
+DOG_K = 1.3            # how much larger than the first drawing the dog is shown
+
+
 def dog_size(pet):
     """How large the dog is drawn: a puppy is about two thirds of a grown dog."""
-    return 0.62 + 0.38 * pet.grown()
+    return (0.62 + 0.38 * pet.grown()) * DOG_K
+
+
+def head(pet, w, h):
+    """About where the dog's head is, in pixels: what its words and thoughts point at."""
+    k, s = h / 100, dog_size(pet)
+    px, _ = where(pet, w, h)
+    face = 1 if pet.act.name in brain.OUT else pet.face
+    if pet.asleep() or pet.act.name in ("lie", "sleep"):
+        return px + 16 * k * s * face, (GROUND - 18 * s) * k
+    return px + 16 * k * s * face, (GROUND - 34 * s) * k
 
 
 def where(pet, w, h):
@@ -380,16 +436,17 @@ def pixel(h):
     return max(1, round(h / (100 * ART_K)))
 
 
-def frame(pet, now, t, w, h, moving):
-    """The whole picture of this moment, as an RGB image w by h: drawn small and scaled up."""
+def frame(pet, now, t, w, h, moving, hud=False, bubble=None):
+    """The whole picture of this moment, as an RGB image w by h: drawn small and scaled up. With hud, the
+    meters are drawn in the top corner; bubble is a speech or thought bubble to draw (see _bubble)."""
     n = pixel(h)
     if n == 1:
-        return _frame(pet, now, t, w, h, moving)
-    small = _frame(pet, now, t, -(-w // n), -(-h // n), moving)
+        return _frame(pet, now, t, w, h, moving, hud, bubble)
+    small = _frame(pet, now, t, -(-w // n), -(-h // n), moving, hud, bubble)
     return small.resize((small.width * n, small.height * n), Image.Resampling.NEAREST).crop((0, 0, w, h))
 
 
-def _frame(pet, now, t, w, h, moving):
+def _frame(pet, now, t, w, h, moving, hud=False, bubble=None):
     k = h / 100
     hour = time.localtime(now).tm_hour
     walking = pet.act.name in brain.OUT
@@ -448,8 +505,7 @@ def _frame(pet, now, t, w, h, moving):
         by = (GROUND - 2.3 - pet.ball[1] * 30) * k
         d.ellipse([bx - 2.4 * k, by - 2.4 * k, bx + 2.4 * k, by + 2.4 * k], fill=dog.BALL, outline=(150, 40, 30))
 
-    head_x = px + 16 * q * pet.face
-    head_y = (GROUND - 34 * s) * k
+    head_x, head_y = head(pet, w, h)
     if pet.asleep():
         for i in range(3):
             phase = (t * 0.5 + i / 3) % 1.0
@@ -471,7 +527,81 @@ def _frame(pet, now, t, w, h, moving):
     t_ = tint(hour)
     if t_ and not walking:
         im = ImageChops.multiply(im, _flat(w, h, t_))
+        im = ImageChops.screen(im, _glow(w, h))
+    if hud:
+        _hud(ImageDraw.Draw(im, "RGBA"), pet, w, k)
+    if bubble:
+        _bubble(ImageDraw.Draw(im, "RGBA"), bubble, w, h, k)
     return im
+
+
+@lru_cache(maxsize=2)
+def _glow(w, h):
+    """The lamp's light at dusk and at night, added over the dimmed room."""
+    k = h / 100
+    im = Image.new("RGB", (w, h), (0, 0, 0))
+    d = ImageDraw.Draw(im)
+    lx = LAMP_X * w
+    for i, r in enumerate((26, 18, 11)):
+        c = (14 + i * 10, 9 + i * 7, 1 + i * 2)
+        d.ellipse([lx - r * k, (19 - r * 0.8) * k, lx + r * k, (19 + r * 0.8) * k], fill=c)
+    return im
+
+
+def _hud(d, pet, w, k):
+    """How full, how happy and how rested the dog is, stacked in the top corner: a bowl, a ball and a bolt,
+    each with five pips."""
+    u = max(1, round(k))                       # one unit, in whole pixels, so the icons stay crisp
+    pip_w, pip_h, gap, line = 3 * u, 3 * u, u, 7 * u
+    x0 = w - 5 * u - (7 * u + 5 * (pip_w + gap))
+    y0 = 4 * u
+    d.rounded_rectangle([x0 - 3 * u, y0 - 3 * u, w - 3 * u, y0 + 3 * line - 2 * u], radius=3 * u,
+                        fill=(36, 28, 22, 120))
+    for i, (icon, v) in enumerate((("bowl", 100 - pet.hunger), ("ball", pet.happy), ("bolt", pet.energy))):
+        x, cy = x0, y0 + i * line + 2 * u
+        if icon == "bowl":
+            d.ellipse([x + u, cy - 1.6 * u, x + 4 * u, cy], fill=(176, 110, 60))
+            d.chord([x, cy - 2 * u, x + 5 * u, cy + 2.6 * u], 0, 180, fill=(90, 150, 210))
+        elif icon == "ball":
+            d.ellipse([x, cy - 2.4 * u, x + 4.8 * u, cy + 2.4 * u], fill=dog.BALL)
+            d.rectangle([x + 1.2 * u, cy - 1.4 * u, x + 2 * u, cy - 0.6 * u], fill=(255, 220, 200))
+        else:
+            d.polygon([(x + 3.4 * u, cy - 2.8 * u), (x + 0.6 * u, cy + 0.4 * u), (x + 2.4 * u, cy + 0.4 * u),
+                       (x + 1.6 * u, cy + 2.8 * u), (x + 4.6 * u, cy - 0.4 * u), (x + 2.8 * u, cy - 0.4 * u)],
+                      fill=(250, 210, 90))
+        filled = round(max(0, min(100, v)) / 100 * 5)
+        on = (132, 196, 120) if v > 55 else (232, 176, 96) if v > 25 else (226, 120, 96)
+        for j in range(5):
+            px = x + 7 * u + j * (pip_w + gap)
+            d.rectangle([px, cy - pip_h // 2, px + pip_w - 1, cy - pip_h // 2 + pip_h - 1],
+                        fill=on if j < filled else (96, 88, 80))
+
+
+def hud_fits(w, h):
+    """Whether the meters fit in the picture's top corner, clear of the window."""
+    return w / (h / 100) >= 150
+
+
+def _bubble(d, b, w, h, k):
+    """A speech or thought bubble: a box (fractions of the picture) and the head it comes from. The words
+    themselves are written by the terminal, on top, in its own font."""
+    x0, y0, x1, y1 = b["box"]
+    x0, x1, y0, y1 = x0 * w, x1 * w, y0 * h, y1 * h
+    tx, ty = b["to"]
+    tx, ty = tx * w, ty * h
+    u = max(1, round(k))
+    if b["thought"]:
+        for i, r in enumerate((2.6, 1.8, 1.1)):
+            f = 0.3 + i * 0.28
+            cx, cy = x0 + (x1 - x0) * 0.5 + (tx - (x0 + x1) / 2) * f, y1 + (ty - y1) * f
+            d.ellipse([cx - r * k, cy - r * k, cx + r * k, cy + r * k], fill=PAPER, outline=PAPER_EDGE, width=u)
+    else:
+        bx = max(x0 + 4 * k, min(x1 - 4 * k, tx))
+        d.polygon([(bx - 2.5 * k, y1 - u), (bx + 2.5 * k, y1 - u), (tx, ty)], fill=PAPER, outline=PAPER_EDGE)
+    d.rounded_rectangle([x0, y0, x1, y1], radius=round(3 * k), fill=PAPER, outline=PAPER_EDGE, width=u)
+    if not b["thought"]:              # the tail joins the box without a line across it
+        bx = max(x0 + 4 * k, min(x1 - 4 * k, tx))
+        d.polygon([(bx - 2.5 * k + u, y1 - u), (bx + 2.5 * k - u, y1 - u), (bx, y1 + 1.2 * k)], fill=PAPER)
 
 
 @lru_cache(maxsize=4)
