@@ -95,6 +95,17 @@ class Training(unittest.TestCase):
         self.p.growth = 120
         self.assertIn("Play dead", self.p.open_tricks())
 
+    def test_growing_up_takes_days_however_much_it_plays(self):
+        day = time.mktime((2026, 12, 7, 9, 0, 0, 0, 0, -1))
+        for i in range(100):                       # a hundred games of fetch in one morning
+            self.p.grow(1.0, day + i * 60)
+        self.assertEqual(self.p.growth, brain.GROW_PER_DAY)
+        self.p.grow(2.0, day + 86400)              # the next day it grows again
+        self.assertEqual(self.p.growth, brain.GROW_PER_DAY + 2.0)
+        kept = brain.Pet.from_dict(self.p.to_dict(day + 86400), PLAN, day + 86400)
+        kept.grow(brain.GROW_PER_DAY, day + 86400)  # and what it grew today is remembered when it is saved
+        self.assertEqual(kept.growth, 2 * brain.GROW_PER_DAY)
+
     def test_show_off_needs_level_two(self):
         self.assertFalse(self.p.show_off("Sit", 0))
         self.p.training["Sit"] = {"level": 2, "progress": 0}

@@ -16,6 +16,8 @@ from . import canine, journal
 # ------------------------------------------------------------------ growing ----
 
 STAGES = (("puppy", 0), ("young dog", 40), ("grown dog", 120))
+GROW_PER_DAY = 18.0        # the most it grows in one day, however much it is played with: a puppy takes
+                           # about a week to grow up, and a young dog comes after two or three days
 STAGE_NAMES = [s for s, _ in STAGES]
 
 
@@ -123,6 +125,7 @@ class Pet:
         self.born = now
         self.seed = random.randrange(1 << 30) if seed is None else seed
         self.growth = 0.0
+        self.grew = ["", 0.0]          # [the day, how much it has grown that day]
         self.hunger, self.energy, self.happy = 30.0, 90.0, 70.0
         self.training = {}             # trick name -> {"level": n, "progress": sessions toward the next}
         self.rest_until = 0.0
@@ -258,7 +261,7 @@ class Pet:
         self.energy = clamp(self.energy - 6)
         self.hunger = clamp(self.hunger + 3)
         self.happy = clamp(self.happy + 3)
-        self.grow(1.5)
+        self.grow(1.5, now)
         self._perform(t, how, now, news=news, lesson=True)
         return True
 
@@ -519,7 +522,7 @@ class Pet:
             self._finish(thing)
             self.happy = clamp(self.happy + 10)
             self.tell(f"Back from the {thing['name']}. {self.name} is happy and a bit tired.")
-            self.grow(1.5)
+            self.grow(1.5, now)
             self.x = 0.85
             self.start("happy", now, 1.4)
 
@@ -608,7 +611,15 @@ class Pet:
             self.tell(f"New trick to train: {name}.")
         self._opened |= now_open
 
-    def grow(self, amount):
+    def grow(self, amount, now):
+        """Grow by amount, but by no more than GROW_PER_DAY in one day of the local calendar."""
+        day = time.strftime("%Y-%m-%d", time.localtime(now))
+        if self.grew[0] != day:
+            self.grew = [day, 0.0]
+        amount = max(0.0, min(amount, GROW_PER_DAY - self.grew[1]))
+        if not amount:
+            return
+        self.grew[1] += amount
         before = self.stage
         self.growth += amount
         if self.stage > before:
@@ -682,7 +693,7 @@ class Pet:
             self.hunger = clamp(self.hunger - 65)
             self.happy = clamp(self.happy + 8)
             self.tell(f"{self.name} licks the bowl clean.")
-            self.grow(self.act.data.get("grow", 1.5))
+            self.grow(self.act.data.get("grow", 1.5), now)
             self.start("happy", now, 1.4)
 
     def _go_watch(self, now):
@@ -727,7 +738,7 @@ class Pet:
         if self.act.done(now):
             self.happy = clamp(self.happy + 18)
             self.tell(f"Back from the walk. {self.name} is happy and a bit tired.")
-            self.grow(2.0)
+            self.grow(2.0, now)
             self.x = 0.85
             self.start("lie", now, 3.0)
 
@@ -754,7 +765,7 @@ class Pet:
                 self.ball = (self.x + 0.035, 0.0)
                 self.face = 1
                 self.happy = clamp(self.happy + 12)
-                self.grow(1.0)
+                self.grow(1.0, now)
                 self.start("happy", now, 1.8)
 
     def choose(self, now):
@@ -800,7 +811,7 @@ class Pet:
     # ------------------------------------------------------------ keeping ----
 
     def to_dict(self, now):
-        return {"name": self.name, "born": self.born, "seed": self.seed, "growth": round(self.growth, 2),
+        return {"name": self.name, "born": self.born, "seed": self.seed, "growth": round(self.growth, 2), "grew": self.grew,
                 "hunger": round(self.hunger, 2), "energy": round(self.energy, 2), "happy": round(self.happy, 2),
                 "training": self.training, "rest_until": self.rest_until, "focus": self.focus,
                 "stats": self.stats, "last_seen": now, "asleep": self.asleep(), "nature": self.canine.keep()}
@@ -812,6 +823,9 @@ class Pet:
         p.canine = canine.Canine(canine.BERNESE, now, random.Random(p.seed ^ int(now) ^ 1), kept=d.get("nature"))
         for k in ("growth", "hunger", "energy", "happy"):
             setattr(p, k, float(d.get(k, getattr(p, k))))
+        grew = d.get("grew")
+        if isinstance(grew, list) and len(grew) == 2:
+            p.grew = [str(grew[0]), float(grew[1])]
         p.stats.update(d.get("stats", {}))
         p.training = {k: dict(v) for k, v in d.get("training", {}).items()}
         p.rest_until = float(d.get("rest_until", 0))

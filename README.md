@@ -84,6 +84,12 @@ An environment variable (`MY_PET_MODEL`, `MY_PET_THOUGHTS_PER_HOUR`, `MY_PET_LEA
 file for that run, and the screen shows the setting as set by it. `--no-mind` turns the mind off for one
 run; turning it on in Settings brings it back.
 
+## Growing up
+
+The dog grows with what you do together: each meal, walk, game of fetch, training session and visit
+to a place it taught itself. It grows by at most 18 a day, however much you play, so a puppy becomes
+a young dog (40) after two or three days and a grown dog (120) after about a week.
+
 ## Training
 
 The plan is [mypet/plan.toml](mypet/plan.toml), worked top to bottom: Sit and Spin first, then the
