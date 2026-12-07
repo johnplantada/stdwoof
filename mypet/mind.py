@@ -191,13 +191,13 @@ def reflect_prompt(pet, memory):
 
 # ----------------------------------------------------------------- calling ----
 
-def ask(system_text, prompt, schema, model=MODEL, binary=None):
+def ask(system_text, prompt, schema, model=None, binary=None):
     """One question to Claude through the claude command line tool. Returns the answer as a dict.
     Raises RuntimeError with a short reason when there is no answer."""
     exe = binary or shutil.which("claude")
     if not exe:
         raise RuntimeError("the claude command was not found")
-    argv = [exe, "-p", "--model", model, "--effort", "low", "--output-format", "json",
+    argv = [exe, "-p", "--model", model or MODEL, "--effort", "low", "--output-format", "json",
             "--json-schema", json.dumps(schema), "--append-system-prompt", system_text,
             "--no-session-persistence"]
     try:
@@ -228,6 +228,15 @@ class Mind:
         self.state, self.reason = ("ready", "") if shutil.which("claude") or asker is not ask else (
             "absent", "the claude command was not found")
         self.failures = 0
+
+    def turn(self, on):
+        """The settings screen turned the mind on or off."""
+        if not on:
+            self.state, self.reason = "absent", "turned off"
+        elif shutil.which("claude") or self.asker is not ask:
+            self.state, self.reason, self.failures = "ready", "", 0
+        else:
+            self.state, self.reason = "absent", "the claude command was not found"
 
     def _run(self, kind, system_text, prompt, schema):
         try:

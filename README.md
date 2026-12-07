@@ -30,6 +30,7 @@ signed in.
 | space | Pet it. So does a click on the dog. |
 | return | Talk to it. Return again says it; esc lets it go. |
 | `i` | Who your dog has become, in its mind's words. So does a click on its name. |
+| `,` | Settings: the dog's name, the model, how often it thinks, how much it learns, the mind on or off. So does a click on the model at the top right. |
 | `q` | Leave (so does ctrl-c). It saves, and time goes on while you are away. |
 
 The buttons on the screen can be clicked too, and so can the tricks it knows.
@@ -41,6 +42,24 @@ two lines at the bottom: what just happened and the trick in training, then the 
 it knows. What the dog says or thinks appears in a bubble over its head, in the terminal's own letters.
 How full, happy and rested it is shows as a bowl, a ball and a bolt in the room's top corner. In half
 blocks, or a window too narrow for them, those are words on the top line instead.
+
+## Settings
+
+Press `,` (or click the model at the top right, or the Settings button). `↑` `↓` choose, `←` `→` change,
+return types a new name or any model name the `claude` command takes, esc closes. A change takes effect
+at once and is saved in `~/.my-pet/settings.json`; the name is saved with the dog in `pet.json`.
+
+| Setting | Default | |
+|---|---|---|
+| Name | what you called it | |
+| Model | `haiku` | `←` `→` go through haiku, sonnet and opus. A bigger model costs more a call. |
+| Thoughts an hour | 30 | Most calls of its own an hour, 0 to 120. Your chat is always answered. |
+| New things a day | 3 | Most it may teach itself in a day, 0 to 20. |
+| Mind | on | Off: no Claude; the dog lives on its own simple habits. |
+
+An environment variable (`MY_PET_MODEL`, `MY_PET_THOUGHTS_PER_HOUR`, `MY_PET_LEARN_PER_DAY`) wins over the
+file for that run, and the screen shows the setting as set by it. `--no-mind` turns the mind off for one
+run; turning it on in Settings brings it back.
 
 ## Training
 
@@ -143,7 +162,8 @@ itself.
 ## Files
 
 Your dog lives in `~/.my-pet/` (`MY_PET_HOME` moves it): `pet.json` for its body and training,
-`memory.json` for what it remembers and who it is, `learned.json` for what it has taught itself.
+`memory.json` for what it remembers and who it is, `learned.json` for what it has taught itself,
+`settings.json` for the settings.
 `./pet --new` adopts a new puppy and keeps the old files as `.old`. Only one window can have your pet
 open at a time.
 
@@ -152,6 +172,7 @@ open at a time.
 | `mypet/brain.py` | Needs, what the dog does, training, saving. Draws nothing. |
 | `mypet/canine.py` | The lower brain: when to think, how stirred up it is, its feelings, its naps. |
 | `mypet/mind.py` | The questions to Haiku, and the memory. |
+| `mypet/settings.py` | The settings file: model, limits, mind on or off. |
 | `mypet/learned.py` | The dog language: what Haiku may write, the checker, and the store. |
 | `mypet/dog.py` | The dog as a puppet: parts drawn once, turned at their joints for each pose. |
 | `mypet/scene.py` | The room, the park, and one finished picture per frame. |
@@ -180,7 +201,7 @@ open at a time.
   every stage, keys and clicks, and teaching itself with a stand-in for Claude: the checker, the daily
   limit, learning in a nap and doing an ability, visiting a place, and drawing every kind; and the
   lower brain: no chain of thoughts from its own doings, the cooldown, habituation, a puppy against a
-  grown dog, the hourly cap, napping, and going over memories asleep; and the screen: where the bubble goes, the meters, and clicks (41 tests). The whole game has run in a pretend terminal, both as
+  grown dog, the hourly cap, napping, and going over memories asleep; and the screen: where the bubble goes, the meters, and clicks (45 tests, with the settings file and screen). The whole game has run in a pretend terminal, both as
   Ghostty and as a plain terminal, and quit cleanly.
 - The mind has answered for real through `claude -p`. Those timings (2.6 to 4.1 seconds) were with
   the setup stripped out; with your full setup one call took 8.9 seconds.

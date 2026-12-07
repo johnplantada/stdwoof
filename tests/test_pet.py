@@ -8,7 +8,7 @@ import tempfile
 import time
 import unittest
 
-from mypet import brain, canine, learned, main, mind, scene
+from mypet import brain, canine, learned, main, mind, scene, settings
 
 PLAN = brain.load_plan(brain.PLAN_FILE)
 
@@ -533,9 +533,85 @@ class Screen(unittest.TestCase):
         self.assertTrue(g.show_who)
 
 
+class Settings(unittest.TestCase):
+    """The settings file, and the settings screen in a pretend terminal."""
+
+    def setUp(self):
+        saved = mind.MODEL, mind.PER_HOUR, learned.PER_DAY
+        self.addCleanup(lambda: (setattr(mind, "MODEL", saved[0]), setattr(mind, "PER_HOUR", saved[1]),
+                                 setattr(learned, "PER_DAY", saved[2])))
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.home = d.name
+
+    def test_saved_and_read_back_and_put_in_place(self):
+        s = settings.Settings(self.home, env={})
+        self.assertEqual((s.get("model"), s.get("thoughts_per_hour"), s.get("mind")), ("haiku", 30, True))
+        s.nudge("model", 1)
+        s.nudge("thoughts_per_hour", -1)
+        s.nudge("mind", 1)
+        self.assertEqual((mind.MODEL, mind.PER_HOUR), ("sonnet", 25))
+        again = settings.Settings(self.home, env={})
+        self.assertEqual((again.get("model"), again.get("thoughts_per_hour"), again.get("mind")), ("sonnet", 25, False))
+
+    def test_environment_wins_and_is_not_changed(self):
+        s = settings.Settings(self.home, env={"MY_PET_MODEL": "opus"})
+        self.assertEqual(s.locked("model"), "MY_PET_MODEL")
+        self.assertFalse(s.set("model", "haiku"))
+        self.assertEqual(s.get("model"), "opus")
+
+    def test_numbers_are_kept_in_range_and_odd_models_refused(self):
+        s = settings.Settings(self.home, env={"MY_PET_LEARN_PER_DAY": "999"})
+        self.assertEqual(s.get("learn_per_day"), 20)
+        self.assertEqual(settings.clean_model("claude-sonnet-5-5[1m]"), "claude-sonnet-5-5[1m]")
+        self.assertEqual(settings.clean_model("haiku; rm -rf"), "")
+
+    def game(self):
+        import io
+        p = brain.Pet("Biscuit", PLAN, now=0, seed=14)
+        m = mind.Mind(mind.Memory(self.home), asker=lambda *a: None)
+        m.state = "ready"
+        main.term_size, saved = (lambda fd: (89, 23, 89 * 14, 23 * 28)), main.term_size
+        self.addCleanup(setattr, main, "term_size", saved)
+        g = main.Game(p, m.memory, m, io.BytesIO(), None, "kitty", prefs=settings.Settings(self.home, env={}))
+        g.now = lambda: 100.0
+        g.save = lambda: None
+        g.draw()
+        return g, p, m
+
+    def test_the_screen_changes_name_model_and_mind(self):
+        g, p, m = self.game()
+        g.click(g.mind_at[1] + 1, 0)                      # the mind's state on the top line opens it
+        self.assertEqual(g.setting, 0)
+        g.draw()
+        self.assertIn("Settings", g.rows_drawn[1])
+        for k in ["enter"] + ["backspace"] * 7 + list("Moose") + ["enter"]:
+            g.press(k)
+        self.assertEqual(p.name, "Moose")
+        g.press("down")
+        g.press("right")
+        self.assertEqual(mind.MODEL, "sonnet")
+        g.press("enter")
+        for k in ["backspace"] * 6 + list("opus") + ["enter"]:
+            g.press(k)
+        self.assertEqual(mind.MODEL, "opus")
+        g.press("up")                                     # back to the name, then round to the mind
+        g.press("up")
+        g.press("enter")
+        self.assertEqual((m.state, m.reason), ("absent", "turned off"))
+        g.press("enter")
+        self.assertEqual(m.state, "ready")
+        g.draw()
+        g.press("esc")
+        self.assertIsNone(g.setting)
+        g.draw()
+        self.assertTrue(g.buttons)
+
+
 class Keys(unittest.TestCase):
     def test_keys_and_clicks(self):
         self.assertEqual(main.keys(b"f\x1b[C\r\x7f\x1b"), ["f", "right", "enter", "backspace", "esc"])
+        self.assertEqual(main.keys(b"\x1b[A\x1b[B,"), ["up", "down", ","])
         self.assertEqual(main.keys(b"\x1b[<0;10;5M\x1b[<0;10;5m"), [("click", 9, 4)])
 
 

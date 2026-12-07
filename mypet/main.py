@@ -28,7 +28,7 @@ import zlib
 
 from PIL import Image
 
-from . import brain, learned, mind, scene
+from . import brain, learned, mind, scene, settings
 
 FPS = 15
 MAX_PX_H = 260                # the picture is never drawn taller than this; the terminal scales it up
@@ -142,11 +142,23 @@ def fit(s, width):
 
 class Game:
     BUTTONS = (("f", "Feed", 0), ("p", "Play", 0), ("w", "Walk", 0), ("s", "Sleep", 0), ("t", "Train", 0),
-               ("⏎", "⏎ Talk", 0))     # key, label, which letter of the label is the key
+               ("⏎", "⏎ Talk", 0), (",", ", Settings", 0))   # key, label, which letter of the label is the key
     HINT_S = 40                        # how long the keys you cannot see are told, at the start
 
-    def __init__(self, pet, memory, the_mind, out, fd, mode, speed=1.0):
+    # the settings screen: label, key in settings (None for the name), what it is for
+    SETTINGS = (("Name", None, "What you call your dog. Return to type a new name."),
+                ("Model", "model", "Which Claude model the mind asks. ← → picks one; return types any the claude command takes."),
+                ("Thoughts an hour", "thoughts_per_hour", "Most calls of its own an hour. Your chat is always answered."),
+                ("New things a day", "learn_per_day", "Most new things it may teach itself in a day."),
+                ("Mind", "mind", "Off: no Claude at all; the dog lives on its own simple habits."))
+
+    def __init__(self, pet, memory, the_mind, out, fd, mode, speed=1.0, prefs=None):
         self.pet, self.memory, self.mind = pet, memory, the_mind
+        self.prefs = prefs if prefs is not None else settings.Settings()
+        self.setting = None            # which setting is chosen, while the settings screen is open
+        self.editing = None            # the words being typed into a setting
+        self.setting_rows = []         # (row, which setting)
+        self.mind_at = (0, 0, 0)       # where the mind's state is on the top line
         self.out, self.fd, self.mode, self.speed = out, fd, mode, speed
         self.real0, self.game0 = time.time(), time.time()
         self.started = None            # game time of the first frame
@@ -291,6 +303,11 @@ class Game:
             right = state + " "
             gap = C - visible(left) - visible(right)
         self.row(0, left + " " * max(1, gap) + (right if gap > 0 else ""))
+        self.mind_at = (0, C - visible(state) - 1, C) if gap > 0 else (0, 0, 0)
+
+        if self.setting is not None:
+            self.draw_settings()
+            return
 
         # the picture, with the bubble drawn in it
         b = self.bubble()
@@ -321,7 +338,7 @@ class Game:
         else:
             train = self.training(now)
             if now - self.started < self.HINT_S:
-                news = "space pets · return talks · i about · q quits"
+                news = "space pets · return talks · , settings · i about · q quits"
             else:
                 news = p.news[-1] if p.news else ""
             room = C - visible(train) - 4
@@ -363,6 +380,107 @@ class Game:
         self.write(f"{ESC}[?2026l")
         self.out.flush()
 
+    def setting_value(self, i):
+        """What a setting is now, as words, and whether it can be changed here."""
+        _, key, _ = self.SETTINGS[i]
+        if key is None:
+            return self.pet.name, True
+        if key == "mind":                  # what the mind is doing, which --no-mind or failures can differ from
+            m = self.mind
+            return ("on" if m.state == "ready" else f"off: {m.reason}" if m.reason not in ("", "turned off") else "off"), True
+        return str(self.prefs.get(key)), not self.prefs.locked(key)
+
+    def draw_settings(self):
+        """The settings, in words where the room was; the two lines below say what the chosen one is for."""
+        C, top = self.cols, self.band_top
+        self.setting_rows = []
+        lines = [f" {BOLD}{fg(INK)}Settings", ""]
+        for i, (label, key, _) in enumerate(self.SETTINGS):
+            value, free = self.setting_value(i)
+            here = i == self.setting
+            if here and self.editing is not None:
+                shown = f"{fg(INK)}{self.editing}{ESC}[7m {RESET}"
+            elif free:
+                shown = (f"{fg(DIM)}‹ {fg(ACCENT)}{BOLD}{value}{RESET} {fg(DIM)}›" if here and key
+                         else f"{fg(ACCENT if here else INK)}{BOLD if here else ''}{value}")
+            else:
+                shown = f"{fg(INK)}{value}  {fg(DIM)}set by {self.prefs.locked(key)}"
+            mark = f"{fg(ACCENT)}›" if here else " "
+            self.setting_rows.append((top + len(lines), i))
+            lines.append(f" {mark} {fg(INK if here else DIM)}{label:<18}{RESET}{shown}")
+        lines += ["", f" {fg(DIM)}Saved in {fit(self.prefs.path.replace(os.path.expanduser('~'), '~'), C - 12)}"]
+        for k in range(self.band):
+            self.row(top + k, lines[k] if k < len(lines) else "")
+        r = top + self.band
+        _, key, about = self.SETTINGS[self.setting]
+        if key and self.prefs.locked(key):
+            about = f"Set by {self.prefs.locked(key)} for this run. Run without it to change it here."
+        self.row(r, f" {fg(DIM)}{fit(about, C - 2)}")
+        if self.editing is not None:
+            hint = "return keeps it · esc lets it go"
+        else:
+            hint = "↑ ↓ choose · ← → change · return types · esc closes"
+        self.buttons, self.tricks_at = [], []
+        self.row(r + 1, f" {fg(DIM)}{hint}")
+        self.write(f"{ESC}[?2026l")
+        self.out.flush()
+
+    def open_settings(self, on):
+        self.setting = 0 if on else None
+        self.editing = None
+        self.resized = True                # the whole screen is drawn again: the picture comes and goes
+
+    def settings_press(self, key):
+        i = self.setting
+        _, name, _ = self.SETTINGS[i]
+        if self.editing is not None:
+            if key == "enter":
+                self.keep_typed(name, self.editing)
+                self.editing = None
+            elif key == "esc":
+                self.editing = None
+            elif key == "backspace":
+                self.editing = self.editing[:-1]
+            elif len(key) == 1 and key.isprintable() and len(self.editing) < (20 if name is None else 60):
+                self.editing += key
+            return
+        if key in ("esc", ",", "q", "ctrl-c"):
+            self.open_settings(False)
+            if key == "ctrl-c":
+                self.quit = True
+        elif key == "up":
+            self.setting = (i - 1) % len(self.SETTINGS)
+        elif key == "down":
+            self.setting = (i + 1) % len(self.SETTINGS)
+        elif key in ("left", "right", " ") and name:
+            self.change(name, -1 if key == "left" else 1)
+        elif key == "enter":
+            if name in (None, "model") and (name is None or not self.prefs.locked(name)):
+                self.editing = self.setting_value(i)[0]
+            elif name:
+                self.change(name, 1)
+
+    def change(self, key, step):
+        if key == "mind":
+            on = self.mind.state != "ready"
+            self.prefs.set("mind", on)
+            self.mind.turn(on)
+        else:
+            self.prefs.nudge(key, step)
+
+    def keep_typed(self, key, text):
+        p = self.pet
+        if key is None:
+            new = " ".join(text.split())[:20]
+            if new and new != p.name:
+                old, p.name = p.name, new
+                p.tell(f"{old} is called {new} now.")
+                self.save()
+        else:
+            model = settings.clean_model(text)
+            if model:
+                self.prefs.set("model", model)
+
     def training(self, now):
         """The trick in training, short: its name, its sessions, and whether it can train now."""
         p = self.pet
@@ -391,6 +509,9 @@ class Game:
 
     def press(self, key):
         p, now = self.pet, self.now()
+        if self.setting is not None:
+            self.settings_press(key)
+            return
         if self.chat is not None:
             if key == "enter":
                 words, self.chat = self.chat.strip(), None
@@ -422,6 +543,8 @@ class Game:
             p.pet(now)
         elif key == "i":
             self.show_who = not self.show_who
+        elif key == ",":
+            self.open_settings(True)
         elif key == "left":
             p.choose_trick(-1)
         elif key == "right":
@@ -436,9 +559,22 @@ class Game:
 
     def click(self, col, row):
         """A click at a 0-based cell."""
+        if self.setting is not None:
+            for r, i in self.setting_rows:
+                if row == r:
+                    if i == self.setting and self.editing is None:
+                        self.settings_press("enter" if self.SETTINGS[i][1] in (None, "model") else "right")
+                    elif self.editing is None:
+                        self.setting = i
+                    return
+            return
         r, a, b = self.name_at
         if row == r and a <= col < b:
             self.press("i")
+            return
+        r, a, b = self.mind_at
+        if row == r and a <= col < b:
+            self.press(",")
             return
         if self.chat is None:
             for r, a, b, key in self.buttons:
@@ -496,6 +632,14 @@ def keys(data):
                 out.append("left")
                 i += 3
                 continue
+            if text.startswith("[A", i + 1) or text.startswith("OA", i + 1):
+                out.append("up")
+                i += 3
+                continue
+            if text.startswith("[B", i + 1) or text.startswith("OB", i + 1):
+                out.append("down")
+                i += 3
+                continue
             if i + 1 < len(text) and text[i + 1] in "[O":
                 j = i + 2
                 while j < len(text) and not text[j].isalpha() and text[j] != "~":
@@ -519,11 +663,11 @@ def keys(data):
     return out
 
 
-def run(pet, memory, the_mind, speed, mode):
+def run(pet, memory, the_mind, speed, mode, prefs=None):
     fd = sys.stdin.fileno()
     out = sys.stdout.buffer
     old = termios.tcgetattr(fd)
-    game = Game(pet, memory, the_mind, out, fd, mode, speed)
+    game = Game(pet, memory, the_mind, out, fd, mode, speed, prefs)
     signal.signal(signal.SIGWINCH, lambda *_: setattr(game, "resized", True))
     for sig in (signal.SIGTERM, signal.SIGHUP):   # SIGHUP: the terminal window was closed
         signal.signal(sig, lambda *_: setattr(game, "quit", True))
@@ -603,14 +747,15 @@ def main(argv=None):
         pet = brain.Pet(name[:20], plan, now=now)
         pet.tell(f"{pet.name} sniffs around their new home.")
         brain.save(pet, now)
+    prefs = settings.Settings()
+    settings.apply(prefs)
     memory = mind.Memory()
     pet.learned = learned.Store()
-    the_mind = mind.Mind(memory, asker=(lambda *x: (_ for _ in ()).throw(RuntimeError("off"))) if a.no_mind else mind.ask,
-                         store=pet.learned)
-    if a.no_mind:
-        the_mind.state, the_mind.reason = "absent", "turned off"
+    the_mind = mind.Mind(memory, store=pet.learned)
+    if a.no_mind or not prefs.get("mind"):
+        the_mind.turn(False)
     mode = "blocks" if a.blocks else graphics(os.environ)
-    run(pet, memory, the_mind, a.speed, mode)
+    run(pet, memory, the_mind, a.speed, mode, prefs)
     try:
         print(f"{pet.name} will be here when you come back.", flush=True)
     except OSError:
