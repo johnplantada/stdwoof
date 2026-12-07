@@ -1,0 +1,8 @@
+#!/bin/sh
+# Start your pet. The first time, it makes a small Python environment with Pillow in it.
+here="$(cd "$(dirname "$0")" && pwd)"
+if [ ! -x "$here/.venv/bin/python" ]; then
+  echo "Setting up (once): a Python environment with Pillow in $here/.venv"
+  python3 -m venv "$here/.venv" && "$here/.venv/bin/pip" install -q pillow || exit 1
+fi
+cd "$here" && exec "$here/.venv/bin/python" -m mypet "$@"

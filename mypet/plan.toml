@@ -1,0 +1,88 @@
+# The training plan, worked top to bottom.
+#
+# A trick opens when the dog is old enough (stage) and knows the trick named in `after` to at
+# least level 2. Each number in `sessions` is how many training sessions it takes to reach the
+# next level: the first number gets it to level 1, the last to the top level (mastered).
+# `move` is the animation the dog plays: sit, down, paw, spin, speak, jump, bow, beg,
+# roll-over, high-five, play-dead.
+#
+# Edit freely: add a trick, change the numbers, reorder. The game reads this file when it starts.
+
+[rest]
+minutes = 4          # how long the dog rests after a session before it can train again
+min_energy = 20      # below this it is too tired to train
+max_hunger = 80      # above this it is too hungry to train
+
+[[trick]]
+name = "Sit"
+move = "sit"
+stage = "puppy"
+sessions = [2, 3, 4]
+
+[[trick]]
+name = "Spin"
+move = "spin"
+stage = "puppy"
+sessions = [2, 3, 4]
+
+[[trick]]
+name = "Down"
+move = "down"
+stage = "puppy"
+after = "Sit"
+sessions = [3, 3, 4]
+
+[[trick]]
+name = "Shake a paw"
+move = "paw"
+stage = "puppy"
+after = "Sit"
+sessions = [3, 4, 4]
+
+[[trick]]
+name = "Speak"
+move = "speak"
+stage = "young dog"
+sessions = [3, 4, 5]
+
+[[trick]]
+name = "Jump"
+move = "jump"
+stage = "young dog"
+after = "Spin"
+sessions = [3, 4, 5]
+
+[[trick]]
+name = "Bow"
+move = "bow"
+stage = "young dog"
+after = "Down"
+sessions = [3, 4, 5]
+
+[[trick]]
+name = "Roll over"
+move = "roll-over"
+stage = "young dog"
+after = "Down"
+sessions = [4, 5, 6]
+
+[[trick]]
+name = "Beg"
+move = "beg"
+stage = "young dog"
+after = "Sit"
+sessions = [4, 5, 6]
+
+[[trick]]
+name = "High five"
+move = "high-five"
+stage = "grown dog"
+after = "Shake a paw"
+sessions = [4, 5, 6]
+
+[[trick]]
+name = "Play dead"
+move = "play-dead"
+stage = "grown dog"
+after = "Roll over"
+sessions = [5, 6, 7]

@@ -1,0 +1,287 @@
+"""The pet's mind: Claude Haiku, through the claude command line tool and its existing login.
+
+The body (brain.Pet) does things; the mind decides what the dog wants next, what it thinks, what it
+makes of what you say to it, and what is worth remembering. Every question runs on a thread, so the
+picture never waits for an answer. Each one is an ordinary `claude -p` run: your settings, tools,
+hooks and MCP servers load as they would for any other, and the dog's own instructions are added to
+Claude Code's system prompt rather than replacing it.
+
+If `claude` is not found, or a call fails, the dog lives on its own simple habits and the screen
+says so. What the dog remembers is kept in memory.json beside pet.json, and every so often the mind
+reads it back and says who the dog has become.
+"""
+
+import json
+import os
+import queue
+import random
+import shutil
+import subprocess
+import threading
+import time
+
+from . import brain
+
+MODEL = os.environ.get("MY_PET_MODEL", "haiku")
+THINK_EVERY = (90.0, 180.0)       # seconds between thoughts when nothing happens
+SETTLE = 2.0                      # seconds after something happens before it is thought about
+REFLECT_AFTER = 8                 # new memories before the mind looks again at who the dog is
+KEEP = 40                         # memories kept
+TIMEOUT = 120                     # seconds a call may take: your MCP servers start with each one
+
+INTENTS = ("none", "feed", "play", "walk", "sleep", "train", "pet")
+
+WANT_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["want", "trick", "thought", "remember"],
+               "properties": {
+                   "want": {"type": "string", "enum": list(brain.WANTS)},
+                   "trick": {"type": "string", "description": "Only for show-off: a trick it knows. Else empty."},
+                   "thought": {"type": "string", "description": "Its inner thought: at most 8 words, lowercase."},
+                   "remember": {"type": "string", "description": "Usually empty. Only something new and notable that the dog would remember tomorrow, in one short line."}}}
+
+CHAT_SCHEMA = {"type": "object", "additionalProperties": False,
+               "required": ["intent", "trick", "want", "sound", "thought", "remember"],
+               "properties": {
+                   "intent": {"type": "string", "enum": list(INTENTS),
+                              "description": "What the person is offering or asking for, if the dog would get it."},
+                   "trick": {"type": "string",
+                             "description": "If the person asked for a trick the dog knows: its exact name. Else empty."},
+                   "want": {"type": "string", "enum": ["none"] + list(brain.WANTS)},
+                   "sound": {"type": "string", "description": "What the dog does out loud: a bark, a whine, "
+                                                              "*tilts head*, *wags*... at most 4 words."},
+                   "thought": {"type": "string", "description": "Its inner thought: at most 10 words, lowercase."},
+                   "remember": {"type": "string", "description": "Usually empty. Only something new and notable that the dog would remember tomorrow, in one short line."}}}
+
+REFLECT_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["personality", "likes", "dislikes"],
+                  "properties": {
+                      "personality": {"type": "string", "description": "Two short sentences, third person."},
+                      "likes": {"type": "array", "items": {"type": "string"}, "maxItems": 3},
+                      "dislikes": {"type": "array", "items": {"type": "string"}, "maxItems": 3}}}
+
+
+class Memory:
+    def __init__(self, where=None):
+        self.path = os.path.join(where or brain.home(), "memory.json")
+        self.lines, self.personality, self.likes, self.dislikes, self.since = [], "", [], [], 0
+        self.talk = []                 # the last few things said, as (who, words)
+        try:
+            with open(self.path) as f:
+                d = json.load(f)
+            self.lines = d.get("lines", [])
+            self.personality = d.get("personality", "")
+            self.likes, self.dislikes = d.get("likes", []), d.get("dislikes", [])
+            self.since = d.get("since", 0)
+            self.talk = [tuple(x) for x in d.get("talk", [])]
+        except (FileNotFoundError, json.JSONDecodeError):
+            pass
+
+    def add(self, line, now):
+        line = " ".join(str(line).split())[:140]
+        if not line or any(line.lower() == old["text"].lower() for old in self.lines[-6:]):
+            return
+        self.lines.append({"t": now, "text": line})
+        del self.lines[:-KEEP]
+        self.since += 1
+
+    def said(self, who, words):
+        self.talk.append((who, " ".join(str(words).split())[:200]))
+        del self.talk[:-8]
+
+    def recent(self, n=8):
+        return [m["text"] for m in self.lines[-n:]]
+
+    def save(self):
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        tmp = self.path + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump({"lines": self.lines, "personality": self.personality, "likes": self.likes,
+                       "dislikes": self.dislikes, "since": self.since, "talk": self.talk}, f, indent=1)
+        os.replace(tmp, self.path)
+
+
+# ----------------------------------------------------------------- prompts ----
+
+def daypart(now):
+    h = time.localtime(now).tm_hour
+    return ("night" if h < 6 else "morning" if h < 12 else "afternoon" if h < 17 else "evening" if h < 22
+            else "night")
+
+
+def system(pet, memory):
+    who = f"\n\nWho {pet.name} is so far: {memory.personality}" if memory.personality else ""
+    likes = (f"\nLoves: {', '.join(memory.likes) or 'not sure yet'}. Dislikes: {', '.join(memory.dislikes) or 'not sure yet'}."
+             if memory.likes or memory.dislikes else "")
+    return (f"You are the mind of {pet.name}, a {pet.stage_name} who lives in a little room inside a terminal "
+            f"window on a Mac, with one person who looks after them. You think like a real dog: simple, in the "
+            f"moment, led by food, play, sleep, smells, walks and your person. You understand tone, your name, "
+            f"and a handful of words a dog learns (walk, ball, treat, dinner, good, no, sit and the other cues you "
+            f"have been taught); everything else is just a friendly or unfriendly sound. You never speak human "
+            f"words. Thoughts are short, lowercase, warm and doggy.{who}{likes}")
+
+
+def doing(pet):
+    return {"sleep": "asleep", "eat": "eating", "fetch": "playing fetch", "walk": "out on a walk",
+            "trick": "doing a trick", "wander": "wandering about", "sit": "sitting", "lie": "lying down",
+            "sniff": "sniffing around", "watch": "watching the window", "sulk": "sulking",
+            "happy": "wagging"}.get(pet.act.name, "standing about")
+
+
+def state(pet, memory, now):
+    known = [t["name"] for t in pet.plan.tricks if pet.level(t["name"]) >= brain.OPENS_AT]
+    lines = [f"It is {daypart(now)}. {pet.name} is {pet.mood()} and {doing(pet)}.",
+             f"Hunger {pet.hunger:.0f}/100 (100 is starving). Energy {pet.energy:.0f}/100. "
+             f"Happiness {pet.happy:.0f}/100.",
+             f"Tricks {pet.name} knows: {', '.join(known) if known else 'none yet'}."]
+    if pet.focus:
+        lines.append(f"Being taught now: {pet.focus} (level {pet.level(pet.focus)}).")
+    old = memory.recent(6)
+    if old:
+        lines.append("Remembers: " + " ".join(f"({m})" for m in old))
+    return lines
+
+
+def want_prompt(pet, memory, now, happened):
+    lines = state(pet, memory, now)
+    lines.append(f"Just now: {' '.join(happened)}" if happened else "Nothing new has happened for a while.")
+    lines.append(f"What does {pet.name} want to do next, and what is {pet.name} thinking?")
+    return "\n".join(lines)
+
+
+def chat_prompt(pet, memory, now, words):
+    lines = state(pet, memory, now)
+    if memory.talk:
+        lines.append("Said lately: " + " / ".join(f"{who}: {w}" for who, w in memory.talk[-6:]))
+    lines.append(f'Your person says to {pet.name}: "{words}"')
+    lines.append(f"How does {pet.name} take it, and what does {pet.name} do?")
+    return "\n".join(lines)
+
+
+def reflect_prompt(pet, memory):
+    return (f"Here is what {pet.name}, a {pet.stage_name}, remembers, oldest first:\n"
+            + "\n".join(f"- {m}" for m in memory.recent(KEEP))
+            + (f"\nUntil now they were described as: {memory.personality}" if memory.personality else "")
+            + f"\nWho has {pet.name} become? Be specific to these memories, and kind.")
+
+
+# ----------------------------------------------------------------- calling ----
+
+def ask(system_text, prompt, schema, model=MODEL, binary=None):
+    """One question to Claude through the claude command line tool. Returns the answer as a dict.
+    Raises RuntimeError with a short reason when there is no answer."""
+    exe = binary or shutil.which("claude")
+    if not exe:
+        raise RuntimeError("the claude command was not found")
+    argv = [exe, "-p", "--model", model, "--effort", "low", "--output-format", "json",
+            "--json-schema", json.dumps(schema), "--append-system-prompt", system_text,
+            "--no-session-persistence"]
+    try:
+        out = subprocess.run(argv, input=prompt, capture_output=True, text=True, timeout=TIMEOUT)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("Claude took too long")
+    try:
+        d = json.loads(out.stdout)
+    except json.JSONDecodeError:
+        raise RuntimeError((out.stderr or out.stdout or "no answer").strip().splitlines()[-1][:120])
+    if d.get("is_error") or not isinstance(d.get("structured_output"), dict):
+        raise RuntimeError(str(d.get("result") or d.get("subtype") or "no answer")[:120])
+    return d["structured_output"]
+
+
+class Mind:
+    def __init__(self, memory, asker=ask):
+        self.memory, self.asker = memory, asker
+        self.answers = queue.Queue()
+        self.thinking = False          # a thought is being asked for
+        self.listening = False         # what you said is being thought about
+        self.next_think = time.time() + 4.0
+        self.due = None
+        self._seen = None
+        self.state, self.reason = ("ready", "") if shutil.which("claude") or asker is not ask else (
+            "absent", "the claude command was not found")
+        self.failures = 0
+
+    def _run(self, kind, system_text, prompt, schema):
+        try:
+            ans = self.asker(system_text, prompt, schema)
+            self.answers.put((kind, ans, None))
+        except Exception as e:      # anything at all: the dog carries on without its mind
+            self.answers.put((kind, None, str(e)))
+
+    def _start(self, kind, system_text, prompt, schema):
+        threading.Thread(target=self._run, args=(kind, system_text, prompt, schema), daemon=True).start()
+
+    def hear(self, pet, words, now):
+        """You said something to the dog."""
+        words = " ".join(words.split())[:300]
+        if not words:
+            return
+        self.memory.said("you", words)
+        if self.state != "ready":
+            pet.tell(f"{pet.name} tilts their head. (No mind: {self.reason}.)")
+            pet.react_puzzled(now)
+            return
+        self.listening = True
+        pet.listen(now)
+        self._start("chat", system(pet, self.memory), chat_prompt(pet, self.memory, now, words), CHAT_SCHEMA)
+
+    def step(self, pet, now):
+        """Called every frame: act on any answer, notice what happened, think when it is time."""
+        while True:
+            try:
+                kind, ans, err = self.answers.get_nowait()
+            except queue.Empty:
+                break
+            if kind == "chat":
+                self.listening = False
+            else:
+                self.thinking = False
+            if err:
+                self.failures += 1
+                if kind == "chat":
+                    pet.tell(f"{pet.name} looks at you, puzzled. ({err})")
+                    pet.react_puzzled(now)
+                if self.failures >= 3:
+                    self.state, self.reason = "absent", err
+                continue
+            self.failures = 0
+            self._apply(kind, ans, pet, now)
+        if self.state != "ready":
+            return
+        if pet.events and pet.events[-1] is not self._seen:
+            self._seen = pet.events[-1]
+            self.due = now + SETTLE
+        if self.thinking or self.listening or pet.asleep():
+            return
+        if self.memory.since >= REFLECT_AFTER and len(self.memory.lines) >= REFLECT_AFTER:
+            self.memory.since = 0
+            self.thinking = True
+            self._start("reflect", "You describe a dog from what it remembers.", reflect_prompt(pet, self.memory),
+                        REFLECT_SCHEMA)
+            return
+        if (self.due and now >= self.due) or now >= self.next_think:
+            happened = pet.events[-3:] if self.due else []
+            for line in happened:
+                self.memory.add(line, now)
+            pet.events.clear()
+            self._seen, self.due = None, None
+            self.next_think = now + random.uniform(*THINK_EVERY)
+            self.thinking = True
+            self._start("want", system(pet, self.memory), want_prompt(pet, self.memory, now, happened), WANT_SCHEMA)
+
+    def _apply(self, kind, ans, pet, now):
+        if ans.get("remember"):
+            self.memory.add(ans["remember"], now)
+        if kind == "reflect":
+            self.memory.personality = str(ans.get("personality", ""))[:300]
+            self.memory.likes = [str(x)[:40] for x in ans.get("likes", [])][:3]
+            self.memory.dislikes = [str(x)[:40] for x in ans.get("dislikes", [])][:3]
+            if self.memory.personality:
+                pet.tell(f"{pet.name}: {self.memory.personality}")
+            return
+        thought = str(ans.get("thought", "")).strip()[:70]
+        if kind == "want":
+            pet.intend(str(ans.get("want", "")), str(ans.get("trick", "")), thought, now)
+            return
+        sound = str(ans.get("sound", "")).strip()[:30]
+        self.memory.said(pet.name, f"{sound} ({thought})" if sound else f"({thought})")
+        pet.answer(str(ans.get("intent", "none")), str(ans.get("trick", "")), str(ans.get("want", "none")),
+                   sound, thought, now)
