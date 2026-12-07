@@ -13,7 +13,7 @@ import stat
 
 from PIL import ImageChops
 
-from mypet import brain, canine, episodes, journal, learn, learned, main, mind, nose, scene, settings
+from mypet import brain, canine, dog, episodes, journal, learn, learned, main, mind, motion, nose, physics, scene, settings
 
 PLAN = brain.load_plan(brain.PLAN_FILE)
 
@@ -2010,3 +2010,108 @@ class ReviewFixes(unittest.TestCase):
         p.choose(noon)
         self.assertIn(p.act.name, ("go-bed", "sleep"))
         self.assertEqual(p.why["does"], "nap")                    # chosen by value, not a rule
+
+
+class Movement(unittest.TestCase):
+    """How the dog and the ball move: the ball's physics, getting going and stopping, a change of pose
+    carried through, breathing that keeps the belly down, and a mouth that reaches into the bowl."""
+
+    def test_the_ball_bounces_lower_each_time_rolls_and_stops(self):
+        b = physics.Ball.thrown(0.9, 0.5)
+        peaks, top, up, t = [], 0.0, True, 0.0
+        while not b.resting() and t < 20:
+            b.step(1 / 60)
+            t += 1 / 60
+            if b.vy > 0:
+                up, top = True, max(top, b.y)
+            elif up and b.vy < 0:
+                peaks.append(top)
+                up, top = False, 0.0
+        self.assertTrue(b.resting(), "it comes to rest")
+        self.assertGreaterEqual(len(peaks), 3)
+        self.assertEqual(peaks[1:], sorted(peaks[1:], reverse=True))    # each bounce lower than the one before
+        self.assertNotEqual(b.roll, 0.0)                                # it turned as it rolled
+        self.assertGreaterEqual(b.x, 0.0)
+
+    def test_the_ball_is_still_read_as_where_and_how_high(self):
+        b = physics.Ball(0.3, 5.0)
+        self.assertEqual((b[0], b[1]), (0.3, 5.0))
+
+    def test_fetch_runs_to_where_the_ball_comes_down_not_under_it(self):
+        p = brain.Pet("Biscuit", PLAN, now=0, seed=3)
+        p.x = 0.5
+        p.play(0)
+        t, turned, way = 0.0, 0, 0
+        while p.act.name == "fetch" and p.act.data["stage"] == "air" and t < 5:
+            t += 1 / 15
+            p.tick(t, 1 / 15)
+            if abs(p.v) > 0.05:
+                d = 1 if p.v > 0 else -1
+                turned += bool(way and d != way)
+                way = d
+        self.assertEqual(turned, 0)
+
+    def test_it_gets_going_and_stops_without_overshooting(self):
+        p = brain.Pet("Biscuit", PLAN, now=0, seed=3)
+        p.x, p.to = 0.2, 0.7
+        p.start("go-watch", 0, None)
+        p.tick(0.1, 0.1)
+        self.assertLess(abs(p.v), brain.SPEED["go-watch"])            # not at full speed at once
+        t, most = 0.1, 0.0
+        while p.moving() and t < 20:
+            t += 1 / 15
+            p.tick(t, 1 / 15)
+            most = max(most, p.x)
+        self.assertLessEqual(most, 0.7 + 1e-9)
+        self.assertAlmostEqual(p.x, 0.7, delta=0.005)
+
+    def test_a_change_of_pose_flows_instead_of_jumping(self):
+        m = motion.Motion()
+        stand, sit = dict(dog.STAND), dict(dog.SIT)
+        m.apply(stand, "stand", 0.0)
+        first = m.apply(sit, "sit", 1 / 15)
+        jump = sit["body"] - stand["body"]
+        self.assertLess(abs(first["body"] - stand["body"]), 0.5 * abs(jump))   # still mostly where it was
+        t = 1 / 15
+        for _ in range(30):
+            t += 1 / 15
+            later = m.apply(sit, "sit", t)
+        self.assertAlmostEqual(later["body"], sit["body"], delta=1.0)        # and there in the end
+
+    def test_a_long_gap_starts_afresh(self):
+        m = motion.Motion()
+        m.apply(dict(dog.STAND), "stand", 0.0)
+        self.assertEqual(m.apply(dict(dog.SIT), "sit", 5.0)["body"], dog.SIT["body"])
+
+    def test_a_sleeping_dog_breathes_with_its_chest_not_its_whole_body(self):
+        for grown in (0.0, 1.0):
+            bottoms, tops = set(), set()
+            for i in range(40):
+                t = i * 0.1
+                pose, face = dog.pose_for("sleep", t, t, False, grown=grown)
+                im, _ = dog.draw(pose, face, 2.6, grown, 0)
+                box = im.getchannel("A").getbbox()
+                bottoms.add(box[3])
+                tops.add(box[1])
+            self.assertEqual(len(bottoms), 1, "the belly stays on the bed")
+            self.assertLessEqual(max(tops) - min(tops), 2)
+
+    def test_eating_puts_the_mouth_in_the_bowl(self):
+        w, h = 960, 260
+        k = h / 100
+        for grown in (0.0, 0.5, 1.0):
+            p = brain.Pet("Biscuit", PLAN, now=0, seed=3)
+            p.growth = grown * brain.STAGES[-1][1]
+            p.x, p.face = brain.SPOTS["bowl"], -1
+            p.start("eat", 0, 6.0)
+            q = k * scene.dog_size(p)
+            px, _ = scene.where(p, w, h)
+            bx = scene._x(brain.BOWL_X, w, k)
+            pose, _ = dog.pose_for("eat", 1.0, 1.0, False, grown=p.grown())
+            pose = dict(pose, ax=(bx - px) * p.face / q, ay=-2.2 / scene.dog_size(p))
+            mx, my = dog.mouth_at(pose, p.grown())
+            x, y = px + p.face * mx * q, scene.GROUND * k + my * q
+            self.assertLess(abs(x - bx), 6 * k, "over the bowl")
+            self.assertTrue((scene.GROUND - 3.6) * k < y < scene.GROUND * k, "below the rim, above the floor")
+        im = scene.frame(p, 1.0, 1.0, w, h, False)                            # and it draws
+        self.assertEqual(im.size, (w, h))

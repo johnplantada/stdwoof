@@ -453,11 +453,14 @@ open at a time.
 | `mypet/mind.py` | The questions to Haiku (narration, the tone of what you say, who it has become), and `memory.json`. |
 | `mypet/settings.py` | The settings file: model, limits, mind on or off. |
 | `mypet/learned.py` | The dog language: what Haiku may write, the checker, and the store. |
-| `mypet/dog.py` | The dog as a puppet: parts drawn once, turned at their joints for each pose. |
+| `mypet/dog.py` | The dog as a puppet: parts drawn once, turned at their joints for each pose; a pose can aim its mouth at a point (the bowl, its paws). |
+| `mypet/motion.py` | Weight between frames: a change of pose carried through on springs, ears and tail lagging, a lean into starts and stops. |
+| `mypet/physics.py` | The ball: thrown, bouncing lower each time, rolling, spinning and stopping. |
 | `mypet/scene.py` | The room, the park, and one finished picture per frame. |
 | `mypet/main.py` | The terminal: frames, keys, clicks, the talk line. |
 | `tests/` | `.venv/bin/python -m unittest discover tests` |
 | `demo/make_video.py` | Makes `demo/my-pet-demo.mp4` from the game's own code, with replayed answers, so it spends nothing. Needs ffmpeg. |
+| `demo/filmstrip.py` | Films one thing at a time (fetch, eating, sleep, walking, a change of pose) as a GIF and a contact sheet in `demo/film/`, to judge how it moves. |
 
 ## Options
 
@@ -499,8 +502,12 @@ open at a time.
   over strong memories, a nap doing it in the game, old memory files, Haiku's caption leaving the
   record alone, remembering with no mind; the bond and greeting: stronger with time apart (levelling
   off) and with the bond, the greeting on a key and on opening the game, the bond growing from good
-  things and falling with a scolding, saving and old files, separation distress; and the new acts drawn
-  (132 tests in all, about 16 seconds). The whole game ran in a pretend terminal, as Ghostty and as a
+  things and falling with a scolding, saving and old files, separation distress; and the new acts drawn;
+  and movement: the ball bouncing lower each time and coming to rest, the dog running to where the ball
+  comes down, speeding up and stopping without overshooting, a change of pose flowing, a sleeping dog's
+  belly staying put while its chest breathes, and the mouth reaching into the bowl at every stage
+  (140 tests in all, about 15 seconds). How it moves has been judged only from filmstrips, not yet in a
+  real window. The whole game ran in a pretend terminal, as Ghostty and as a
   plain terminal, before the attention, memory and greeting changes; it has not been run again since.
 - The mind has answered for real through `claude -p`. Those timings (2.6 to 4.1 seconds) were with
   the setup stripped out; with your full setup one call took 8.9 seconds.

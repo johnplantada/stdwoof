@@ -23,6 +23,7 @@ import time
 import tomllib
 
 from . import canine, episodes, journal, learn, nose
+from .physics import Ball
 
 # ------------------------------------------------------------------ growing ----
 
@@ -130,6 +131,12 @@ AWAY_CAP = 18 * HOUR                   # time away counts for no more than this
 
 BOWL_X, BED_X, WINDOW_X, YOU_X = 0.08, 0.27, 0.62, 0.93  # where things are, as a share of the room's width
 DOOR_X = 0.85                          # by your chair, where a walk starts and ends
+# How fast it goes, doing each thing that takes it somewhere, in shares of the room's width a second.
+SPEED = {"fetch": 0.40, "go-eat": 0.2, "sniff-bowl": 0.2, "go-bed": 0.15, "wander": 0.07, "go-watch": 0.1,
+         "go-beg": 0.18, "cuddle": 0.2, "zoomies": 0.6, "go-do": 0.2, "go-door": 0.25, "go-sniff": 0.15,
+         "go-sneak": 0.12, "go-greet": 0.5}
+MOUTH = 0.035                          # how far in front of the dog its mouth is, in shares of the width
+GET_GOING = 0.25                       # seconds to get up to speed, or to stop from it
 # What the dog is doing when it is busy with something its person started: anything else waits.
 BUSY = {"trick", "eat", "go-eat", "fetch", "walk", "go-bed", "stretch", "sniff-bowl", "sleep", "do", "go-do", "visit"}
 OUT = ("walk", "visit")                # away from the room: out for a walk, or at a place it taught itself
@@ -215,7 +222,8 @@ class Pet:
         self.learned = None            # learned.Store: what it has taught itself, set by whoever opens it
         self.later = None              # a thought to show once the sound before it has been heard
         self.last_pet = 0.0
-        self.ball = None               # (x, height) of the ball while it is on the floor or in the air
+        self.ball = None               # the physics.Ball while it is out on the floor or in the air
+        self.v = 0.0                   # how fast it is going across, in shares of the width a second
         self.focus = None              # the trick the Train key trains
         self.traits = canine.Traits.seeded(self.seed)        # its own make-up, on top of its breed
         self.canine = canine.Canine(canine.BERNESE, now, random.Random(self.seed), self.traits)   # below words
@@ -1048,7 +1056,9 @@ class Pet:
         self.stir("play", now)
         self._outcome("play", now, by="p")
         self.stats["plays"] += 1
-        self.start("fetch", now, None, land=self.rng.uniform(0.1, 0.55), stage="air", thrown=now)
+        land = self.rng.uniform(0.15, 0.55)
+        self.ball = Ball.thrown(YOU_X - 0.02, land)
+        self.start("fetch", now, None, land=land, stage="air", thrown=now)
 
     def walk(self, now):
         if self.act.name in ("trick",) + OUT:
@@ -1144,22 +1154,32 @@ class Pet:
         if self.later and now >= self.later[1]:
             self.say(self.later[0], now, 4.5, thought=True)
             self.later = None
-        speed = {"fetch": 0.40, "go-eat": 0.2, "sniff-bowl": 0.2, "go-bed": 0.15, "wander": 0.07, "go-watch": 0.1,
-                 "go-beg": 0.18, "cuddle": 0.2, "zoomies": 0.6,
-                 "go-do": 0.2, "go-door": 0.25, "go-sniff": 0.15, "go-sneak": 0.12,
-                 "go-greet": 0.5}.get(self.act.name, 0)
-        self._steer(dt, speed)
+        if isinstance(self.ball, Ball) and not self.ball.resting():
+            self.ball.step(dt)
+        self._steer(dt, SPEED.get(self.act.name, 0))
         getattr(self, "_" + self.act.name.replace("-", "_"), self._plain)(now)
 
     def _steer(self, dt, speed):
+        """Go toward self.to: speeding up from a standstill, and slowing so as to stop right there."""
         if self.to is None or not speed:
+            self.v = 0.0
             return
         gap = self.to - self.x
         if abs(gap) < 0.005:
-            self.x = self.to
+            self.x, self.v = self.to, 0.0
             return
-        self.face = 1 if gap > 0 else -1
-        self.x += max(-speed * dt, min(speed * dt, gap))
+        push = speed / GET_GOING
+        want = math.copysign(min(speed, math.sqrt(1.6 * push * abs(gap))), gap)   # as fast as it can still stop
+        self.v += max(-push * dt, min(push * dt, want - self.v))
+        step = self.v * dt
+        if step * gap > 0 and abs(step) >= abs(gap):
+            self.x, self.v = self.to, 0.0
+        else:
+            self.x += step
+        if abs(self.v) > 0.1 * speed:
+            self.face = 1 if self.v > 0 else -1
+        elif gap:
+            self.face = 1 if gap > 0 else -1
 
     def moving(self):
         return self.to is not None and abs(self.to - self.x) >= 0.005
@@ -1285,28 +1305,32 @@ class Pet:
             self.start("lie", now, 3.0)
 
     def _fetch(self, now):
+        """After the ball: it watches it go, then runs to wherever it is now, grabs it once it is low and
+        slow enough to catch, and brings it back to you."""
         d = self.act.data
         t = now - d["thrown"]
-        if d["stage"] == "air":                 # the ball is flying from you to where it lands
-            k = min(1.0, t / 0.9)
-            start, land = YOU_X - 0.02, d["land"]
-            self.ball = (start + (land - start) * k, 4 * k * (1 - k) + (1 - k) * 0.5)
-            self.face = 1 if land > self.x else -1
-            if t > 0.3:
-                self.to = land
-            if k >= 1.0:
+        b = self.ball
+        if d["stage"] in ("air", "chase"):
+            if not isinstance(b, Ball):
+                b = self.ball = Ball(d["land"])
+            if d["stage"] == "air" and b.bounces:
                 d["stage"] = "chase"
-                self.nose.lay("ball", land, LAYS["ball"], now)
-        elif d["stage"] == "chase":
-            self.ball = (d["land"], 0.0)
-            if t > 0.3 and not self.moving():
+                self.nose.lay("ball", b.x, LAYS["ball"], now)
+            if t < 0.3:                         # watching it go
+                self.face = 1 if b.x > self.x else -1
+                return
+            goal = b.landing() if b.y > 4.0 else b.x     # where it will come down, while it is up
+            side = 1 if self.x > goal else -1   # the side it comes at the ball from
+            self.to = max(0.0, min(1.0, goal + MOUTH * side))
+            near = abs(self.x - self.to) < 0.015
+            if near and b.y < 4.0 and (abs(b.vx) < 0.3 or t > 12):
                 d["stage"] = "bring"
+                self.ball = None                # it is in the dog's mouth
                 self.to = YOU_X - 0.1
         elif d["stage"] == "bring":
-            self.ball = None                    # it is in the dog's mouth
             if not self.moving():
-                self.ball = (self.x + 0.035, 0.0)
                 self.face = 1
+                self.ball = Ball(self.x + MOUTH, 8.0, 0.05, 6.0)     # dropped at your feet: a bounce, a roll
                 self.happy = clamp(self.happy + 12)
                 self.grow(1.0, now)
                 self.start("happy", now, 1.8)

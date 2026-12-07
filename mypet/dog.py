@@ -1,7 +1,9 @@
 """The dog, as a puppet: body, legs, head, ear and tail drawn once each, then turned at their joints.
 
 A pose is a handful of numbers (how the body tilts, the angle of each leg, the head, ear and tail, the
-eyes and mouth, and how the whole dog is lifted, squashed or rolled). pose_for() makes one from what
+eyes and mouth, how the whole dog is lifted, squashed or rolled, and how full its chest is). A pose can
+also aim the mouth at a point (aim, ax, ay): draw() then works out the head, the tilt and the front legs
+that put it there, so the dog can reach into its bowl or rest its chin on its paws wherever they are. pose_for() makes one from what
 the dog is doing and how far into it it is. draw() turns a pose into a picture with Pillow.
 
 Coordinates are in units; y grows downwards and the ground is y = 0. Angles turn anticlockwise, as
@@ -288,7 +290,11 @@ def ball_part(art):
 # ----------------------------------------------------------------- poses ----
 
 STAND = {"body": 0.0, "ff": 0.0, "nf": 0.0, "fr": 0.0, "nr": 0.0, "head": 6.0, "ear": 0.0, "tail": 38.0,
-         "fdy": 0.0, "rdy": 0.0, "lift": 0.0, "roll": 0.0, "sx": 1.0, "rest": 0.0}
+         "fdy": 0.0, "rdy": 0.0, "lift": 0.0, "roll": 0.0, "sx": 1.0, "rest": 0.0,
+         "breath": 0.0,                  # 0 to 1: how full the chest is; the back rises, the belly stays put
+         "aim": 0.0, "ax": 0.0, "ay": 0.0,   # how much the mouth reaches for (ax, ay): units from the body's
+                                             # centre forward, and from the ground down; head is then on top
+         "dx": 0.0}                      # a nudge forward, in units, to reach what the legs alone cannot
 SIT = dict(STAND, body=32, ff=-6, nf=-10, fr=92, nr=86, head=-14, tail=88, rdy=-1.0)
 DOWN = dict(STAND, body=0, ff=86, nf=82, fr=78, nr=74, head=-6, tail=72, fdy=4.0, rdy=3.0)
 BOW = dict(STAND, body=-24, ff=70, nf=64, fr=-14, nr=-8, head=8, tail=20, fdy=1.0)
@@ -300,12 +306,14 @@ def blend(a, b, k):
     return {key: lerp(a[key], b[key], k) for key in a}
 
 
-def gait(p, t, speed=9.0, swing=26.0):
-    """Legs walking under a body: speed is steps a second (times 2 pi), swing the stride in degrees."""
+def gait(p, t, speed=9.0, swing=26.0, pace=1.0):
+    """Legs walking under a body: speed is steps a second (times 2 pi), swing the stride in degrees, pace
+    how near its full speed it is going (0 to 1): a dog getting going takes short steps."""
     s = math.sin(t * speed)
+    swing *= pace
     p = dict(p)
     p["nf"], p["ff"], p["nr"], p["fr"] = swing * s, -swing * s, -swing * s * 0.9, swing * s * 0.9
-    p["lift"] = abs(math.cos(t * speed)) * 0.9
+    p["lift"] = abs(math.cos(t * speed)) * 0.9 * pace
     p["head"] += 3 * math.sin(t * speed * 2)
     return p
 
@@ -383,15 +391,22 @@ def move(name, u, t):
     return STAND, f
 
 
-def pose_for(act, age, t, moving, how="good", ball=False):
-    """What the dog looks like doing act, age seconds in. t is the clock, for wagging and blinking."""
+def breathing(t, rate=2.4, depth=0.5):
+    """How full the chest is, for an awake dog: a slow in and out."""
+    return depth * (0.5 + 0.5 * math.sin(t * rate))
+
+
+def pose_for(act, age, t, moving, how="good", ball=False, grown=0.5):
+    """What the dog looks like doing act, age seconds in. t is the clock, for wagging and blinking. moving
+    is whether it is going somewhere, or (0 to 1) how near its full speed."""
     f = Face(blink(t), ball=ball)
+    pace = 1.0 if moving is True else max(0.0, min(1.0, float(moving or 0)))
     if act == "trick" and how:
         return None, f
     if act in ("wander", "go-eat", "go-bed", "sniff-bowl", "fetch", "go-watch", "go-beg", "cuddle", "zoomies",
                "go-do", "go-door", "go-sniff", "go-sneak", "go-greet") and moving:
         fast = act in ("fetch", "zoomies", "go-greet")
-        p = gait(STAND, t, 15 if fast else 9, 38 if fast else 24)
+        p = gait(STAND, t, 15 if fast else 9, 38 if fast else 24, pace)
         if act in ("sniff-bowl", "go-sniff", "go-sneak"):
             p["head"] = -20
         if act == "go-sneak":                 # low and quiet: tail down, no wag
@@ -401,7 +416,7 @@ def pose_for(act, age, t, moving, how="good", ball=False):
         p = gait(STAND, t, 10, 28)
         return wag(p, t, 1.2), Face("happy" if (t % 3) < 1.2 else blink(t), "open")
     if act == "sit":
-        return wag(SIT, t, 0.4), f
+        return wag(dict(SIT, breath=breathing(t)), t, 0.4), f
     if act == "listen":
         tilt = 16 * math.sin(min(age, 1.2) * 1.3) if age < 1.2 else 16 + 3 * math.sin(t * 2)
         return wag(dict(SIT, head=-4 + tilt, ear=-tilt * 0.4), t, 0.5), Face("open")
@@ -413,17 +428,18 @@ def pose_for(act, age, t, moving, how="good", ball=False):
     if act == "sulk":
         return dict(DOWN, head=-14, ear=-10, tail=104), Face("closed" if (t % 5) < 3 else "open")
     if act == "lie":
-        return wag(DOWN, t, 0.3), f
-    if act == "sleep":
-        breathe = math.sin(t * 1.6)
-        p = dict(DOWN, head=-24, ear=10, tail=96, rest=0.5 * breathe)
+        return wag(dict(DOWN, breath=breathing(t)), t, 0.3), f
+    if act == "sleep":                        # chin on its paws, and only the chest moving: slow and deep
+        breath = 0.5 + 0.5 * math.sin(t * 1.5)
+        p = dict(DOWN, ear=14, tail=104, breath=breath, head=1.5 * breath, **chin_on_paws(grown))
         return p, Face("closed", zzz=True)
     if act == "stretch":
         k = env(age / 1.8, 0.3, 0.7)
         return blend(STAND, BOW, k), Face("closed" if k > 0.5 else "open", "open" if k > 0.5 else "shut")
-    if act == "eat":
-        p = dict(STAND, head=-48 + 6 * math.sin(t * 12), ff=-6, nf=-6, tail=50)
-        return wag(p, t, 1.2), Face("closed")
+    if act == "eat":                          # mouth in the bowl (the scene says where): lap, lap, chew
+        lap = math.sin(t * 13)
+        p = dict(STAND, aim=1.0, head=4 * lap, tail=50, ear=3 * lap)
+        return wag(p, t, 1.2), Face("closed", "open" if lap > 0.3 else "shut")
     if act in ("sniff",):
         p = dict(STAND, head=-30 + 4 * math.sin(t * 16))
         return wag(p, t, 0.5), f
@@ -432,8 +448,11 @@ def pose_for(act, age, t, moving, how="good", ball=False):
         p["lift"] = abs(math.sin(t * 9)) * 2.5
         return wag(p, t, 2.0, 50), Face("happy", "open", ball=ball)
     if act == "sneak":                        # licking the bowl, head down, glancing up now and then
-        p = dict(STAND, head=-48 + (30 if (t % 3) < 0.5 else 4 * math.sin(t * 12)), ff=-6, nf=-6, tail=96)
-        return p, Face("open" if (t % 3) < 0.5 else "closed")
+        u = t % 3
+        up = ease(u / 0.15) if u < 0.5 else 1 - ease((u - 0.5) / 0.15)
+        lap = math.sin(t * 12)
+        p = dict(STAND, aim=1 - up, head=lerp(4 * lap, -10, up), tail=96)
+        return p, Face("open" if up > 0.5 else "closed", "shut" if up > 0.5 or lap < 0.3 else "open")
     if act == "greet":                        # jumps up, tail going, then leans in
         if age < 3.0:
             p = dict(STAND, head=20)
@@ -444,7 +463,7 @@ def pose_for(act, age, t, moving, how="good", ball=False):
     if act == "sad":
         p = dict(DOWN, head=-18, ear=-12, tail=100)
         return p, Face("open")
-    p = dict(STAND)
+    p = dict(STAND, breath=breathing(t))
     return wag(p, t, 0.7), Face(blink(t), "open" if (t % 7) < 2 else "shut", ball=ball)
 
 
@@ -583,39 +602,122 @@ def paint(px, coat):
 
 
 LAYER_W, LAYER_H, ORIGIN_Y = 110, 86, 66     # the dog's own picture, in units, and where its ground is
+MOUTH = (16.6, -3.6)                         # the front of the mouth, in the head's own units (see head_part)
+
+
+class Layout:
+    """Where the joints of a posed dog are, in units from its body's centre (x forward, y down); cy is
+    how far the centre is below the ground line (negative: above it)."""
+
+    def __init__(self, pose, grown):
+        self.lk = lk = Look(grown)
+        self.pose, a = pose, pose["body"]
+
+        def at(pt, dy=0.0):
+            return rot(pt[0], pt[1] + dy, a)
+
+        sh, hp = at(lk.shoulder, pose["fdy"]), at(lk.hip, pose["rdy"])
+        self.legs = {"ff": (sh[0] + 2.4, sh[1] - 0.8), "nf": sh, "fr": (hp[0] + 2.4, hp[1] - 0.8), "nr": hp}
+        self.nk, self.tl = at(lk.neck), at(lk.tail)
+        # how far down the lowest part reaches, so the dog stands on the ground
+        half_h = math.hypot(lk.rx * math.sin(math.radians(a)), lk.ry * math.cos(math.radians(a)))
+        lowest = max([half_h] + [self.foot(n)[1] for n in self.legs])
+        hx, hy = rot(3 * lk.hk, 0, pose["head"])
+        lowest = max(lowest, self.nk[1] + hy + 2.5 * lk.hk) if pose["head"] < -20 else lowest
+        self.cy = -lowest - pose["lift"] + pose["rest"]
+
+    def foot(self, name):
+        px, py = self.legs[name]
+        fx, fy = rot(0, self.lk.leg, self.pose[name])
+        return px + fx, py + fy + 0.45
+
+    def mouth(self):
+        """The front of the mouth: units forward of the body's centre, and down from the ground line."""
+        lk = self.lk
+        mx = (9 + (MOUTH[0] - 9) * lk.muzzle) * lk.hk
+        x, y = rot(mx, MOUTH[1] * lk.hk, self.pose["head"])
+        return self.nk[0] + x, self.cy + self.nk[1] + y
+
+
+def _planted(pose, grown, tilt):
+    """pose tilted nose-down by tilt degrees, its front legs reaching forward to stay on the ground."""
+    p = dict(pose, body=tilt)
+    if not tilt:
+        return p
+    lay = Layout(dict(p, head=0.0), grown)
+    floor = lay.foot("nr")[1]
+    reach = (floor - 0.45 - lay.legs["nf"][1]) / lay.lk.leg
+    ang = math.degrees(math.acos(max(-1.0, min(1.0, reach))))
+    p["nf"], p["ff"] = ang, ang + 2
+    return p
+
+
+TILTS = (0, -4, -8, -12)                     # nose-down tilts tried; past these it steps closer instead
+REACH_KEYS = ("body", "ff", "nf", "fr", "nr", "fdy", "rdy", "lift", "rest")   # what the reach depends on
+
+
+@lru_cache(maxsize=512)
+def _reach(key, grown, tx, ty):
+    """The tilt, front legs and head angle that bring the mouth to the height ty, near tx, with the least
+    strain: a head hanging about straight down, little tilt. What is left over in x is made up by a small
+    step (dx). Returns (body, ff, nf, head, how far short in x)."""
+    pose = dict(STAND, **dict(zip(REACH_KEYS, key)))
+    best = None
+    for tilt in TILTS:
+        p = _planted(pose, grown, tilt)
+        for head in range(10, -126, -3):
+            mx, my = Layout(dict(p, head=head), grown).mouth()
+            cost = 1.5 * abs(my - ty) + 0.25 * abs(tx - mx) + 0.02 * abs(head + 85) + 0.1 * abs(tilt)
+            if best is None or cost < best[0]:
+                best = (cost, tilt, p["ff"], p["nf"], head, tx - mx)
+    return best[1:]
+
+
+def aimed(pose, grown):
+    """pose with its mouth brought to (ax, ay), as far as aim says (0 to 1); its head is on top of that."""
+    w = max(0.0, min(1.0, pose.get("aim", 0.0)))
+    if w <= 0:
+        return pose
+    key = tuple(round(pose[k]) for k in REACH_KEYS)
+    tilt, ff, nf, head, short = _reach(key, round(grown, 2), round(pose["ax"], 1), round(pose["ay"], 1))
+    p = dict(pose)
+    p["body"] = lerp(pose["body"], pose["body"] + tilt, w)
+    p["ff"], p["nf"] = lerp(pose["ff"], ff, w), lerp(pose["nf"], nf, w)
+    p["head"] = pose["head"] + lerp(STAND["head"], head, w)
+    p["dx"] = pose["dx"] + w * max(-10.0, min(10.0, short))
+    return p
+
+
+def mouth_at(pose, grown):
+    """Where the mouth of a posed dog is drawn: units from the body's centre (with its nudge) forward, and
+    down from the ground line."""
+    p = aimed(pose, grown)
+    mx, my = Layout(p, grown).mouth()
+    return mx + p["dx"], my
+
+
+@lru_cache(maxsize=16)
+def chin_on_paws(grown):
+    """Where a lying dog's chin rests: on its front paws."""
+    fx, fy = Layout(DOWN, grown).foot("nf")
+    return {"aim": 1.0, "ax": fx - 1.5, "ay": -2.2}
 
 
 def draw(pose, face, ppu, grown, coat):
     """The dog alone, facing right, as an RGBA picture ppu pixels a unit whose ground line is ORIGIN_Y units
     down, and the place of its body's centre in that picture (in units). It is drawn as pixel art at
     ppu pixels a unit, or at PIXEL and scaled up without smoothing when ppu is more than that."""
-    lk = Look(grown)
+    pose = aimed(pose, grown)
+    lay = Layout(pose, grown)
+    lk = lay.lk
     hk, bl, bd = round(lk.hk, 2), round(lk.bl, 2), round(lk.bd, 2)
     art = round(min(ppu, PIXEL), 2)
     hi = art * SS
     a = pose["body"]
-
-    # where everything is, relative to the body's centre
-    def at(pt, dy=0.0):
-        x, y = rot(pt[0], pt[1] + dy, a)
-        return x, y
-
-    sh, hp = at(lk.shoulder, pose["fdy"]), at(lk.hip, pose["rdy"])
-    sh_far, hp_far = (sh[0] + 2.4, sh[1] - 0.8), (hp[0] + 2.4, hp[1] - 0.8)
-    nk, tl = at(lk.neck), at(lk.tail)
-    legs = {"ff": sh_far, "nf": sh, "fr": hp_far, "nr": hp}
-
-    def foot(name):
-        px, py = legs[name]
-        fx, fy = rot(0, lk.leg, pose[name])
-        return px + fx, py + fy + 0.45
-
-    # how far down the lowest part reaches, so the dog stands on the ground
-    half_h = math.hypot(lk.rx * math.sin(math.radians(a)), lk.ry * math.cos(math.radians(a)))
-    lowest = max([half_h] + [foot(n)[1] for n in legs])
-    hx, hy = rot(3 * lk.hk, 0, pose["head"])
-    lowest = max(lowest, nk[1] + hy + 2.5 * lk.hk) if pose["head"] < -20 else lowest
-    cy = -lowest - pose["lift"] + pose["rest"]
+    legs, nk, tl, cy = lay.legs, lay.nk, lay.tl, lay.cy
+    breath = round(max(0.0, min(1.0, pose.get("breath", 0.0))) * 2) / 2    # a pixel or so: in, half, full
+    chest = round(bd * (1 + 0.06 * breath), 3)
+    rise = rot(0, -9 * (chest - bd), a)       # the body grows upward from its belly, not both ways
 
     W, H = round(LAYER_W * art), round(LAYER_H * art)
     layer = Image.new("L", (W * SS, H * SS), 0)
@@ -628,7 +730,7 @@ def draw(pose, face, ppu, grown, coat):
     put(leg_part(hi, leg_len, leg_w * 0.95, False, True, FAR_LEGS), *legs["ff"], pose["ff"])
     put(leg_part(hi, leg_len, leg_w * 0.95, True, True, FAR_LEGS), *legs["fr"], pose["fr"])
     put(tail_part(hi, round(lk.tail_len, 1)), *tl, pose["tail"] + a)
-    put(body_part(hi, bl, bd), 0, 0, a)
+    put(body_part(hi, bl, chest), rise[0], rise[1], a)
     put(leg_part(hi, leg_len, leg_w, True, False, REAR), *legs["nr"], pose["nr"])
     raised = pose["nf"] > 100 and pose["body"] < 50
     if not raised:
@@ -660,4 +762,4 @@ def draw(pose, face, ppu, grown, coat):
     layer = paint(_pixels(layer), coat)
     if ppu > art:
         layer = layer.resize((max(1, round(LAYER_W * ppu)), max(1, round(LAYER_H * ppu))), Image.Resampling.NEAREST)
-    return layer, (ox, oy)
+    return layer, (ox - pose.get("dx", 0.0), oy)

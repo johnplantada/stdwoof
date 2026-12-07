@@ -16,7 +16,7 @@ from functools import lru_cache
 
 from PIL import Image, ImageChops, ImageDraw
 
-from . import brain, dog, learned
+from . import brain, dog, learned, motion
 
 GROUND = 88            # where feet stand, in units from the top
 FLOOR = 60             # where the wall meets the floor
@@ -381,15 +381,23 @@ def _x(share, w, k):
     return MARGIN * k + share * (w - 2 * MARGIN * k)
 
 
-def _bowl(d, w, k, full):
-    bx = _x(brain.BOWL_X, w, k)
+KIBBLE = (176, 112, 62)
+
+
+def _bowl(d, w, k, full, nudge=0.0):
+    """The bowl and the food in it. Its front is drawn by _bowl_front: after the dog, when its nose is in."""
+    bx = _x(brain.BOWL_X, w, k) + nudge
     _shadow(d, bx + 0.6 * k, (GROUND + 0.6) * k, 8.4 * k, 1.5 * k, 64)
     if full > 0:
         d.ellipse([bx - 6 * k, (GROUND - 4.6) * k, bx + 6 * k, (GROUND - 1.6) * k], fill=(140, 86, 48))
         for i in range(int(6 * full)):
             ox = ((i * 7) % 9 - 4) * k
             d.ellipse([bx + ox - 1.4 * k, (GROUND - 5.2 - full) * k, bx + ox + 1.4 * k, (GROUND - 3.2 - full) * k],
-                      fill=(176, 112, 62))
+                      fill=KIBBLE)
+
+
+def _bowl_front(d, w, k, nudge=0.0):
+    bx = _x(brain.BOWL_X, w, k) + nudge
     d.polygon([(bx - 7.5 * k, (GROUND - 3.6) * k), (bx + 7.5 * k, (GROUND - 3.6) * k), (bx + 6 * k, (GROUND + 0.8) * k),
                (bx - 6 * k, (GROUND + 0.8) * k)], fill=(66, 122, 180))
     d.rectangle([bx - 6.2 * k, (GROUND - 0.4) * k, bx + 6.2 * k, (GROUND + 0.8) * k], fill=(48, 94, 146))
@@ -738,6 +746,38 @@ def _scrolled(strip, w, offset):
     return out
 
 
+BALL_R = 2.4           # the ball's radius, in units
+
+
+def _ball(d, b, w, k):
+    """The ball: its shadow shrinking as it flies, squashed for a moment when it lands, and turning as it
+    rolls (a seam goes round), lit from above."""
+    r = BALL_R * k
+    bx = _x(b.x, w, k)
+    far = 1 / (1 + max(0.0, b.y) / 20)
+    _shadow(d, bx, (GROUND + 0.2) * k, r * 1.15 * far, r * 0.45 * far + 0.5, int(80 * far))
+    sq = getattr(b, "squash", 0.0)
+    rx, ry = r * (1 + 0.3 * sq), r * (1 - 0.3 * sq)
+    cy = GROUND * k - ry - max(0.0, b.y) * k
+    d.ellipse([bx - rx, cy - ry, bx + rx, cy + ry], fill=dog.BALL, outline=(150, 40, 30))
+    turn = getattr(b, "roll", 0.0) * (w - 2 * MARGIN * k) / r          # how far round it has gone, in radians
+    sx, sy = math.cos(turn), math.sin(turn)
+    d.line([(bx + sx * rx * 0.8, cy + sy * ry * 0.8), (bx - sx * rx * 0.25, cy - sy * ry * 0.25)],
+           fill=(252, 226, 200), width=max(1, round(0.7 * k)))
+    d.ellipse([bx - rx * 0.55, cy - ry * 0.65, bx - rx * 0.15, cy - ry * 0.25], fill=(248, 136, 112))
+
+
+def _kibble(d, w, k, t, face):
+    """Now and then a piece of food hops out of the bowl, away from the dog's nose."""
+    ph = (t % 1.3) / 0.6
+    if ph >= 1:
+        return
+    bx = _x(brain.BOWL_X, w, k)
+    x = bx + face * (3 + 7 * ph) * k
+    y = (GROUND - 1 - (3.5 + 10 * ph - 13.5 * ph * ph)) * k
+    d.ellipse([x - 0.9 * k, y - 0.7 * k, x + 0.9 * k, y + 0.7 * k], fill=KIBBLE)
+
+
 def _heart(d, x, y, r, a):
     c = (232, 84, 104, a)
     d.ellipse([x - r, y - r * 0.6, x, y + r * 0.4], fill=c)
@@ -793,6 +833,28 @@ def frame(pet, now, t, w, h, moving, hud=False, bubble=None):
     return small.resize((small.width * n, small.height * n), Image.Resampling.NEAREST).crop((0, 0, w, h))
 
 
+def _pace(pet, moving, walking):
+    """How near its full speed the dog is going, 0 to 1, or True when it just goes (out on a walk)."""
+    if walking:
+        return True
+    if not moving:
+        return False
+    top = brain.SPEED.get(pet.act.name)
+    if not top or not hasattr(pet, "v"):
+        return True
+    return max(0.3, min(1.0, abs(pet.v) / top))
+
+
+def _moved(pet, pose, t, moving, walking, w, k, q):
+    """The pose carried on from the last frame's (see motion.py): kept with the dog, not saved."""
+    m = getattr(pet, "_motion", None)
+    if m is None:
+        m = pet._motion = motion.Motion()
+    what = (pet.act.name, pet.act.t0, bool(moving or walking), pet.act.data.get("stage"))
+    speed = 0.0 if walking else abs(getattr(pet, "v", 0.0)) * (w - 2 * MARGIN * k) / q
+    return m.apply(pose, what, t, speed)
+
+
 def _frame(pet, now, t, w, h, moving, hud=False, bubble=None):
     k = h / 100
     hour = time.localtime(now).tm_hour
@@ -814,10 +876,15 @@ def _frame(pet, now, t, w, h, moving, hud=False, bubble=None):
         if cyc:
             _cycle(im, *cyc[:2], t, cyc[2])
     d = ImageDraw.Draw(im, "RGBA")
+    at_bowl = not walking and pet.act.name in ("eat", "sneak")
+    nudge = 0.0
     if not walking:
         eating = pet.act.name in ("go-eat", "eat")
         full = 1.0 if pet.act.name == "go-eat" else max(0.0, 1 - pet.act.age(now) / pet.act.seconds) if eating else 0.0
-        _bowl(d, w, k, full)
+        nudge = 0.35 * k * max(0.0, math.sin(t * 13)) if at_bowl else 0.0      # it rocks as the dog laps
+        _bowl(d, w, k, full, nudge)
+        if not at_bowl:
+            _bowl_front(d, w, k)
 
     s = dog_size(pet)
     q = k * s
@@ -828,17 +895,24 @@ def _frame(pet, now, t, w, h, moving, hud=False, bubble=None):
         pose, face = dog.learned_pose(pet.act.data["thing"], pet.act.age(now), t)
     else:
         carrying = pet.act.name == "fetch" and pet.act.data.get("stage") == "bring"
-        pose, face = dog.pose_for(pet.act.name, pet.act.age(now), t, moving or walking, ball=carrying)
+        pose, face = dog.pose_for(pet.act.name, pet.act.age(now), t, _pace(pet, moving, walking), ball=carrying,
+                                  grown=pet.grown())
+    px, _ = where(pet, w, h)
+    if at_bowl and pose["aim"] > 0:       # the mouth goes into the bowl, below its rim
+        pose = dict(pose, ax=(_x(brain.BOWL_X, w, k) - px) * pet.face / q, ay=-2.2 / s)
+    pose = _moved(pet, pose, t, moving, walking, w, k, q)
     layer, (ox, oy) = dog.draw(pose, face, q, pet.grown(), pet.seed % len(dog.COATS))
+    step = (dog.LAYER_W / 2 - ox) * q     # how far it has stepped forward to reach something
     if pet.face < 0 and not walking:      # out on a walk it always heads the way the ground goes by
         from PIL import ImageOps
         layer = ImageOps.mirror(layer)
         ox = dog.LAYER_W - ox
-    px, _ = where(pet, w, h)
+        step = -step
     lx, ly = round(px - ox * q), round(GROUND * k - dog.ORIGIN_Y * q)
     shadow_w = 17 * q * (0.7 if pose["roll"] else 1.0)
     lift = max(0.0, pose["lift"]) * q
-    d.ellipse([px - shadow_w, GROUND * k - 2 * q + lift * 0.05, px + shadow_w, GROUND * k + 2 * q],
+    sx = px + step
+    d.ellipse([sx - shadow_w, GROUND * k - 2 * q + lift * 0.05, sx + shadow_w, GROUND * k + 2 * q],
               fill=(40, 24, 10, max(30, int(70 - lift * 2))))
     if walking:                                       # the lead, up to your hand
         lk = dog.Look(pet.grown())                    # from the collar, up and back to you, with a little slack
@@ -849,14 +923,16 @@ def _frame(pet, now, t, w, h, moving, hud=False, bubble=None):
         d.line(line, fill=(196, 62, 52, 255), width=max(1, round(0.6 * k)))
 
     im.paste(layer, (lx, ly), layer)
+    if at_bowl:                           # the bowl's near side hides the muzzle
+        _bowl_front(d, w, k, nudge)
+        if pet.act.name == "eat":
+            _kibble(d, w, k, t, -pet.face)
     if pet.asleep() and abs(pet.x - brain.BED_X) < 0.03:
         front = bed_front(w, h)
         im.paste(front, (0, 0), front)
 
     if pet.ball and not walking:
-        bx = _x(pet.ball[0], w, k)
-        by = (GROUND - 2.3 - pet.ball[1] * 30) * k
-        d.ellipse([bx - 2.4 * k, by - 2.4 * k, bx + 2.4 * k, by + 2.4 * k], fill=dog.BALL, outline=(150, 40, 30))
+        _ball(d, pet.ball, w, k)
 
     head_x, head_y = head(pet, w, h)
     if pet.asleep():
