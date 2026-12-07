@@ -340,7 +340,8 @@ class Game:
             shown = self.chat[-(C - 6):]
             self.row(r, f" {fg(ACCENT)}{BOLD}›{RESET} {fg(INK)}{shown}{ESC}[7m {RESET}")
         elif self.show_who:
-            who = self.memory.personality or f"{p.name} is still finding out who they are."
+            who = (p.canine.nature() + "  · "
+                   + (self.memory.personality or f"{p.name} is still finding out who they are."))
             if p.learned and p.learned.things:
                 does, goes = p.learned.names("ability"), p.learned.names("place")
                 who += (f"  · Taught themself: {', '.join(does) or 'nothing yet'}"
@@ -659,7 +660,8 @@ class Game:
             p = self.pet
             journal.write("state", doing=p.act.name, mood=p.mood(), hunger=round(p.hunger), energy=round(p.energy),
                           happy=round(p.happy), arousal=round(p.canine.level(now), 3), feeling=p.canine.urge(p, now),
-                          x=round(p.x, 3), mind=self.mind.state, waiting=p.intent)
+                          x=round(p.x, 3), mind=self.mind.state, waiting=p.intent,
+                          traits={k: round(v, 3) for k, v in p.canine.traits.items()})
 
     def save(self):
         brain.save(self.pet, self.now())
