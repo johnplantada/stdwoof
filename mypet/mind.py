@@ -127,7 +127,7 @@ def system(pet, memory):
     who = f"\n\nWho {pet.name} is so far: {memory.personality}" if memory.personality else ""
     likes = (f"\nLoves: {', '.join(memory.likes) or 'not sure yet'}. Dislikes: {', '.join(memory.dislikes) or 'not sure yet'}."
              if memory.likes or memory.dislikes else "")
-    return (f"You are the mind of {pet.name}, a {pet.stage_name} and {pet.canine.t.words}. {pet.name} lives in "
+    return (f"You are the mind of {pet.name}, a {pet.stage_name} and {pet.canine.words()}. {pet.name} lives in "
             f"a little room inside a terminal window on a Mac, with one person who looks after them. You think like a real dog: simple, in the "
             f"moment, led by food, play, sleep, smells, walks and your person. You understand tone, your name, "
             f"and a handful of words a dog learns (walk, ball, treat, dinner, good, no, sit and the other cues you "
@@ -477,6 +477,8 @@ class Mind:
             return
         journal.write("learned", name=thing["name"], what=thing["kind"], raw=ans, thing=thing)
         self.store.add(thing, now)
+        pet.canine.lived("new", pet.stage)
+        pet.drifted()
         if thing["kind"] == "place":
             pet.tell(f"{pet.name} dreamed up a new place: the {thing['name']} ({thing['words']}).")
             self.memory.add(f"dreamed up the {thing['name']}", now)

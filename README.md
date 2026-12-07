@@ -4,7 +4,8 @@ A Bernese mountain dog puppy that lives in your terminal, in pixel art. It walks
 walks, grows up, and learns tricks through a training plan. Its mind is Claude Haiku: it decides
 what the dog wants to do, thinks out loud in little bubbles, remembers its days, grows a personality,
 and takes in what you say to it the way a dog would. When it longs for something it cannot do yet, it
-teaches itself: a new thing to do, or a new place to go.
+teaches itself: a new thing to do, or a new place to go. And how you live with it slowly changes what
+kind of dog it is.
 
 ```bash
 ./pet
@@ -181,9 +182,40 @@ It learns at most 3 new things a day (`MY_PET_LEARN_PER_DAY` changes that), and 
 counts, so the cost stays bounded: at most a few extra calls a day. Press `i` to see what it has taught
 itself.
 
+## Who it becomes
+
+Every puppy starts as the same Bernese. How you live with it slowly moves four traits, and they change
+what it does, with or without its mind:
+
+| Trait | Goes up with | When high | When low |
+|---|---|---|---|
+| Playful | fetch | wants to play more, and asks you to | not much for games |
+| Curious | walks, and each new thing it teaches itself | sniffs about and explores more | a homebody |
+| Steady | training and petting | harder to stir up, quicker to settle | easily worked up |
+| Clingy | time going by; everything you do with it brings it down | wants to be near you, lonelier when you are away | happy in its own company |
+
+- Playful, curious and steady fade when nothing feeds them, halving their distance to a low resting
+  point in a week. Clingy creeps up over about five days and each thing you do together pulls it down.
+- A puppy changes fastest, a young dog at 0.65 of that and a grown dog at 0.4, so its early days count
+  most (after the socialisation period in Scott & Fuller 1965).
+- The same thing again within a minute counts half as much each time, so mashing a key does little.
+- Time away counts in full, however long: its needs stop moving after 18 hours, but a month away
+  changes the dog more than a day does.
+- A trait scales its feeling by at most 1.5 times either way, and how easily the dog is stirred by at
+  most 1.35 times. The gap between thoughts and the hourly cap do not move, so drift cannot raise the
+  cost past the cap. It makes no calls of its own.
+
+When a trait goes well past the middle the dog says so once ("Biscuit has become more playful than
+most."), and its mind is told. `i` shows all four at any time, from 0 to 100 with 50 the breed as it comes
+("playful 62 · curious 45 · steady 46 · clingy 50"), before what its mind says of it. The same numbers
+are in `pet.json` under `nature` and in the journal every half minute. The traits and every rate are my choices, not measurements: in a
+simulation, an ordinary day (two meals, a game, a walk, some petting and training) keeps a dog near
+the middle; four games of fetch a day mark a puppy as playful in about a week; a puppy that is only
+fed is marked clingy in about a week. A dog saved before this starts at the middle.
+
 ## Files
 
-Your dog lives in `~/.my-pet/` (`MY_PET_HOME` moves it): `pet.json` for its body and training,
+Your dog lives in `~/.my-pet/` (`MY_PET_HOME` moves it): `pet.json` for its body, training and nature,
 `memory.json` for what it remembers and who it is, `learned.json` for what it has taught itself,
 `settings.json` for the settings.
 `./pet --new` adopts a new puppy and keeps the old files as `.old`. Only one window can have your pet
@@ -192,7 +224,7 @@ open at a time.
 | File | What is in it |
 |---|---|
 | `mypet/brain.py` | Needs, what the dog does, training, saving. Draws nothing. |
-| `mypet/canine.py` | The lower brain: when to think, how stirred up it is, its feelings, its naps. |
+| `mypet/canine.py` | The lower brain: when to think, how stirred up it is, its feelings, its naps, and how it drifts. |
 | `mypet/mind.py` | The questions to Haiku, and the memory. |
 | `mypet/settings.py` | The settings file: model, limits, mind on or off. |
 | `mypet/learned.py` | The dog language: what Haiku may write, the checker, and the store. |
@@ -223,7 +255,7 @@ open at a time.
   every stage, keys and clicks, and teaching itself with a stand-in for Claude: the checker, the daily
   limit, learning in a nap and doing an ability, visiting a place, and drawing every kind; and the
   lower brain: no chain of thoughts from its own doings, the cooldown, habituation, a puppy against a
-  grown dog, the hourly cap, napping, and going over memories asleep; and the screen: where the bubble goes, the meters, and clicks (45 tests, with the settings file and screen). The whole game has run in a pretend terminal, both as
+  grown dog, the hourly cap, napping, and going over memories asleep; and the screen: where the bubble goes, the meters, and clicks; and drift, over simulated days (59 tests in all). The whole game has run in a pretend terminal, both as
   Ghostty and as a plain terminal, and quit cleanly.
 - The mind has answered for real through `claude -p`. Those timings (2.6 to 4.1 seconds) were with
   the setup stripped out; with your full setup one call took 8.9 seconds.
@@ -231,6 +263,8 @@ open at a time.
   down, rump up, paws scraping back and forth, dirt flying) in 12.6 seconds for $0.0112, and a beach
   (waves, shells, sun, clouds, birds) in 8.2 seconds for $0.0053; a chat about the mountains took 6.6
   seconds and $0.0102. Both passed the checker unchanged. One run each, so these are not averages.
+- Drift has only run in tests and a simulation of days. No real dog has drifted yet, and the rates are
+  first guesses.
 - The lower brain has not run with real Haiku yet; the rates above are from a simulation.
 - The new screen (bubble, meters, two bottom lines) was seen working in a real Ghostty 1.4 window on 6 December 2026. Nobody has lived with the dog for a day yet. The rest
   time, session counts and how fast needs change are first guesses.

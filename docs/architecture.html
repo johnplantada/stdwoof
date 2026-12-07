@@ -267,6 +267,8 @@ td.c, th.c { text-align: center; white-space: nowrap; }
   </figure>
   <h3>What stirs the dog</h3>
   <p>Only things you do: food, play, a walk, touch, talk, training. Each adds to its arousal, which then halves every 45 seconds. The same thing again within a minute counts for half as much each time, so petting it over and over does not make it think over and over. Its own acts never stir it, so it cannot think itself into a loop.</p>
+  <h3>Drift</h3>
+  <p>The breed is where the dog starts. Each thing you do with it also nudges one of four traits kept in <code>canine.py</code>: playful (fetch), curious (walks, and new things it teaches itself), steady (training and petting) and clingy (time going by raises it, your company lowers it). What nothing feeds fades over a week. A puppy changes fastest and a grown dog slowest. The traits scale its feelings by up to 1.5 times and how easily it is stirred by up to 1.35 times, so the same day leads two dogs to do different things. Drift never calls Claude, and the gap between thoughts and the hourly cap do not move. When a trait goes well past the middle, the dog says so once and the system prompt says how this one has turned out.</p>
   <h3>Sleep</h3>
   <p>Left alone for five minutes after an awake bout of 25 to 45 minutes, it gets drowsy and naps for 15 to 35 minutes. While it sleeps, the mind may make one of two other calls: work out something it wished to learn, or go over its memories.</p>
 </section>
@@ -291,7 +293,7 @@ td.c, th.c { text-align: center; white-space: nowrap; }
   <div class="tablewrap">
     <table>
       <tr><th>In the prompt</th><th class="c">What next</th><th class="c">What you said</th><th>Notes</th></tr>
-      <tr><td>Who the dog is: breed, temperament, how a dog thinks</td><td class="c yes">yes</td><td class="c yes">yes</td><td>The system prompt.</td></tr>
+      <tr><td>Who the dog is: breed, temperament, how this one has turned out, how a dog thinks</td><td class="c yes">yes</td><td class="c yes">yes</td><td>The system prompt.</td></tr>
       <tr><td>Personality, likes and dislikes</td><td class="c yes">yes</td><td class="c yes">yes</td><td>Only after the first reflection.</td></tr>
       <tr><td>Time of day, mood, what it is doing</td><td class="c yes">yes</td><td class="c yes">yes</td><td></td></tr>
       <tr><td>Strongest feeling, hunger, energy, happiness</td><td class="c yes">yes</td><td class="c yes">yes</td><td></td></tr>

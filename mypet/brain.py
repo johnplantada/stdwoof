@@ -326,6 +326,13 @@ class Pet:
     def stir(self, kind, now):
         """Its person did something with it. Only this, never its own doings, stirs it to think."""
         self.canine.stir(kind, now, self.stage)
+        self.drifted()
+
+    def drifted(self):
+        """Say so when how it has been lived with has made it a different dog."""
+        for trait, value, words in self.canine.became():
+            journal.write("drift", trait=trait, value=round(value, 3), became=words, traits=self.canine.keep()["traits"])
+            self.tell(f"{self.name} has become {words}.")
 
     # ------------------------------------------------------------ its mind ----
 
@@ -625,6 +632,8 @@ class Pet:
         """Move on dt seconds: needs, what it is doing, where it is going."""
         dt = max(0.0, min(dt, 1.0))
         self.needs(dt)
+        self.canine.passed(dt, self.stage)
+        self.drifted()
         if self.bubble and now >= self.bubble[2]:
             self.bubble = None
         if self.later and now >= self.later[1]:
@@ -770,6 +779,8 @@ class Pet:
         r = self.rng.random()
         if urge == "care" and r < 0.3:            # a Bernese leans on its person
             self.want("cuddle", "", now)
+        elif urge == "play" and r < 0.3:
+            self.want("invite-play", "", now)
         elif urge == "rest" and r < 0.4:
             self.start("lie", now, self.rng.uniform(8, 15))
         elif urge == "seeking" and r < 0.3:
@@ -792,13 +803,13 @@ class Pet:
         return {"name": self.name, "born": self.born, "seed": self.seed, "growth": round(self.growth, 2),
                 "hunger": round(self.hunger, 2), "energy": round(self.energy, 2), "happy": round(self.happy, 2),
                 "training": self.training, "rest_until": self.rest_until, "focus": self.focus,
-                "stats": self.stats, "last_seen": now, "asleep": self.asleep()}
+                "stats": self.stats, "last_seen": now, "asleep": self.asleep(), "nature": self.canine.keep()}
 
     @classmethod
     def from_dict(cls, d, plan, now):
         p = cls(d["name"], plan, now=d["born"], seed=d["seed"])
         p.rng = random.Random(p.seed ^ int(now))
-        p.canine = canine.Canine(canine.BERNESE, now, random.Random(p.seed ^ int(now) ^ 1))
+        p.canine = canine.Canine(canine.BERNESE, now, random.Random(p.seed ^ int(now) ^ 1), kept=d.get("nature"))
         for k in ("growth", "hunger", "energy", "happy"):
             setattr(p, k, float(d.get(k, getattr(p, k))))
         p.stats.update(d.get("stats", {}))
@@ -817,6 +828,8 @@ class Pet:
         s = max(0.0, min(seconds, AWAY_CAP))
         if s <= 0:
             return
+        self.canine.passed(seconds, self.stage)      # all of it: a month away changes it more than a day
+        self.drifted()
         self.hunger = clamp(self.hunger + HUNGER_PER_S * s)
         self.energy = clamp(self.energy + REST_PER_S * s * (0.6 if was_asleep else 0.35) - TIRE_PER_S * s)
         self.happy = clamp(self.happy - GLOOM_PER_S * s * 0.6, lo=25)   # it missed you, but it does not despair

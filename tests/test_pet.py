@@ -352,6 +352,98 @@ class Learning(unittest.TestCase):
         self.assertLess(worst, 0.05)
 
 
+class Drift(unittest.TestCase):
+    """Who the dog becomes: how it is lived with slowly moves its traits (canine.py)."""
+
+    DAY = 86400.0
+
+    def days(self, c, n, stage, **each_day):
+        """Live n days, with each kind of thing done so many times a day, well apart."""
+        t = 0.0
+        for _ in range(n):
+            for kind, times in each_day.items():
+                for _ in range(times):
+                    t += 600
+                    c.stir(kind, t, stage)
+            c.passed(self.DAY, stage)
+            t += self.DAY
+        return c
+
+    def test_the_breed_as_it_comes_changes_nothing(self):
+        c = canine.Canine(canine.BERNESE, 0)
+        self.assertEqual(set(c.traits.values()), {0.5})
+        self.assertEqual([c.lean(k, 1.5) for k in c.traits], [1.0] * 4)
+        self.assertEqual(c.words(), canine.BERNESE.words)
+        self.assertAlmostEqual(c.stir("play", 0), canine.STIR["play"] * canine.BERNESE.reactivity)
+
+    def test_a_puppy_played_with_grows_playful_and_one_left_alone_grows_clingy(self):
+        played = self.days(canine.Canine(canine.BERNESE, 0), 14, 0, play=3, food=2, touch=3)
+        alone = self.days(canine.Canine(canine.BERNESE, 0), 21, 0)
+        self.assertGreater(played.traits["playful"], canine.HIGH)
+        self.assertLess(alone.traits["playful"], canine.LOW)
+        self.assertGreater(alone.traits["clingy"], canine.HIGH)
+        self.assertLess(played.traits["clingy"], alone.traits["clingy"] - 0.2)
+        self.assertIn("playful", [k for k, _, _ in played.became()])
+        self.assertEqual(played.became(), [])                     # said once, not again
+        self.assertIn("more playful than most", played.words())
+        self.assertEqual({k for k, _, _ in alone.became()}, {"playful", "curious", "steady", "clingy"})
+        self.assertIn("clingy", alone.words())
+
+    def test_a_grown_dog_changes_more_slowly_than_a_puppy(self):
+        pup = self.days(canine.Canine(canine.BERNESE, 0), 5, 0, walk=2)
+        old = self.days(canine.Canine(canine.BERNESE, 0), 5, 2, walk=2)
+        self.assertGreater(pup.traits["curious"], old.traits["curious"])
+        self.assertGreater(old.traits["curious"], 0.5)
+
+    def test_petting_it_over_and_over_counts_for_little(self):
+        spaced, spammed = canine.Canine(canine.BERNESE, 0), canine.Canine(canine.BERNESE, 0)
+        for i in range(40):
+            spaced.stir("touch", i * 600.0, 0)
+            spammed.stir("touch", i * 1.0, 0)
+        self.assertGreater(spaced.traits["steady"], 0.6)
+        self.assertLess(spammed.traits["steady"], 0.53)
+
+    def test_traits_scale_feelings_and_stirring_within_bounds(self):
+        p = brain.Pet("Biscuit", PLAN, now=0, seed=7)
+        base = p.canine.feelings(p, 0)
+        p.canine.traits.update(playful=1.0, steady=1.0)
+        self.assertAlmostEqual(p.canine.feelings(p, 0)["play"], base["play"] * canine.FEEL)
+        self.assertAlmostEqual(p.canine.stir("walk", 0, 2, person=False),
+                               canine.STIR["walk"] * canine.BERNESE.reactivity / canine.STIRS)
+        for extreme in (0.0, 1.0):                                # however far it drifts, they stay in [0, 1]
+            c = canine.Canine(canine.BERNESE, 0, kept={"traits": dict.fromkeys(canine.DRIFT, extreme)})
+            self.days(c, 30, 0, play=20, walk=20, train=20, touch=20)
+            self.assertTrue(all(0.0 <= v <= 1.0 for v in c.traits.values()))
+
+    def test_the_dog_says_so_once_and_it_is_kept_with_the_dog(self):
+        p = brain.Pet("Biscuit", PLAN, now=0, seed=8)
+        t = 0.0
+        for _ in range(14):
+            for _ in range(3):
+                t += 3600
+                p.energy, p.hunger = 90, 30
+                p.play(t)
+                p.act = brain.Act("idle", t, 1.0)
+            p.away(18 * brain.HOUR)
+        self.assertEqual(p.canine.nature().split(" · ")[0], f"playful {round(p.canine.traits['playful'] * 100)}")
+        said = [n for n in p.news if "has become" in n]
+        self.assertEqual(said.count("Biscuit has become more playful than most."), 1)
+        d = json.loads(json.dumps(p.to_dict(t)))
+        q = brain.Pet.from_dict(d, PLAN, t)
+        self.assertAlmostEqual(q.canine.traits["playful"], p.canine.traits["playful"], places=5)
+        self.assertEqual(q.canine.marked, p.canine.marked)
+        self.assertNotIn("has become", " ".join(q.news))          # loading it does not say it again
+        day, month = (brain.Pet.from_dict(dict(d, last_seen=t - gone), PLAN, t).canine.traits
+                      for gone in (86400, 30 * 86400))
+        self.assertLess(month["playful"], day["playful"] - 0.1)   # a month away changes it more than a day
+        self.assertGreater(month["clingy"], day["clingy"] + 0.1)
+        del d["nature"]                                           # a dog saved before drift is the breed as it comes
+        self.assertEqual(brain.Pet.from_dict(d, PLAN, t).canine.traits["playful"], 0.5)
+        d["nature"] = {"traits": {"playful": "nan", "clingy": 7}, "marked": {"playful": 9}}
+        r = brain.Pet.from_dict(d, PLAN, t).canine
+        self.assertEqual((r.traits["playful"], r.traits["clingy"], r.marked["playful"]), (0.5, 1.0, 0))
+
+
 class LowerBrain(unittest.TestCase):
     """When the dog thinks: its lower brain (canine.py) decides, with a Bernese temperament."""
 
@@ -393,7 +485,9 @@ class LowerBrain(unittest.TestCase):
         first = c.stir("touch", 0)
         again = [c.stir("touch", t) for t in (5, 10, 15)]
         self.assertLess(again[-1], first / 4)
-        self.assertAlmostEqual(c.stir("touch", 200), first)
+        fresh = first / c.lean("steady", canine.STIRS)       # the petting has made it a touch steadier
+        self.assertAlmostEqual(c.stir("touch", 200), fresh)
+        self.assertLess(fresh, first)
 
     def test_a_puppy_is_stirred_more_and_thinks_sooner(self):
         pup, old = canine.Canine(canine.BERNESE, 0), canine.Canine(canine.BERNESE, 0)
