@@ -3,6 +3,9 @@
 frame() makes one picture of the moment, w by h pixels. The room and the park are drawn once for a
 size and an hour and kept; each frame only adds the dog, the ball and the little effects (Zs while it
 sleeps, hearts when it is petted). The scene is 100 units tall, whatever its size in pixels.
+
+It is pixel art: everything is drawn small, about ART_K pixels a unit, and scaled up by a whole number
+without smoothing, so the room, the park and the dog share one grid of pixels.
 """
 
 import math
@@ -16,6 +19,7 @@ from . import brain, dog
 GROUND = 88            # where feet stand, in units from the top
 FLOOR = 60             # where the wall meets the floor
 MARGIN = 10            # units kept clear at each side of the room
+ART_K = 2.0            # pixels a unit the scene is drawn at, before it is scaled up
 
 
 def sky(hour):
@@ -94,8 +98,8 @@ def room(w, h, hour):
 
     # the bed
     bx = _x(brain.BED_X, w, k)
-    d.ellipse([bx - 20 * k, (GROUND - 9) * k, bx + 20 * k, (GROUND + 4) * k], fill=(78, 92, 140))
-    d.ellipse([bx - 16 * k, (GROUND - 6) * k, bx + 16 * k, (GROUND + 2) * k], fill=(122, 140, 196))
+    d.ellipse([bx - 26 * k, (GROUND - 9) * k, bx + 26 * k, (GROUND + 4) * k], fill=(78, 92, 140))
+    d.ellipse([bx - 22 * k, (GROUND - 6) * k, bx + 22 * k, (GROUND + 2) * k], fill=(122, 140, 196))
     return im
 
 
@@ -106,8 +110,8 @@ def bed_front(w, h):
     im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
     bx = _x(brain.BED_X, w, k)
-    d.chord([bx - 20 * k, (GROUND - 9) * k, bx + 20 * k, (GROUND + 4) * k], 20, 160, fill=(78, 92, 140))
-    d.chord([bx - 18 * k, (GROUND - 6) * k, bx + 18 * k, (GROUND + 3.4) * k], 40, 140, fill=(98, 114, 166))
+    d.chord([bx - 26 * k, (GROUND - 9) * k, bx + 26 * k, (GROUND + 4) * k], 20, 160, fill=(78, 92, 140))
+    d.chord([bx - 24 * k, (GROUND - 6) * k, bx + 24 * k, (GROUND + 3.4) * k], 40, 140, fill=(98, 114, 166))
     return im
 
 
@@ -198,8 +202,21 @@ def where(pet, w, h):
     return x, x / w
 
 
+def pixel(h):
+    """How many screen pixels each pixel of the art takes, for a picture h pixels tall."""
+    return max(1, round(h / (100 * ART_K)))
+
+
 def frame(pet, now, t, w, h, moving):
-    """The whole picture of this moment, as an RGB image w by h."""
+    """The whole picture of this moment, as an RGB image w by h: drawn small and scaled up."""
+    n = pixel(h)
+    if n == 1:
+        return _frame(pet, now, t, w, h, moving)
+    small = _frame(pet, now, t, -(-w // n), -(-h // n), moving)
+    return small.resize((small.width * n, small.height * n), Image.Resampling.NEAREST).crop((0, 0, w, h))
+
+
+def _frame(pet, now, t, w, h, moving):
     k = h / 100
     hour = time.localtime(now).tm_hour
     walking = pet.act.name == "walk"
@@ -236,14 +253,14 @@ def frame(pet, now, t, w, h, moving):
     lift = max(0.0, pose["lift"]) * q
     d.ellipse([px - shadow_w, GROUND * k - 2 * q + lift * 0.05, px + shadow_w, GROUND * k + 2 * q],
               fill=(40, 24, 10, max(30, int(70 - lift * 2))))
+    if walking:                                       # the lead, up to your hand
+        nx = px + 11 * q * pet.face                   # from the collar, behind the dog
+        d.line([(nx, (GROUND - 24 * s) * k), (w, 18 * k)], fill=(170, 40, 40, 255), width=max(1, round(0.8 * k)))
+
     im.paste(layer, (lx, ly), layer)
     if pet.asleep() and abs(pet.x - brain.BED_X) < 0.03:
         front = bed_front(w, h)
         im.paste(front, (0, 0), front)
-
-    if walking:                                       # the lead, up to your hand
-        nx = px + 14 * q * pet.face
-        d.line([(nx, (GROUND - 30 * s) * k), (w, 18 * k)], fill=(170, 40, 40, 255), width=max(1, round(0.8 * k)))
 
     if pet.ball and not walking:
         bx = _x(pet.ball[0], w, k)
