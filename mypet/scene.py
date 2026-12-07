@@ -750,12 +750,13 @@ def _zed(d, x, y, s, a, w):
     d.line([(x, y), (x + s, y), (x, y + s), (x + s, y + s)], fill=c, width=w)
 
 
-DOG_K = 1.3            # how much larger than the first drawing the dog is shown
+PUPPY_K, GROWN_K = 0.8, 1.0   # how large the dog is drawn, against its parts' own sizes in units
 
 
 def dog_size(pet):
-    """How large the dog is drawn: a puppy is about two thirds of a grown dog."""
-    return (0.62 + 0.38 * pet.grown()) * DOG_K
+    """How large the dog is drawn. A grown dog is only a quarter larger than a puppy, so it still stands
+    well under half the room's height and leaves the room around it to be seen."""
+    return PUPPY_K + (GROWN_K - PUPPY_K) * pet.grown()
 
 
 def head(pet, w, h):
