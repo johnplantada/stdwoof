@@ -334,6 +334,7 @@ class Game:
             p.sleep(now)
         elif key == "t":
             p.train(now)
+            self.save()                    # a session is worth keeping at once
         elif key == " ":
             p.pet(now)
         elif key == "i":
@@ -437,7 +438,8 @@ def run(pet, memory, the_mind, speed, mode):
     old = termios.tcgetattr(fd)
     game = Game(pet, memory, the_mind, out, fd, mode, speed)
     signal.signal(signal.SIGWINCH, lambda *_: setattr(game, "resized", True))
-    signal.signal(signal.SIGTERM, lambda *_: setattr(game, "quit", True))
+    for sig in (signal.SIGTERM, signal.SIGHUP):   # SIGHUP: the terminal window was closed
+        signal.signal(sig, lambda *_: setattr(game, "quit", True))
     try:
         tty.setraw(fd)
         out.write(f"{ESC}[?1049h{ESC}[?25l{ESC}[?1000h{ESC}[?1006h".encode())
@@ -452,6 +454,9 @@ def run(pet, memory, the_mind, speed, mode):
                 r, _, _ = select.select([fd], [], [], wait)
                 if r:
                     data = os.read(fd, 4096)
+                    if not data:           # the terminal has gone away
+                        game.quit = True
+                        break
                     for k in keys(data):
                         if isinstance(k, tuple):
                             game.click(k[1], k[2])
@@ -465,12 +470,14 @@ def run(pet, memory, the_mind, speed, mode):
             if not game.quit:
                 game.draw()
     finally:
-        out.write((f"\x1b_Ga=d,d=A,q=2\x1b\\" if mode == "kitty" else "").encode())
-        out.write(f"{ESC}[?1006l{ESC}[?1000l{ESC}[?25h{ESC}[?1049l".encode())
-        out.flush()
-        termios.tcsetattr(fd, termios.TCSADRAIN, old)
-        game.save()
-        the_mind.memory.save()
+        game.save()                        # first, so a closed window cannot stop it
+        try:
+            out.write((f"\x1b_Ga=d,d=A,q=2\x1b\\" if mode == "kitty" else "").encode())
+            out.write(f"{ESC}[?1006l{ESC}[?1000l{ESC}[?25h{ESC}[?1049l".encode())
+            out.flush()
+            termios.tcsetattr(fd, termios.TCSADRAIN, old)
+        except (OSError, termios.error):
+            pass                           # no terminal left to put back
 
 
 def main(argv=None):
@@ -514,7 +521,10 @@ def main(argv=None):
         the_mind.state, the_mind.reason = "absent", "turned off"
     mode = "blocks" if a.blocks else graphics(os.environ)
     run(pet, memory, the_mind, a.speed, mode)
-    print(f"{pet.name} will be here when you come back.")
+    try:
+        print(f"{pet.name} will be here when you come back.", flush=True)
+    except OSError:
+        pass
 
 
 if __name__ == "__main__":
