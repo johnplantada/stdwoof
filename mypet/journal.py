@@ -32,8 +32,9 @@ game starts. Every line has a time ("t") and a kind; the rest depends on the kin
   greet                  its person came back: how long apart, how strong the greeting, the bond
   said                   a line of talk kept
   personality            who the dog has become, after going over its memories
+  drift                  a trait of the dog's has become marked: which, how far, and in what words
   mind                   the mind turned on or off, or giving up
-  state                  every half minute: needs, arousal, strongest feeling, what it is doing
+  state                  every half minute: needs, arousal, strongest feeling, traits, what it is doing
   screen.*               every line of the side panel (thinks, says, news, you, mind, error)
 
 Nothing is written until open() is called, so the tests leave no files. MY_PET_LOG=0 turns it off.

@@ -11,6 +11,8 @@ import unittest
 import json
 import stat
 
+from PIL import ImageChops
+
 from mypet import brain, canine, episodes, journal, learn, learned, main, mind, nose, scene, settings
 
 PLAN = brain.load_plan(brain.PLAN_FILE)
@@ -106,6 +108,17 @@ class Training(unittest.TestCase):
         self.assertNotIn("Play dead", self.p.open_tricks())
         self.p.growth = 120
         self.assertIn("Play dead", self.p.open_tricks())
+
+    def test_growing_up_takes_days_however_much_it_plays(self):
+        day = time.mktime((2026, 12, 7, 9, 0, 0, 0, 0, -1))
+        for i in range(100):                       # a hundred games of fetch in one morning
+            self.p.grow(1.0, day + i * 60)
+        self.assertEqual(self.p.growth, brain.GROW_PER_DAY)
+        self.p.grow(2.0, day + 86400)              # the next day it grows again
+        self.assertEqual(self.p.growth, brain.GROW_PER_DAY + 2.0)
+        kept = brain.Pet.from_dict(self.p.to_dict(day + 86400), PLAN, day + 86400)
+        kept.grow(brain.GROW_PER_DAY, day + 86400)  # and what it grew today is remembered when it is saved
+        self.assertEqual(kept.growth, 2 * brain.GROW_PER_DAY)
 
     def test_show_off_needs_level_two(self):
         self.assertFalse(self.p.show_off("Sit", 0))
@@ -392,6 +405,129 @@ class Learning(unittest.TestCase):
         self.assertLess(worst, 0.05)
 
 
+class Drift(unittest.TestCase):
+    """Who the dog becomes: how it is lived with slowly moves its traits (canine.py)."""
+
+    DAY = 86400.0
+
+    def days(self, c, n, stage, **each_day):
+        """Live n days, with each kind of thing done so many times a day, well apart."""
+        t = 0.0
+        for _ in range(n):
+            for kind, times in each_day.items():
+                for _ in range(times):
+                    t += 600
+                    c.stir(kind, t, stage)
+            c.traits.passed(self.DAY, stage)
+            t += self.DAY
+        return c
+
+    # Rewritten in the merge with the branch's traits: main's four drift traits (playful, curious, steady,
+    # clingy) are now canine.Traits' playful, boldness, reactivity (the other way) and separation. A plain
+    # canine.Canine has middle-of-the-road Traits (all 0.5), which stands in for main's "breed as it comes".
+
+    def test_the_breed_as_it_comes_changes_nothing(self):
+        c = canine.Canine(canine.BERNESE, 0)
+        self.assertEqual({getattr(c.traits, n) for n in canine.Traits.NAMES}, {0.5})
+        self.assertEqual([c.traits.lean(n) for n in ("playful", "boldness", "separation")], [1.0] * 3)
+        self.assertEqual(c.traits.marks(), [])
+        self.assertNotIn("turned out", c.traits.words())
+        self.assertAlmostEqual(c.stir("play", 0), canine.STIR["play"] * canine.BERNESE.reactivity)
+
+    def test_a_puppy_played_with_grows_playful_and_one_left_alone_grows_clingy(self):
+        played = self.days(canine.Canine(canine.BERNESE, 0), 14, 0, play=3, food=2, touch=3).traits
+        alone = self.days(canine.Canine(canine.BERNESE, 0), 21, 0).traits
+        self.assertGreater(played.playful, canine.HIGH)
+        self.assertLess(alone.playful, canine.LOW)
+        self.assertGreater(alone.separation, canine.HIGH)
+        self.assertLess(played.separation, alone.separation - 0.2)
+        self.assertIn("playful", [k for k, _, _ in played.became()])
+        self.assertEqual(played.became(), [])                     # said once, not again
+        self.assertIn("more playful than most", played.words())
+        self.assertEqual({k for k, _, _ in alone.became()}, {"playful", "boldness", "reactivity", "separation"})
+        self.assertIn("clingy", alone.words())
+
+    def test_a_grown_dog_changes_more_slowly_than_a_puppy(self):
+        pup = self.days(canine.Canine(canine.BERNESE, 0), 5, 0, walk=2)
+        old = self.days(canine.Canine(canine.BERNESE, 0), 5, 2, walk=2)
+        self.assertGreater(pup.traits.boldness, old.traits.boldness)
+        self.assertGreater(old.traits.boldness, 0.5)
+
+    def test_petting_it_over_and_over_counts_for_little(self):
+        spaced, spammed = canine.Canine(canine.BERNESE, 0), canine.Canine(canine.BERNESE, 0)
+        for i in range(40):
+            spaced.stir("touch", i * 600.0, 0)
+            spammed.stir("touch", i * 1.0, 0)
+        self.assertLess(spaced.traits.reactivity, 0.4)            # steadier
+        self.assertGreater(spammed.traits.reactivity, 0.47)
+
+    def test_time_pulls_back_toward_where_this_dog_was_born(self):
+        a, b = canine.Traits(playful=0.8), canine.Traits(playful=0.4)
+        for t in (a, b):
+            t.passed(200 * self.DAY, 2)
+        self.assertAlmostEqual(a.playful, 0.6, places=2)          # its own set point: born less 0.2
+        self.assertAlmostEqual(b.playful, 0.2, places=2)
+
+    def test_traits_scale_feelings_and_stirring_within_bounds(self):
+        p = brain.Pet("Biscuit", PLAN, now=0, seed=7)
+        base, lean = p.canine.feelings(p, 0), p.traits.lean("playful")
+        p.traits.playful, p.traits.reactivity = 0.95, 0.05
+        self.assertAlmostEqual(p.canine.feelings(p, 0)["play"], base["play"] / lean * canine.FEEL ** 0.9)
+        self.assertAlmostEqual(p.canine.stir("walk", 0, 2, person=False),
+                               canine.STIR["walk"] * canine.BERNESE.reactivity * (0.75 + 0.5 * 0.05))
+        for extreme in canine.TRAIT_RANGE:                        # however far it drifts, they stay in range
+            c = canine.Canine(canine.BERNESE, 0, traits=canine.Traits(*[extreme] * 4, 20, extreme, extreme))
+            self.days(c, 30, 0, play=20, walk=20, train=20, touch=20)
+            self.assertTrue(all(canine.TRAIT_RANGE[0] <= getattr(c.traits, n) <= canine.TRAIT_RANGE[1]
+                                for n in canine.Traits.NAMES))
+
+    def test_the_dog_says_so_once_and_it_is_kept_with_the_dog(self):
+        p = brain.Pet("Biscuit", PLAN, now=0, seed=8)
+        p.traits.playful = 0.5
+        p.traits.mark_quietly()
+        t = 0.0
+        for _ in range(14):
+            for _ in range(3):
+                t += 3600
+                p.energy, p.hunger = 90, 30
+                p.play(t)
+                p.act = brain.Act("idle", t, 1.0)
+            p.away(18 * brain.HOUR)
+        self.assertEqual(p.traits.nature().split(" · ")[0], f"playful {round(p.traits.playful * 100)}")
+        said = [n for n in p.news if "has become" in n]
+        self.assertEqual(said.count("Biscuit has become more playful than most."), 1)
+        d = json.loads(json.dumps(p.to_dict(t)))
+        q = brain.Pet.from_dict(d, PLAN, t)
+        self.assertAlmostEqual(q.traits.playful, p.traits.playful, places=3)
+        self.assertEqual(q.traits.marked, p.traits.marked)
+        self.assertNotIn("has become", " ".join(q.news))          # loading it does not say it again
+        day, month = (brain.Pet.from_dict(dict(d, last_seen=t - gone), PLAN, t).traits
+                      for gone in (86400, 30 * 86400))
+        self.assertLess(month.playful, day.playful - 0.1)         # a month away changes it more than a day
+        self.assertGreater(month.separation, day.separation + 0.1)
+
+    def test_a_file_from_the_four_trait_drift_loads_and_keeps_how_far_it_moved(self):
+        p = brain.Pet("Biscuit", PLAN, now=0, seed=9)
+        d = json.loads(json.dumps(p.to_dict(0)))
+        del d["traits"]
+        born = canine.Traits.seeded(9)
+        d["nature"] = {"traits": {"playful": 0.8, "curious": 0.6, "steady": 0.7, "clingy": 0.4},
+                       "marked": {"playful": 1, "curious": 0, "steady": 1, "clingy": 0}}
+        r = brain.Pet.from_dict(d, PLAN, 0).traits
+        self.assertAlmostEqual(r.playful, min(0.95, born.playful + 0.3))
+        self.assertAlmostEqual(r.boldness, born.boldness + 0.1)
+        self.assertAlmostEqual(r.reactivity, born.reactivity - 0.2)    # steadier is less reactive
+        self.assertAlmostEqual(r.separation, born.separation - 0.1)
+        self.assertEqual((r.marked["playful"], r.marked["reactivity"]), (1, -1))
+        d["nature"] = {"traits": {"playful": "nan", "clingy": 7}, "marked": {"playful": 9}}   # nonsense
+        r = brain.Pet.from_dict(d, PLAN, 0).traits
+        self.assertEqual(r.playful, born.playful)
+        self.assertEqual(r.separation, min(0.95, born.separation + 0.5))
+        self.assertIn(r.marked["playful"], (-1, 0, 1))
+        del d["nature"]                                           # a file with neither: the traits its seed gives
+        self.assertEqual(brain.Pet.from_dict(d, PLAN, 0).traits.to_dict(), born.to_dict())
+
+
 class LowerBrain(unittest.TestCase):
     """When the dog thinks: its lower brain (canine.py) decides, with a Bernese temperament."""
 
@@ -433,7 +569,9 @@ class LowerBrain(unittest.TestCase):
         first = c.stir("touch", 0)
         again = [c.stir("touch", t) for t in (5, 10, 15)]
         self.assertLess(again[-1], first / 4)
-        self.assertAlmostEqual(c.stir("touch", 200), first)
+        steadier = c.reactive()              # the petting has made it a touch steadier (less reactive)
+        self.assertAlmostEqual(c.stir("touch", 200), first * steadier)
+        self.assertLess(steadier, 1.0)
 
     def test_a_puppy_is_stirred_more_and_thinks_sooner(self):
         pup, old = canine.Canine(canine.BERNESE, 0), canine.Canine(canine.BERNESE, 0)
@@ -1304,7 +1442,8 @@ class Attachment(unittest.TestCase):
                 json.dump(old, f)
             q = brain.load(PLAN, 10, d)
             self.assertGreater(q.bond, brain.BOND_START + 0.2)       # grown from what it has had
-            self.assertEqual(q.traits.separation, canine.Traits.seeded(224).separation)
+            # Changed in the merge with main's drift: ten seconds away now fade it a hair toward its set point
+            self.assertAlmostEqual(q.traits.separation, canine.Traits.seeded(224).separation, places=4)
 
     def test_a_dog_that_minds_being_left_misses_you_more(self):
         easy, pining = grown_pet(225, happy=70), grown_pet(225, happy=70)
@@ -1449,6 +1588,19 @@ class Drawing(unittest.TestCase):
                     for age in (0.2, 1.0, 2.5, 4.5):
                         scene.frame(p, age, age, 712, 190, False)
         self.assertLess(worst, 0.05)
+
+    def test_stars_and_sea_cycle_their_colours(self):
+        p = brain.Pet("Biscuit", PLAN, now=0, seed=12)
+        night = time.mktime((2026, 12, 7, 23, 0, 0, 0, 0, -1))
+        p.act = brain.Act("idle", 0, 5.0)
+        a, b = (scene.frame(p, night, t, 712, 190, False) for t in (1.0, 1.4))
+        window = scene._window_box(712, 1.9)
+        self.assertIsNotNone(ImageChops.difference(a, b).crop(window).getbbox())
+        self.assertIsNone(ImageChops.difference(a, b).crop((0, 0, window[0], 100)).getbbox())   # the wall holds still
+        p.act = brain.Act("visit", 0, 12.0, thing=learned.check(BEACH))
+        a, b = (scene.frame(p, 2.0, t, 712, 190, True) for t in (2.0, 2.15))
+        sea = ImageChops.difference(a, b).crop((0, round(58 * 1.9), 712, round(64 * 1.9)))
+        self.assertIsNotNone(sea.getbbox())
 
     def test_half_blocks_fill_the_band(self):
         p = brain.Pet("Biscuit", PLAN, now=0, seed=12)

@@ -267,6 +267,8 @@ td.c, th.c { text-align: center; white-space: nowrap; }
   </figure>
   <h3>What stirs the dog</h3>
   <p>Only things you do: food, play, a walk, touch, talk, training. Each adds to its arousal, which then halves every 45 seconds. The same thing again within a minute counts for half as much each time, so petting it over and over does not make it think over and over. Its own acts never stir it, so it cannot think itself into a loop.</p>
+  <h3>Drift</h3>
+  <p>The breed is where the dog starts, and each dog also draws its own traits from its seed (<code>canine.Traits</code>): reactivity, sociability, boldness, food against praise, how much it minds being left, how playful it is, and how many words it could learn. How you live with it moves them: fetch makes it more playful, walks and new things it teaches itself bolder (more curious), training and petting steadier (less reactive), and your company makes it mind being left less while time alone raises it. Without what feeds them, playful, boldness and steadiness fade over about a week toward a resting point set from where that dog was born; sociability and food against praise move only slowly and do not fade. A puppy changes fastest and a grown dog slowest. The traits scale its feelings by up to 1.5 times and how easily it is stirred by 0.75 to 1.25 times, so the same day leads two dogs to do different things. Drift never calls Claude, and the gap between thoughts and the hourly cap do not move. When a trait goes well past the middle, the dog says so once; <code>i</code> and the description of who it has become show it, but its thoughts are not told.</p>
   <h3>Sleep</h3>
   <p>Left alone for five minutes after an awake bout of 25 to 45 minutes, it gets drowsy and naps for 15 to 35 minutes. While it sleeps, the mind may make one of two other calls: work out something it wished to learn, or go over its memories.</p>
 </section>
@@ -291,7 +293,7 @@ td.c, th.c { text-align: center; white-space: nowrap; }
   <div class="tablewrap">
     <table>
       <tr><th>In the prompt</th><th class="c">What next</th><th class="c">What you said</th><th>Notes</th></tr>
-      <tr><td>Who the dog is: breed, temperament, how a dog thinks</td><td class="c yes">yes</td><td class="c yes">yes</td><td>The system prompt.</td></tr>
+      <tr><td>Who the dog is: breed, temperament, how this one has turned out, how a dog thinks</td><td class="c yes">yes</td><td class="c yes">yes</td><td>The system prompt.</td></tr>
       <tr><td>Personality, likes and dislikes</td><td class="c yes">yes</td><td class="c yes">yes</td><td>Only after the first reflection.</td></tr>
       <tr><td>Time of day, mood, what it is doing</td><td class="c yes">yes</td><td class="c yes">yes</td><td></td></tr>
       <tr><td>Strongest feeling, hunger, energy, happiness</td><td class="c yes">yes</td><td class="c yes">yes</td><td></td></tr>
@@ -428,7 +430,7 @@ td.c, th.c { text-align: center; white-space: nowrap; }
   <div class="tablewrap">
     <table>
       <tr><th>File</th><th>Holds</th><th>Written by</th></tr>
-      <tr><td><code>pet.json</code></td><td>The dog: name, needs, growth, training levels, what it was doing.</td><td><code>brain.save()</code>, every 30 s and on quit.</td></tr>
+      <tr><td><code>pet.json</code></td><td>The dog: name, needs, growth (and how much of today's 18 it has used), training levels, what it was doing.</td><td><code>brain.save()</code>, every 30 s and on quit.</td></tr>
       <tr><td><code>memory.json</code></td><td>Up to 40 memories, the last 8 lines said, personality, likes and dislikes.</td><td><code>Memory.save()</code>, with the dog.</td></tr>
       <tr><td><code>learned.json</code></td><td>Abilities and places it taught itself, and how many it learned each day.</td><td><code>Store.save()</code>, when it learns.</td></tr>
       <tr><td><code>settings.json</code></td><td>Model, thoughts an hour, new things a day, and the other choices on the settings screen.</td><td><code>Settings.save()</code>, when you change one.</td></tr>

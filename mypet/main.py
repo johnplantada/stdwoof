@@ -33,7 +33,7 @@ import zlib
 
 from PIL import Image
 
-from . import brain, journal, learned, mind, scene, settings
+from . import brain, canine, journal, learned, mind, scene, settings
 
 FPS = 15
 MAX_PX_H = 260                # the picture is never drawn taller than this; the terminal scales it up
@@ -346,7 +346,11 @@ class Game:
             self.row(r, f" {fg(ACCENT)}{BOLD}›{RESET} {fg(INK)}{shown}{ESC}[7m {RESET}")
         elif self.show_who:
             who = self.memory.personality or f"{p.name} is still finding out who they are."
+            marks = p.traits.marks()      # who how it has been lived with has made it, in plain words
+            if marks:
+                who += f"  · Has become {' and '.join(marks)}"
             who += f"  · Bond {p.bond:.2f}  · Knows: " + ", ".join(f"{w} {s:.2f}" for w, s in self.known_words())
+            who += "  · " + p.traits.nature()
             if p.learned and p.learned.things:
                 does, goes = p.learned.names("ability"), p.learned.names("place")
                 who += (f"  · Taught themself: {', '.join(does) or 'nothing yet'}"
@@ -685,7 +689,8 @@ class Game:
             p = self.pet
             journal.write("state", doing=p.act.name, mood=p.mood(), hunger=round(p.hunger), energy=round(p.energy),
                           happy=round(p.happy), arousal=round(p.canine.level(now), 3), feeling=p.canine.urge(p, now),
-                          x=round(p.x, 3), mind=self.mind.state, waiting=p.intent)
+                          x=round(p.x, 3), mind=self.mind.state, waiting=p.intent,
+                          traits={n: round(getattr(p.traits, n), 3) for n in canine.Traits.NAMES})
 
     def save(self):
         brain.save(self.pet, self.now())

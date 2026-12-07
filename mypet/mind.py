@@ -651,6 +651,8 @@ class Mind:
             return
         journal.write("learned", name=thing["name"], what=thing["kind"], raw=ans, thing=thing)
         self.store.add(thing, now)
+        pet.traits.lived("new", pet.stage)        # something new: it grows a little bolder
+        pet.drifted()
         if thing["kind"] == "place":
             pet.tell(f"{pet.name} dreamed up a new place: the {thing['name']} ({thing['words']}).")
             self.memory.add(f"dreamed up the {thing['name']}", now, feel=0.6, who="itself")

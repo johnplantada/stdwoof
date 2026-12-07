@@ -7,7 +7,7 @@ the words it has learned, and the tone of your voice. It notices whether you are
 remembers what happened (and forgets, slowly), and greets you when you come back. Claude Haiku narrates: it puts the dog's state
 into little thought bubbles, hears the tone of what you say to it, and describes who the dog has become. Now and
 then the dog longs for something new that grows out of what it already knows, and teaches itself: a
-new thing to do, or a new place to go.
+new thing to do, or a new place to go. And how you live with it slowly changes what kind of dog it is.
 
 ```bash
 ./pet
@@ -92,6 +92,12 @@ at once and is saved in `~/.my-pet/settings.json`; the name is saved with the do
 An environment variable (`MY_PET_MODEL`, `MY_PET_THOUGHTS_PER_HOUR`, `MY_PET_LEARN_PER_DAY`) wins over the
 file for that run, and the screen shows the setting as set by it. `--no-mind` turns the mind off for one
 run; turning it on in Settings brings it back.
+
+## Growing up
+
+The dog grows with what you do together: each meal, walk, game of fetch, training session and visit
+to a place it taught itself. It grows by at most 18 a day, however much you play, so a puppy becomes
+a young dog (40) after two or three days and a grown dog (120) after about a week.
 
 ## Training
 
@@ -265,18 +271,62 @@ One fixed rule is kept: at night (10 pm to 6 am, by your clock) a dog with less 
 bed, so its day follows yours.
 Each choice and its reasons are written to the journal (`decide`).
 
-### Its own traits
+### Its own traits, and who it becomes
 
 Each dog draws its own traits from its seed, on top of the Bernese temperament: reactivity,
-sociability, boldness, food against praise, how much it minds being left, and how many words it could
-ever learn. A Bernese leans
-sociable. The vocabulary is long-tailed: most dogs could learn a few dozen words at most, and about
-one in a few hundred over 150 (after Fugazza et al. 2021). The traits change the drives (a sociable dog
-cuddles more, a food-minded one begs sooner, a reactive one is stirred more) and drift slowly with
-what happens: petting makes it a little more social, play and walks a little bolder. A puppy is
-shaped about three times as fast. They are kept in `pet.json`; an older file gets the traits its seed
-gives (one from before separation distress keeps its other traits and gets that one from its seed).
-The vocabulary capacity is how many words it can ever hold (see What you say).
+sociability, boldness, food against praise, how much it minds being left, how playful it is, and how
+many words it could ever learn. A Bernese leans sociable. The vocabulary is long-tailed: most dogs
+could learn a few dozen words at most, and about one in a few hundred over 150 (after Fugazza et al.
+2021); it never changes. The traits change the drives (a sociable dog cuddles more, a food-minded one
+begs sooner, a reactive one is stirred more and settles more slowly, a playful one wants to play more,
+a bold one sniffs about and explores more, one that minds being left wants you more and is lonelier
+when you are away).
+
+The breed and the seed are where a dog starts, not who it ends up. How you live with it moves its
+traits, with or without its mind:
+
+| Trait | Goes up with | Goes down with | When high | When low |
+|---|---|---|---|---|
+| Playful | fetch | time without play | more playful than most | not much for games |
+| Boldness (curious) | walks, each new thing it teaches itself, a little with play | time without them | nosy and keen to explore | a homebody |
+| Reactivity | time without training or petting | training and petting (it grows steady) | easily worked up | steady and hard to rattle |
+| Minds being left | time going by | everything you do with it | clingy, never far from their person | happy in their own company |
+| Sociability | petting, play and talk, slowly | | | |
+| Food against praise | food (up), petting and training (down), slowly | | | |
+
+- Playful, boldness and reactivity fade when nothing feeds them, halving their distance to a resting
+  point in a week; minds being left creeps up, halving its distance in about five days. Each resting
+  point is set from where this dog was born (0.2 below it for playful and boldness, 0.2 above for
+  reactivity, 0.4 above for minds being left), so a dog left alone drifts to a duller version of
+  itself, not to the same dog as every other. Sociability and food against praise move only a little
+  at a time and do not fade: dog personality is fairly stable but not fixed (Fratkin et al. 2013).
+- A puppy changes fastest, a young dog at 0.65 of that and a grown dog at 0.4, so its early days count
+  most (after the socialisation period in Scott & Fuller 1965).
+- The same thing again within a minute counts half as much each time, so mashing a key does little.
+- Time away counts in full, however long: its needs stop moving after 18 hours, but a month away
+  changes the dog more than a day does.
+- Every trait stays between 0.05 and 0.95. Playful, boldness and minds being left scale a feeling by at
+  most 1.5 times either way; reactivity makes the dog 0.75 to 1.25 times as stirred, and as slow to
+  settle. The gap between thoughts and the hourly cap do not move, so drift cannot raise the cost past
+  the cap. It makes no calls of its own.
+
+When playful, boldness, reactivity or minds being left goes well past the middle (above 0.65 or below
+0.35), the dog says so once ("Biscuit has become more playful than most."). A dog born that way is not
+told it became so. `i` shows what it has become and all six traits from 0 to 100 ("playful 62 · bold
+45 · easily stirred 46 · sociable 66 · minds being left 50 · food over praise 50"), and when its mind
+describes who it has become, it is told the same. Narration is not: its thoughts never carry who it has
+become. The traits are kept in `pet.json` under `traits` and written to the journal every half minute.
+
+The traits and every rate are my choices, not measurements. In a simulation of a dog born at the
+middle, with things done ten minutes apart: four weeks of ordinary days (two meals, a game, a walk,
+three pettings and two lessons) left every trait within 0.1 of the middle, puppy or grown; four games
+of fetch a day marked a puppy as playful on day 5; a puppy that was only fed was marked clingy on day 7.
+
+An older `pet.json` loads: one with no traits gets the ones its seed gives (one from before separation
+distress or playful keeps its other traits and gets those from its seed), and one saved with the
+earlier four-trait drift (`nature`: playful, curious, steady, clingy) keeps how far each had moved from
+the middle, on top of its seeded traits: curious as boldness, steady as reactivity the other way,
+clingy as minds being left.
 
 ### When it thinks
 
@@ -396,7 +446,7 @@ open at a time.
 | File | What is in it |
 |---|---|
 | `mypet/brain.py` | Needs, what the dog does, training, saving. Draws nothing. |
-| `mypet/canine.py` | The lower brain: what it does next, its traits, when to think, how stirred up it is, its feelings, its naps. |
+| `mypet/canine.py` | The lower brain: what it does next, its traits and how they drift, when to think, how stirred up it is, its feelings, its naps. |
 | `mypet/learn.py` | Learning by reward: what predicts what, and so the words it knows. |
 | `mypet/nose.py` | The scent map: what the room smells of, where, how new it is to the dog. |
 | `mypet/episodes.py` | What it remembers: records of what happened, fading, firmed up in sleep. |
@@ -433,7 +483,11 @@ open at a time.
   grown dog, the hourly cap, napping, and going over memories asleep; and the screen: where the bubble goes, the meters, and clicks; and choosing in code: the value formula, boredom, needs winning
   without a special rule, moving between behaviours when left alone, living without a mind, wishes
   that must be grounded, chat that cannot pick a want; and traits: seeded, long-tailed vocabulary,
-  drift, saving and old files; and learning: cues sharing what they predict and fading, "walk" sending it
+  slow drift, saving and old files; and drift over simulated days: a puppy played with growing playful
+  and one left alone growing clingy, a grown dog changing more slowly, petting over and over counting
+  for little, fading toward where the dog was born, traits scaling feelings and stirring within bounds,
+  saying so once and keeping it in `pet.json`, and a file from the earlier four-trait drift loading;
+  and growing up taking days however much it plays; and the stars and sea cycling their colours; and learning: cues sharing what they predict and fading, "walk" sending it
   to the door after pairings, a new puppy knowing only its name, the sentence reaching only the tone
   call, a stern "no" learned, the vocabulary cap, chat with no mind, extinction and faster relearning,
   spaced against massed tries, praise close to food, rewarding what it chose, old save files, and the
@@ -446,7 +500,7 @@ open at a time.
   record alone, remembering with no mind; the bond and greeting: stronger with time apart (levelling
   off) and with the bond, the greeting on a key and on opening the game, the bond growing from good
   things and falling with a scolding, saving and old files, separation distress; and the new acts drawn
-  (115 tests in all, about 15 seconds). The whole game ran in a pretend terminal, as Ghostty and as a
+  (132 tests in all, about 16 seconds). The whole game ran in a pretend terminal, as Ghostty and as a
   plain terminal, before the attention, memory and greeting changes; it has not been run again since.
 - The mind has answered for real through `claude -p`. Those timings (2.6 to 4.1 seconds) were with
   the setup stripped out; with your full setup one call took 8.9 seconds.
@@ -454,6 +508,10 @@ open at a time.
   down, rump up, paws scraping back and forth, dirt flying) in 12.6 seconds for $0.0112, and a beach
   (waves, shells, sun, clouds, birds) in 8.2 seconds for $0.0053; a chat about the mountains took 6.6
   seconds and $0.0102. Both passed the checker unchanged. One run each, so these are not averages.
+- Drift has only run in tests and a simulation of days. No real dog has drifted yet, and the rates are
+  first guesses. The two trait systems (each dog's seeded traits, and the four that drifted with how it
+  was lived with) were merged into one on 7 December 2026; the merged rates have run only in tests and
+  that simulation.
 - The lower brain has not run with real Haiku yet; the rates above are from a simulation.
 - The new screen (bubble, meters, two bottom lines) was seen working in a real Ghostty 1.4 window on 6 December 2026. Nobody has lived with the dog for a day yet. The rest
   time, session counts and how fast needs change are first guesses.

@@ -27,6 +27,8 @@ from . import canine, episodes, journal, learn, nose
 # ------------------------------------------------------------------ growing ----
 
 STAGES = (("puppy", 0), ("young dog", 40), ("grown dog", 120))
+GROW_PER_DAY = 18.0        # the most it grows in one day, however much it is played with: a puppy takes
+                           # about a week to grow up, and a young dog comes after two or three days
 STAGE_NAMES = [s for s, _ in STAGES]
 
 
@@ -195,6 +197,7 @@ class Pet:
         self.born = now
         self.seed = random.randrange(1 << 30) if seed is None else seed
         self.growth = 0.0
+        self.grew = ["", 0.0]          # [the day, how much it has grown that day]
         self.hunger, self.energy, self.happy = 30.0, 90.0, 70.0
         self.training = {}             # trick name -> {"strength": 0-1, "best": the most it has been, "tries": n}
         self.rest_until = 0.0
@@ -369,7 +372,7 @@ class Pet:
         self.energy = clamp(self.energy - 1.5)      # per try, a quarter of what a whole session used to cost
         self.hunger = clamp(self.hunger + 0.75)
         self.happy = clamp(self.happy + 1)
-        self.grow(0.4)
+        self.grow(0.4, now)
         return True
 
     def spacing(self, rec, now):
@@ -588,7 +591,7 @@ class Pet:
         self.canine.begin(None, now)
         self.why = {"does": kind, "by": "its person", "drive_words": "", "trigger_words": f"its person ({kind})",
                     "boredom": 0.0}
-        self.drift(kind)
+        self.drifted()
         self.seen_at = max(self.seen_at, now)     # doing something with it is attending to it
 
     # ---------------------------------------------- you: attention, bond, greeting ----
@@ -662,15 +665,12 @@ class Pet:
             self.bond += BOND_RATE * reward * self.bond
         self.bond = round(max(0.0, min(1.0, self.bond)), 4)
 
-    # How each thing its person does pulls its traits: (trait, toward). Design choices: kindness makes it
-    # more social, food pulls it toward food, praise and touch toward praise, play and outings make it bolder.
-    DRIFTS = {"touch": (("sociability", 0.9), ("food_vs_praise", 0.2)), "food": (("food_vs_praise", 0.8),),
-              "play": (("boldness", 0.8), ("sociability", 0.8)), "walk": (("boldness", 0.8),),
-              "talk": (("sociability", 0.8),), "train": (("food_vs_praise", 0.3),)}
-
-    def drift(self, kind):
-        for name, toward in self.DRIFTS.get(kind, ()):
-            self.traits.drift(name, toward, self.stage)
+    def drifted(self):
+        """Say so when how it has been lived with has made it a different dog. Its traits move in
+        canine.Traits: with what its person does (canine.Canine.stir) and with time (step, away)."""
+        for trait, value, words in self.traits.became():
+            journal.write("drift", trait=trait, value=round(value, 3), became=words, traits=self.traits.to_dict())
+            self.tell(f"{self.name} has become {words}.")
 
     # ------------------------------------------------------------ its mind ----
 
@@ -996,7 +996,7 @@ class Pet:
                                  feel=0.3 + 0.4 * self.canine.level(now))
             self.happy = clamp(self.happy + 10)
             self.tell(f"Back from the {thing['name']}. {self.name} is happy and a bit tired.")
-            self.grow(1.5)
+            self.grow(1.5, now)
             self.x = 0.85
             self.start("happy", now, 1.4)
 
@@ -1102,7 +1102,15 @@ class Pet:
             self.tell(f"New trick to train: {name}.")
         self._opened |= now_open
 
-    def grow(self, amount):
+    def grow(self, amount, now):
+        """Grow by amount, but by no more than GROW_PER_DAY in one day of the local calendar."""
+        day = time.strftime("%Y-%m-%d", time.localtime(now))
+        if self.grew[0] != day:
+            self.grew = [day, 0.0]
+        amount = max(0.0, min(amount, GROW_PER_DAY - self.grew[1]))
+        if not amount:
+            return
+        self.grew[1] += amount
         before = self.stage
         self.growth += amount
         if self.stage > before:
@@ -1129,6 +1137,8 @@ class Pet:
         self.assoc.expire(now)
         self._smell(now)
         self._settle(now)
+        self.traits.passed(dt, self.stage)
+        self.drifted()
         if self.bubble and now >= self.bubble[2]:
             self.bubble = None
         if self.later and now >= self.later[1]:
@@ -1196,7 +1206,7 @@ class Pet:
             self.happy = clamp(self.happy + 8)
             self.nose.weaken("food", PLACE_X["bowl"], LICKED, now)
             self.tell(f"{self.name} licks the bowl clean.")
-            self.grow(self.act.data.get("grow", 1.5))
+            self.grow(self.act.data.get("grow", 1.5), now)
             self.start("happy", now, 1.4)
 
     def _go_watch(self, now):
@@ -1269,7 +1279,7 @@ class Pet:
         if self.act.done(now):
             self.happy = clamp(self.happy + 18)
             self.tell(f"Back from the walk. {self.name} is happy and a bit tired.")
-            self.grow(2.0)
+            self.grow(2.0, now)
             self.x = 0.85
             self.nose.lay("park", DOOR_X, LAYS["outing"], now)       # the park comes home on its fur
             self.start("lie", now, 3.0)
@@ -1298,7 +1308,7 @@ class Pet:
                 self.ball = (self.x + 0.035, 0.0)
                 self.face = 1
                 self.happy = clamp(self.happy + 12)
-                self.grow(1.0)
+                self.grow(1.0, now)
                 self.start("happy", now, 1.8)
 
     def choose(self, now):
@@ -1333,7 +1343,7 @@ class Pet:
     # ------------------------------------------------------------ keeping ----
 
     def to_dict(self, now):
-        return {"name": self.name, "born": self.born, "seed": self.seed, "growth": round(self.growth, 2),
+        return {"name": self.name, "born": self.born, "seed": self.seed, "growth": round(self.growth, 2), "grew": self.grew,
                 "hunger": round(self.hunger, 2), "energy": round(self.energy, 2), "happy": round(self.happy, 2),
                 "training": self.training, "rest_until": self.rest_until, "focus": self.focus,
                 "stats": self.stats, "last_seen": now, "asleep": self.asleep(), "traits": self.traits.to_dict(),
@@ -1344,13 +1354,17 @@ class Pet:
     def from_dict(cls, d, plan, now):
         p = cls(d["name"], plan, now=d["born"], seed=d["seed"])
         p.rng = random.Random(p.seed ^ int(now))
-        p.traits = canine.Traits.from_dict(d.get("traits"), p.seed)     # an old file: the traits its seed gives
+        # an old file: the traits its seed gives, moved as far as the old four-trait drift ("nature") had them
+        p.traits = canine.Traits.from_dict(d.get("traits"), p.seed, nature=d.get("nature"))
         p.canine = canine.Canine(canine.BERNESE, now, random.Random(p.seed ^ int(now) ^ 1), p.traits)
         done = d.get("done")
         p.canine.done = {str(k): int(v) for k, v in done.items() if isinstance(v, (int, float))} \
             if isinstance(done, dict) else {}
         for k in ("growth", "hunger", "energy", "happy"):
             setattr(p, k, float(d.get(k, getattr(p, k))))
+        grew = d.get("grew")
+        if isinstance(grew, list) and len(grew) == 2:
+            p.grew = [str(grew[0]), float(grew[1])]
         p.stats.update(d.get("stats", {}))
         p.training = {k: dict(v) for k, v in d.get("training", {}).items() if isinstance(v, dict)}
         for name in list(p.training):
@@ -1383,6 +1397,8 @@ class Pet:
         s = max(0.0, min(seconds, AWAY_CAP))
         if s <= 0:
             return
+        self.traits.passed(seconds, self.stage)      # all of it: a month away changes it more than a day
+        self.drifted()
         self.hunger = clamp(self.hunger + HUNGER_PER_S * s)
         self.energy = clamp(self.energy + REST_PER_S * s * (0.6 if was_asleep else 0.35) - TIRE_PER_S * s)
         # it missed you, but it does not despair: 0.6 of the usual gloom for a middling dog, as before
