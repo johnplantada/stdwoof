@@ -12,6 +12,9 @@ and takes in what you say to it the way a dog would.
 The first time, it sets up a Python environment with Pillow in `.venv` and asks what to call your
 puppy. It is drawn as a real picture in Ghostty (or kitty), and in coloured half-blocks anywhere else.
 
+It needs Python 3.11 or newer, a macOS or Linux terminal, and, for the mind, the `claude` command
+signed in.
+
 ## Keys
 
 | Key | What it does |
@@ -26,7 +29,7 @@ puppy. It is drawn as a real picture in Ghostty (or kitty), and in coloured half
 | space | Pet it. So does a click on the dog. |
 | return | Talk to it. Return again says it; esc lets it go. |
 | `i` | Who your dog has become, in its mind's words. |
-| `q` | Leave. It saves, and time goes on while you are away. |
+| `q` | Leave (so does ctrl-c). It saves, and time goes on while you are away. |
 
 The buttons on the screen can be clicked too.
 
@@ -78,8 +81,20 @@ files as `.old`. Only one window can have your pet open at a time.
 | `mypet/scene.py` | The room, the park, and one finished picture per frame. |
 | `mypet/main.py` | The terminal: frames, keys, clicks, the talk line. |
 | `tests/` | `.venv/bin/python -m unittest discover tests` |
+| `demo/make_video.py` | Makes `demo/my-pet-demo.mp4` from the game's own code, with replayed answers, so it spends nothing. Needs ffmpeg. |
 
-`./pet --speed 20` runs time 20 times faster, for trying things out.
+## Options
+
+| Option | What it does |
+|---|---|
+| `--new` | Adopt a new puppy; the old one is kept as `pet.json.old` and `memory.json.old`. |
+| `--speed 20` | Run time 20 times faster, for trying things out. |
+| `--blocks` | Draw in half-blocks even in Ghostty or kitty. |
+| `--no-mind` | No Claude: the dog lives on its own simple habits. |
+| `--plan FILE` | Use another training plan. |
+| `MY_PET_HOME` | Where the dog's files live (default `~/.my-pet`). |
+| `MY_PET_MODEL` | Which model the mind asks (default `haiku`). |
+| `MY_PET_GRAPHICS` | `kitty` or `blocks`, when the terminal is guessed wrong. |
 
 ## How far it has been checked
 
