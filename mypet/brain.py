@@ -11,6 +11,8 @@ import random
 import time
 import tomllib
 
+from . import canine
+
 # ------------------------------------------------------------------ growing ----
 
 STAGES = (("puppy", 0), ("young dog", 40), ("grown dog", 120))
@@ -137,6 +139,8 @@ class Pet:
         self.last_pet = 0.0
         self.ball = None               # (x, height) of the ball while it is on the floor or in the air
         self.focus = None              # the trick the Train key trains
+        self.canine = canine.Canine(canine.BERNESE, now, random.Random(self.seed))   # below words
+        self.nap_until = None          # when a daytime nap ends; None for a night's sleep
         self._opened = set(self.open_tricks())
         self.refocus()
 
@@ -249,6 +253,7 @@ class Pet:
             news = (f"{self.name} mastered {t['name']}!" if rec["level"] >= top
                     else f"{t['name']} is now level {rec['level']} ({level_name(rec['level'], top)}).")
         self.rest_until = now + self.plan.rest_s
+        self.stir("train", now)
         self.energy = clamp(self.energy - 6)
         self.hunger = clamp(self.hunger + 3)
         self.happy = clamp(self.happy + 3)
@@ -305,6 +310,10 @@ class Pet:
         self.events.append(line)
         del self.events[:-12]
 
+    def stir(self, kind, now):
+        """Its person did something with it. Only this, never its own doings, stirs it to think."""
+        self.canine.stir(kind, now, self.stage)
+
     # ------------------------------------------------------------ its mind ----
 
     def intend(self, want, trick, thought, now, learned=""):
@@ -331,6 +340,7 @@ class Pet:
     def listen(self, now):
         """You are talking to it: it stops, sits and tilts its head while it works out what you mean."""
         self.wake(now)
+        self.stir("talk", now)
         if self.act.name not in BUSY:
             self.to = None
             self.start("listen", now, 8.0)
@@ -493,6 +503,7 @@ class Pet:
         if self.asleep():
             self.start("stretch", now, 1.8)
             self.say("*yawn*", now)
+            self.canine.woke(now)
             return True
         return False
 
@@ -500,6 +511,7 @@ class Pet:
         if self.act.name in ("trick", "eat", "go-eat"):
             return
         self.wake(now)
+        self.stir("food", now)
         if self.hunger < 15:
             self.to = BOWL_X + 0.06
             self.start("sniff-bowl", now, None)
@@ -519,6 +531,7 @@ class Pet:
             self.say("*pant*", now)
             self.tell(f"{self.name} is too tired to play.")
             return
+        self.stir("play", now)
         self.stats["plays"] += 1
         self.start("fetch", now, None, land=self.rng.uniform(0.1, 0.55), stage="air", thrown=now)
 
@@ -530,15 +543,18 @@ class Pet:
             self.start("lie", now, 4.0)
             self.tell(f"{self.name} is too tired for a walk.")
             return
+        self.stir("walk", now)
         self.stats["walks"] += 1
         self.ball = None
         self.start("walk", now, 18.0)
         self.say("!!!", now, 1.5)
         self.tell("Out for a walk.")
 
-    def sleep(self, now):
+    def sleep(self, now, seconds=None):
+        """Off to bed: for a nap of so many seconds, or (None) until it is rested."""
         if self.act.name in ("sleep", "go-bed", "trick") + OUT:
             return
+        self.nap_until = None if seconds is None else now + seconds
         self.to = BED_X
         self.start("go-bed", now, None)
 
@@ -548,6 +564,7 @@ class Pet:
             return
         fresh = min(1.0, (now - self.last_pet) / 20)
         self.last_pet = now
+        self.stir("touch", now)
         self.happy = clamp(self.happy + 6 * fresh)
         if fresh > 0.5:
             self.note(f"{self.name} was petted.")
@@ -668,7 +685,13 @@ class Pet:
             self.start("sleep", now, None)
 
     def _sleep(self, now):
-        if self.energy >= 99 and self.act.age(now) > 30:
+        if self.nap_until is not None:
+            over = now >= self.nap_until
+        else:
+            over = self.energy >= 99 and self.act.age(now) > 30
+        if over:
+            self.nap_until = None
+            self.canine.woke(now)
             self.start("stretch", now, 1.8)
 
     def _walk(self, now):
@@ -715,13 +738,23 @@ class Pet:
         if self.energy < 20 or (night and self.energy < 70):
             self.sleep(now)
             return
+        if self.canine.drowsy(now):
+            self.sleep(now, self.canine.nap_seconds())
+            return
         if self.hunger > 80 and self.rng.random() < 0.5:
             self.to = BOWL_X + 0.06
             self.start("sad", now, 3.0)
             self.say("*whine*", now, 2)
             return
+        urge = self.canine.urge(self, now)
         r = self.rng.random()
-        if r < 0.4:
+        if urge == "care" and r < 0.3:            # a Bernese leans on its person
+            self.want("cuddle", "", now)
+        elif urge == "rest" and r < 0.4:
+            self.start("lie", now, self.rng.uniform(8, 15))
+        elif urge == "seeking" and r < 0.3:
+            self.start("sniff", now, self.rng.uniform(2, 4))
+        elif r < 0.4:
             self.to = self.rng.uniform(0.12, 0.8)
             self.start("wander", now, 14.0)
         elif r < 0.55:
@@ -745,6 +778,7 @@ class Pet:
     def from_dict(cls, d, plan, now):
         p = cls(d["name"], plan, now=d["born"], seed=d["seed"])
         p.rng = random.Random(p.seed ^ int(now))
+        p.canine = canine.Canine(canine.BERNESE, now, random.Random(p.seed ^ int(now) ^ 1))
         for k in ("growth", "hunger", "energy", "happy"):
             setattr(p, k, float(d.get(k, getattr(p, k))))
         p.stats.update(d.get("stats", {}))

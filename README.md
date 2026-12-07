@@ -48,10 +48,49 @@ explained in words when the game starts.
 
 ## The mind
 
-Every couple of minutes, and a moment after anything happens, the game asks Claude Haiku what the dog
-wants next and what it is thinking. When you talk to it, Haiku decides what a dog would make of it: a
-sound, a thought, maybe the trick you asked for or the walk you offered. Every so often it reads back
-the dog's memories and says who it has become.
+Now and then the game asks Claude Haiku what the dog wants next and what it is thinking. When you
+talk to it, Haiku decides what a dog would make of it: a sound, a thought, maybe the trick you asked
+for or the walk you offered. While the dog sleeps, its mind goes over what it remembers and says who
+it has become.
+
+### When it thinks
+
+Haiku is the dog's cortex, the part that puts things into words. A lower brain
+([mypet/canine.py](mypet/canine.py)) decides when to ask it, loosely modelled on research on dogs:
+
+- **Stirred up, then settling.** Feeding, playing, a walk, petting, training or talking stir it up.
+  The stir fades with a 45-second half-life. Only what you do counts. Its own doings (zoomies,
+  learned tricks, coming back from a place) never stir it, so it can't talk itself into a loop.
+- **Used to it.** The same thing again within a minute stirs it half as much each time.
+- **A cooldown.** A grown dog has at least 40 seconds between its own thoughts. Left alone, it thinks
+  every 2.5 to 5 minutes. A puppy is stirred 1.6 times as much and thinks 1.6 times as often. It
+  settles down as it grows, the way Berners do.
+- **Feelings.** Its strongest urge is passed to Haiku and leads what it does alone: seeking, play,
+  being near you, loneliness or rest. These are after Panksepp's mammal emotion systems. As a
+  Bernese, it leans toward being near you.
+- **Naps.** Dogs sleep in bouts through the day. Left alone for 5 minutes after 25–45 minutes awake,
+  it naps for 15–35 minutes. Asleep it has no thoughts of its own.
+- **A hard cap.** It makes at most 30 calls of its own an hour (`MY_PET_THOUGHTS_PER_HOUR`). Your
+  chat is always answered.
+
+In a simulated hour with a stand-in that always answered "zoomies", the old worst case:
+
+| Dog | Left alone | You feed, pet, walk and play with it 8 times |
+|---|---|---|
+| Puppy | 17 calls | 26 calls |
+| Grown | 10 calls | 16 calls |
+
+Before this, one real run made about 10 calls in 75 seconds, each answer setting off the next.
+
+The research it leans on:
+- Lucas et al. 1977 (PubMed 203958): pointer dogs' sleep, a cycle of about 83 minutes.
+- Kis et al. 2017 and Iotchev & Kis 2017: sleep after learning helps dogs remember.
+- Meyer & Ladewig 2008: spaced training.
+- Cook et al. 2016: the caudate responds to praise much as to food.
+- Hecht et al. 2019 and MacLean et al. 2019: brains and behaviour differ by breed.
+
+The numbers are my choices, not measurements. The Bernese temperament comes from breed descriptions,
+not studies. The docstring in `canine.py` says which idea came from where.
 
 It goes through the `claude` command and the login you already have. Each call is an ordinary
 `claude -p` run with your full setup: your settings, CLAUDE.md, hooks, tools and MCP servers load as
@@ -60,8 +99,9 @@ top of that setup it sends the dog's own prompt: its name, needs, tricks, the la
 what you typed. All of it goes to Anthropic.
 
 Measured once with this setup: about 9 seconds and $0.0105 at list price a call (about 48,000 tokens
-of setup, mostly read from cache after the first). At a thought every couple of minutes plus chat,
-a day with the window open is roughly $2.50 at list price, counted against your Claude usage.
+of setup, mostly read from cache after the first). At the simulated 10–26 calls an hour, that is about
+$0.10–0.27 an hour with the window open, and no more than about $0.32 at the hourly cap, plus chat.
+It counts against your Claude usage. That is one measured call times a simulation, not a real bill.
 
 The code, not the model, has the last word: a starving dog begs for food whatever its mind says, and
 anything the model names that the dog cannot do is made into something it can. Training follows the
@@ -82,8 +122,11 @@ Haiku to write the new thing down in a small dog language of its own ([mypet/lea
   (sun, moon, clouds, stars, birds, snow, rain, bubbles). The dog visits it on the lead like the park.
 
 What Haiku writes is never run as code. The game checks it, keeps only what the language allows, clamps
-every number, strips anything that is not plain text, and refuses what it cannot read. Then the dog
-does it straight away, and from then on its mind can choose it again, or you can ask for it by name.
+every number, strips anything that is not plain text, and refuses what it cannot read.
+
+The dog doesn't learn the moment it wishes: it sleeps on it. Soon after, it takes a short nap, and
+the new thing is worked out during that nap, one per nap. When it wakes, it does it. From then on its
+mind can choose it again, or you can ask for it by name.
 
 It learns at most 3 new things a day (`MY_PET_LEARN_PER_DAY` changes that), and a try that fails still
 counts, so the cost stays bounded: at most a few extra calls a day. Press `i` to see what it has taught
@@ -99,6 +142,7 @@ open at a time.
 | File | What is in it |
 |---|---|
 | `mypet/brain.py` | Needs, what the dog does, training, saving. Draws nothing. |
+| `mypet/canine.py` | The lower brain: when to think, how stirred up it is, its feelings, its naps. |
 | `mypet/mind.py` | The questions to Haiku, and the memory. |
 | `mypet/learned.py` | The dog language: what Haiku may write, the checker, and the store. |
 | `mypet/dog.py` | The dog as a puppet: parts drawn once, turned at their joints for each pose. |
@@ -119,13 +163,16 @@ open at a time.
 | `MY_PET_HOME` | Where the dog's files live (default `~/.my-pet`). |
 | `MY_PET_MODEL` | Which model the mind asks (default `haiku`). |
 | `MY_PET_LEARN_PER_DAY` | How many new things it may teach itself a day (default 3). |
+| `MY_PET_THOUGHTS_PER_HOUR` | Most calls of its own an hour (default 30); your chat is always answered. |
 | `MY_PET_GRAPHICS` | `kitty` or `blocks`, when the terminal is guessed wrong. |
 
 ## How far it has been checked
 
 - Tested: the training plan, the dog's day, the mind with a stand-in for Claude, every pose drawn at
   every stage, keys and clicks, and teaching itself with a stand-in for Claude: the checker, the daily
-  limit, learning and doing an ability, visiting a place, and drawing every kind (29 tests). The whole game has run in a pretend terminal, both as
+  limit, learning in a nap and doing an ability, visiting a place, and drawing every kind; and the
+  lower brain: no chain of thoughts from its own doings, the cooldown, habituation, a puppy against a
+  grown dog, the hourly cap, napping, and going over memories asleep (36 tests). The whole game has run in a pretend terminal, both as
   Ghostty and as a plain terminal, and quit cleanly.
 - The mind has answered for real through `claude -p`. Those timings (2.6 to 4.1 seconds) were with
   the setup stripped out; with your full setup one call took 8.9 seconds.
@@ -133,5 +180,6 @@ open at a time.
   down, rump up, paws scraping back and forth, dirt flying) in 12.6 seconds for $0.0112, and a beach
   (waves, shells, sun, clouds, birds) in 8.2 seconds for $0.0053; a chat about the mountains took 6.6
   seconds and $0.0102. Both passed the checker unchanged. One run each, so these are not averages.
+- The lower brain has not run with real Haiku yet; the rates above are from a simulation.
 - Not yet seen in a real Ghostty window, and nobody has lived with the dog for a day yet. The rest
   time, session counts and how fast needs change are first guesses.

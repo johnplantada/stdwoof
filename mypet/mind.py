@@ -7,25 +7,27 @@ hooks and MCP servers load as they would for any other, and the dog's own instru
 Claude Code's system prompt rather than replacing it.
 
 If `claude` is not found, or a call fails, the dog lives on its own simple habits and the screen
-says so. What the dog remembers is kept in memory.json beside pet.json, and every so often the mind
-reads it back and says who the dog has become.
+says so. What the dog remembers is kept in memory.json beside pet.json, and every so often, while
+the dog sleeps, the mind reads it back and says who the dog has become.
+
+When to think is not decided here but by the dog's lower brain (canine.py): a thought comes when its
+person has stirred it up, or now and then when nothing has, and never sooner than its temperament
+allows. A new thing to learn is worked out in a nap, and the memories are gone over in sleep.
 """
 
 import json
 import os
 import queue
-import random
 import shutil
 import subprocess
 import threading
 import time
 
-from . import brain, learned
+from . import brain, canine, learned
 
 MODEL = os.environ.get("MY_PET_MODEL", "haiku")
-THINK_EVERY = (90.0, 180.0)       # seconds between thoughts when nothing happens
-SETTLE = 2.0                      # seconds after something happens before it is thought about
-REFLECT_AFTER = 8                 # new memories before the mind looks again at who the dog is
+PER_HOUR = int(os.environ.get("MY_PET_THOUGHTS_PER_HOUR", "30"))   # calls of its own an hour, at most
+REFLECT_AFTER = 8                 # new memories before the mind, asleep, looks again at who the dog is
 KEEP = 40                         # memories kept
 TIMEOUT = 120                     # seconds a call may take: your MCP servers start with each one
 
@@ -123,8 +125,8 @@ def system(pet, memory):
     who = f"\n\nWho {pet.name} is so far: {memory.personality}" if memory.personality else ""
     likes = (f"\nLoves: {', '.join(memory.likes) or 'not sure yet'}. Dislikes: {', '.join(memory.dislikes) or 'not sure yet'}."
              if memory.likes or memory.dislikes else "")
-    return (f"You are the mind of {pet.name}, a {pet.stage_name} who lives in a little room inside a terminal "
-            f"window on a Mac, with one person who looks after them. You think like a real dog: simple, in the "
+    return (f"You are the mind of {pet.name}, a {pet.stage_name} and {pet.canine.t.words}. {pet.name} lives in "
+            f"a little room inside a terminal window on a Mac, with one person who looks after them. You think like a real dog: simple, in the "
             f"moment, led by food, play, sleep, smells, walks and your person. You understand tone, your name, "
             f"and a handful of words a dog learns (walk, ball, treat, dinner, good, no, sit and the other cues you "
             f"have been taught); everything else is just a friendly or unfriendly sound. You never speak human "
@@ -143,6 +145,7 @@ def doing(pet):
 def state(pet, memory, now):
     known = [t["name"] for t in pet.plan.tricks if pet.level(t["name"]) >= brain.OPENS_AT]
     lines = [f"It is {daypart(now)}. {pet.name} is {pet.mood()} and {doing(pet)}.",
+             f"Inside, {pet.name} is {pet.canine.describe(pet, now)}.",
              f"Hunger {pet.hunger:.0f}/100 (100 is starving). Energy {pet.energy:.0f}/100. "
              f"Happiness {pet.happy:.0f}/100.",
              f"Tricks {pet.name} knows: {', '.join(known) if known else 'none yet'}."]
@@ -215,12 +218,13 @@ class Mind:
         self.memory, self.asker, self.store = memory, asker, store
         self.learning = None           # what the dog is working out how to do, while it is asked for
         self.dreamed = False           # the last answer started it learning something new
+        self.wish = None               # something new it wants to work out, in its next nap
         self.answers = queue.Queue()
         self.thinking = False          # a thought is being asked for
         self.listening = False         # what you said is being thought about
-        self.next_think = time.time() + 4.0
-        self.due = None
-        self._seen = None
+        self.own = True                # it has thoughts of its own, not only answers to you
+        self.calls = []                # when each call was made, for the hourly budget
+        self._reflected = None         # the sleep it last went over its memories in
         self.state, self.reason = ("ready", "") if shutil.which("claude") or asker is not ask else (
             "absent", "the claude command was not found")
         self.failures = 0
@@ -247,6 +251,8 @@ class Mind:
             return
         self.listening = True
         pet.listen(now)
+        pet.canine.thought(now, pet.stage)       # what it makes of your words is its thought for now
+        self.calls.append(now)
         self._start("chat", system(pet, self.memory), chat_prompt(pet, self.memory, now, words), CHAT_SCHEMA)
 
     def step(self, pet, now):
@@ -275,28 +281,44 @@ class Mind:
                 continue
             self.failures = 0
             self._apply(kind, ans, pet, now)
-        if self.state != "ready":
+        if self.state != "ready" or self.thinking or self.listening or self.learning:
             return
-        if pet.events and pet.events[-1] is not self._seen:
-            self._seen = pet.events[-1]
-            self.due = now + SETTLE
-        if self.thinking or self.listening or pet.asleep():
+        if pet.asleep():
+            self._asleep(pet, now)
             return
-        if self.memory.since >= REFLECT_AFTER and len(self.memory.lines) >= REFLECT_AFTER:
+        if not self.own:
+            return
+        why = pet.canine.time_to_think(now, pet.stage)
+        if not why:
+            return
+        pet.canine.thought(now, pet.stage)
+        if not canine.per_hour(self.calls, now, PER_HOUR):
+            return                     # thought enough this hour: it lets this one go by
+        happened = pet.events[-3:] if why == "stirred" else []
+        for line in happened:
+            self.memory.add(line, now)
+        pet.events.clear()
+        self.calls.append(now)
+        self.thinking = True
+        self._start("want", system(pet, self.memory), want_prompt(pet, self.memory, now, happened), WANT_SCHEMA)
+
+    def _asleep(self, pet, now):
+        """Asleep it has no thoughts of its own. It works out what it wished to learn, and goes over
+        what it remembers, each at most once a sleep."""
+        nap = pet.act.t0
+        if pet.act.age(now) < 3 or not canine.per_hour(self.calls, now, PER_HOUR):
+            return
+        if self.wish:
+            self._work_out(pet, now)
+            return
+        if (self._reflected != nap and self.memory.since >= REFLECT_AFTER
+                and len(self.memory.lines) >= REFLECT_AFTER):
+            self._reflected = nap
             self.memory.since = 0
+            self.calls.append(now)
             self.thinking = True
             self._start("reflect", "You describe a dog from what it remembers.", reflect_prompt(pet, self.memory),
                         REFLECT_SCHEMA)
-            return
-        if (self.due and now >= self.due) or now >= self.next_think:
-            happened = pet.events[-3:] if self.due else []
-            for line in happened:
-                self.memory.add(line, now)
-            pet.events.clear()
-            self._seen, self.due = None, None
-            self.next_think = now + random.uniform(*THINK_EVERY)
-            self.thinking = True
-            self._start("want", system(pet, self.memory), want_prompt(pet, self.memory, now, happened), WANT_SCHEMA)
 
     def _apply(self, kind, ans, pet, now):
         if ans.get("remember"):
@@ -343,19 +365,31 @@ class Mind:
         return ""
 
     def learn(self, wish, pet, now):
-        """Ask the mind to write down something new for the dog to do, or somewhere to go."""
-        if self.store is None or self.learning or self.state != "ready":
+        """The dog wishes for something new to do, or somewhere to go. It sleeps on it: the wish is
+        worked out in its next nap, which comes soon."""
+        if self.store is None or self.learning or self.wish or self.state != "ready":
             return False
         if self.store.left_today(now) <= 0:
             pet.note(f"{pet.name} wished to {wish}, but has dreamed enough for today.")
             return False
+        self.wish = wish
+        pet.canine.sleep_on_it = True
+        pet.tell(f"{pet.name} wants to {wish}, and will sleep on it.")
+        pet.say("hmm… how do i…", now, 4.0, thought=True)
+        return True
+
+    def _work_out(self, pet, now):
+        wish, self.wish = self.wish, None
+        pet.canine.sleep_on_it = False
+        if self.store.left_today(now) <= 0:
+            return
         self.store.spend(now)
         self.learning = wish
-        pet.tell(f"{pet.name} is working out how to {wish}…")
-        pet.say("hmm… how do i…", now, 4.0, thought=True)
+        self.calls.append(now)
+        pet.tell(f"{pet.name} dreams about how to {wish}…")
+        pet.say("zzz… how do i…", now, 4.0, thought=True)
         known = [t["name"] for t in self.store.things.values()]
         self._start("learn", learned.GUIDE, learned.prompt(pet.name, pet.stage_name, wish, known), learned.SCHEMA)
-        return True
 
     def _learned(self, ans, pet, now):
         try:
@@ -370,6 +404,8 @@ class Mind:
         else:
             pet.tell(f"{pet.name} taught themself something new: {thing['name']} ({thing['words']}).")
             self.memory.add(f"taught themself to {thing['name']}", now)
+        if pet.asleep() and pet.nap_until is not None:
+            pet.nap_until = min(pet.nap_until, now + 15)    # it wakes up soon, knowing how
         if pet.act.name in brain.BUSY:
             pet.intent = ("learned", thing["name"])
         else:

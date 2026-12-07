@@ -213,7 +213,7 @@ class DemoMind(mind.Mind):
     def __init__(self, memory, clock):
         super().__init__(memory, asker=lambda *a: None)
         self.state, self.clock, self.pending = "ready", clock, []
-        self.next_think = float("inf")
+        self.own = False                 # it only answers what is said to it
 
     def _start(self, kind, system_text, prompt, schema):
         if kind == "chat":
@@ -225,7 +225,6 @@ class DemoMind(mind.Mind):
         for item in [p for p in self.pending if p[0] <= now]:
             self.pending.remove(item)
             self.answers.put((item[1], item[2], None))
-        self.due, self.next_think = None, float("inf")
         pet.events.clear()
         super().step(pet, now)
 

@@ -8,7 +8,7 @@ import tempfile
 import time
 import unittest
 
-from mypet import brain, learned, main, mind, scene
+from mypet import brain, canine, learned, main, mind, scene
 
 PLAN = brain.load_plan(brain.PLAN_FILE)
 
@@ -21,6 +21,31 @@ def run_act(p, t, limit=60.0, dt=0.1):
         t += dt
         p.tick(t, dt)
     return t
+
+
+def live(p, m, t, seconds, dt=0.5, until=None):
+    """Let the dog and its mind live on for some seconds (or until something is so); returns the time."""
+    end = t + seconds
+    while t < end:
+        t += dt
+        p.tick(t, dt)
+        m.step(p, t)
+        if until and until():
+            break
+    return t
+
+
+def counting_mind(home, answer):
+    """A mind that answers at once and counts what it was asked, by kind."""
+    asked = []
+
+    def asker(system_text, prompt, schema):
+        asked.append({id(mind.WANT_SCHEMA): "want", id(mind.CHAT_SCHEMA): "chat",
+                      id(mind.REFLECT_SCHEMA): "reflect"}.get(id(schema), "learn"))
+        return answer
+    m = mind.Mind(mind.Memory(home), asker=asker)
+    m._start = lambda *a: m._run(*a)
+    return m, asked
 
 
 class Training(unittest.TestCase):
@@ -240,32 +265,39 @@ class Learning(unittest.TestCase):
         self.assertEqual(again.left_today(0), learned.PER_DAY - 1)
         self.assertEqual(again.left_today(2 * 86400), learned.PER_DAY)
 
-    def test_a_dream_is_written_down_and_done(self):
+    def test_a_dream_is_slept_on_then_written_down_and_done(self):
         p = self.pet(20)
         m = self.mind(p, {"want": "wander", "trick": "", "own": "", "dream": "dig in the rug",
                           "thought": "smells like a bone", "remember": ""}, DIG)
-        m.next_think = 0
-        m.step(p, 1)
-        TestMind.settle(self, m, p, 1)
-        self.assertEqual(self.calls, [False, True])
+        m._start = lambda *a: m._run(*a)                    # answers at once, on this thread
+        p.canine.next_idle = 0
+        t = live(p, m, 0, 3)
+        self.assertEqual(self.calls, [False])               # wished it, but nothing learned awake
+        self.assertEqual(m.wish, "dig in the rug")
+        m.own = False                                       # no more wishes while we watch it nap
+        t = live(p, m, t, 400, until=lambda: p.asleep())
+        self.assertTrue(p.asleep())
+        t = live(p, m, t, 400, until=lambda: p.act.name in ("go-do", "do"))
+        self.assertEqual(self.calls, [False, True])         # worked out once, in the nap
         self.assertIsNotNone(p.learned.find("dig"))
         self.assertIn(p.act.name, ("go-do", "do"))
         self.assertTrue(any("taught themself" in n for n in p.news))
-        self.assertEqual(p.learned.left_today(1), learned.PER_DAY - 1)
-        happy = p.happy
-        run_act(p, 1, limit=40)
-        self.assertGreater(p.happy, happy)
+        self.assertEqual(p.learned.left_today(t), learned.PER_DAY - 1)
 
-    def test_offering_a_new_place_goes_there(self):
+    def test_offering_a_new_place_goes_there_after_a_nap(self):
         p = self.pet(21)
         m = self.mind(p, {"intent": "walk", "trick": "", "want": "none", "own": "", "dream": "go to the beach",
                           "sound": "woof!", "thought": "sand!", "remember": ""}, BEACH)     # as Haiku answered
+        m._start = lambda *a: m._run(*a)
+        m.own = False
         m.hear(p, "want to go to the beach?", 0)
-        TestMind.settle(self, m, p, 1)
+        t = live(p, m, 0, 2)
+        self.assertNotEqual(p.act.name, "walk")             # it waits for the beach, not the park
+        t = live(p, m, t, 600, until=lambda: p.act.name == "visit")
         self.assertEqual(p.act.name, "visit")
         im = scene.frame(p, 3, 3, 400, 200, False)
         self.assertEqual(im.size, (400, 200))
-        run_act(p, 1, limit=40)
+        run_act(p, t, limit=40)
         self.assertNotEqual(p.act.name, "visit")
         self.assertTrue(any("Back from the beach" in n for n in p.news))
 
@@ -284,10 +316,11 @@ class Learning(unittest.TestCase):
         p.learned.days = {learned.day(0): learned.PER_DAY}
         m = self.mind(p, {"want": "sit", "trick": "", "own": "", "dream": "fly a kite", "thought": "kite",
                           "remember": ""}, DIG)
-        m.next_think = 0
-        m.step(p, 0)
-        TestMind.settle(self, m, p, 0)
+        m._start = lambda *a: m._run(*a)
+        p.canine.next_idle = 0
+        live(p, m, 0, 3)
         self.assertEqual(self.calls, [False])
+        self.assertIsNone(m.wish)
         self.assertIsNone(p.learned.find("kite"))
 
     def test_every_learned_kind_draws_quickly(self):
@@ -312,6 +345,96 @@ class Learning(unittest.TestCase):
         scene.frame(p, 3, 3, 712, 190, False)
         worst = max(worst, time.perf_counter() - t0)
         self.assertLess(worst, 0.05)
+
+
+class LowerBrain(unittest.TestCase):
+    """When the dog thinks: its lower brain (canine.py) decides, with a Bernese temperament."""
+
+    BUSY_MIND = {"want": "zoomies", "trick": "", "own": "", "dream": "", "thought": "zoom", "remember": "zoomed!"}
+
+    def grown(self, seed):
+        p = brain.Pet("Biscuit", PLAN, now=0, seed=seed)
+        p.growth = 120
+        return p
+
+    def test_its_own_doings_never_set_off_a_chain_of_thoughts(self):
+        # Every thought starts zoomies and leaves a memory: before, that made the next thought come
+        # 2 seconds later, forever. Now, with no one there, thoughts come every few minutes at most.
+        p = self.grown(40)
+        m, asked = counting_mind(tempfile.mkdtemp(), self.BUSY_MIND)
+        p.canine.next_idle = 1e9          # stop idle thoughts: only a stir may start one
+        p.canine.awake_since = p.canine.last_you = 0
+        live(p, m, 0, 600)
+        self.assertEqual(asked, [])
+        p.canine.next_idle = 0
+        live(p, m, 600, 1200)
+        self.assertLessEqual(asked.count("want"), 1200 / canine.BERNESE.idle[0] + 1)
+
+    def test_a_stir_from_you_brings_a_thought_soon_but_not_twice_in_a_row(self):
+        p = self.grown(41)
+        m, asked = counting_mind(tempfile.mkdtemp(), self.BUSY_MIND)
+        p.canine.next_idle = 1e9
+        p.walk(0)
+        live(p, m, 0, 30)
+        self.assertEqual(asked, ["want"])         # one thought, a couple of seconds after the walk began
+        p.play(30)                        # within its gap: it waits
+        live(p, m, 30, 9)
+        self.assertEqual(asked, ["want"])
+        live(p, m, 39, 10)
+        self.assertEqual(asked, ["want", "want"])
+
+    def test_the_same_touch_again_and_again_stirs_it_less(self):
+        c = canine.Canine(canine.BERNESE, 0)
+        first = c.stir("touch", 0)
+        again = [c.stir("touch", t) for t in (5, 10, 15)]
+        self.assertLess(again[-1], first / 4)
+        self.assertAlmostEqual(c.stir("touch", 200), first)
+
+    def test_a_puppy_is_stirred_more_and_thinks_sooner(self):
+        pup, old = canine.Canine(canine.BERNESE, 0), canine.Canine(canine.BERNESE, 0)
+        self.assertGreater(pup.stir("play", 0, stage=0), old.stir("play", 0, stage=2))
+        pup.thought(1, stage=0)
+        old.thought(1, stage=2)
+        pup.stir("play", 2, stage=0)
+        old.stir("play", 2, stage=2)
+        self.assertIsNone(old.time_to_think(30, stage=2))
+        self.assertEqual(pup.time_to_think(30, stage=0), "stirred")
+
+    def test_never_more_than_the_hourly_budget(self):
+        p = self.grown(42)
+        m, asked = counting_mind(tempfile.mkdtemp(), self.BUSY_MIND)
+        t = 0.0
+        for i in range(120):              # you play with it every 30 seconds for an hour
+            p.act = brain.Act("idle", t, 1.0)
+            p.play(t)
+            t = live(p, m, t, 30)
+        self.assertLessEqual(asked.count("want"), mind.PER_HOUR)
+
+    def test_left_alone_it_naps_and_has_no_thoughts_asleep(self):
+        p = self.grown(43)
+        p.hunger, p.energy = 20, 90
+        m, asked = counting_mind(tempfile.mkdtemp(), {"want": "lie-down", "trick": "", "own": "", "dream": "",
+                                                      "thought": "", "remember": ""})
+        t = live(p, m, 0, 3600, until=lambda: p.asleep())
+        self.assertTrue(p.asleep())
+        self.assertGreaterEqual(t, canine.BERNESE.awake[0] * 60)
+        before = len(asked)
+        t = live(p, m, t, 600)
+        self.assertTrue(p.asleep())
+        self.assertEqual(asked[before:].count("want"), 0)
+        live(p, m, t, canine.BERNESE.nap[1] * 60, until=lambda: not p.asleep())
+        self.assertFalse(p.asleep())
+
+    def test_it_goes_over_its_memories_once_a_sleep(self):
+        p = self.grown(44)
+        m, asked = counting_mind(tempfile.mkdtemp(), {"personality": "Calm and kind.", "likes": [], "dislikes": []})
+        for i in range(10):
+            m.memory.add(f"memory {i}", 0)
+        m.own = False
+        p.sleep(0, 600)
+        live(p, m, 0, 400)
+        self.assertEqual(asked, ["reflect"])
+        self.assertEqual(m.memory.personality, "Calm and kind.")
 
 
 class Drawing(unittest.TestCase):
