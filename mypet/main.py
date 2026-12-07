@@ -25,7 +25,7 @@ import zlib
 
 from PIL import Image
 
-from . import brain, mind, scene
+from . import brain, learned, mind, scene
 
 FPS = 15
 MAX_PX_H = 260                # the picture is never drawn taller than this; the terminal scales it up
@@ -231,7 +231,10 @@ class Game:
         r = self.band_top + self.band
         if self.show_who:
             who = self.memory.personality or f"{p.name} is still finding out who they are."
-            likes = ", ".join(self.memory.likes)
+            if p.learned and p.learned.things:
+                does, goes = p.learned.names("ability"), p.learned.names("place")
+                who += (f"  · Taught themself: {', '.join(does) or 'nothing yet'}"
+                        f"  · Places: {', '.join(['park'] + goes)}")
             self.row(r, f" {fg(THINK)}{ITAL}{fit(who, C - 2)}")
         else:
             self.row(r, f" {fg(DIM)}{fit(p.news[-1], C - 2) if p.news else ''}")
@@ -505,9 +508,10 @@ def main(argv=None):
     path = os.path.join(home, "pet.json")
     if a.new and os.path.exists(path):
         os.replace(path, path + ".old")
-        mem = os.path.join(home, "memory.json")
-        if os.path.exists(mem):
-            os.replace(mem, mem + ".old")
+        for other in ("memory.json", "learned.json"):
+            old = os.path.join(home, other)
+            if os.path.exists(old):
+                os.replace(old, old + ".old")
     pet = brain.load(plan, now)
     if pet is None:
         print("A puppy has come to live in your terminal.")
@@ -516,7 +520,9 @@ def main(argv=None):
         pet.tell(f"{pet.name} sniffs around their new home.")
         brain.save(pet, now)
     memory = mind.Memory()
-    the_mind = mind.Mind(memory, asker=(lambda *x: (_ for _ in ()).throw(RuntimeError("off"))) if a.no_mind else mind.ask)
+    pet.learned = learned.Store()
+    the_mind = mind.Mind(memory, asker=(lambda *x: (_ for _ in ()).throw(RuntimeError("off"))) if a.no_mind else mind.ask,
+                         store=pet.learned)
     if a.no_mind:
         the_mind.state, the_mind.reason = "absent", "turned off"
     mode = "blocks" if a.blocks else graphics(os.environ)

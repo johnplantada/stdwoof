@@ -8,7 +8,7 @@ import tempfile
 import time
 import unittest
 
-from mypet import brain, main, mind, scene
+from mypet import brain, learned, main, mind, scene
 
 PLAN = brain.load_plan(brain.PLAN_FILE)
 
@@ -130,7 +130,7 @@ class Life(unittest.TestCase):
         self.assertGreaterEqual(p.happy, 25)
 
 
-class Mind(unittest.TestCase):
+class TestMind(unittest.TestCase):
     def mind(self, answer):
         m = mind.Mind(mind.Memory(tempfile.mkdtemp()), asker=lambda *a: answer)
         return m
@@ -138,7 +138,7 @@ class Mind(unittest.TestCase):
     def settle(self, m, p, now):
         for _ in range(50):
             m.step(p, now)
-            if not (m.thinking or m.listening):
+            if not (m.thinking or m.listening or m.learning):
                 m.step(p, now)
                 return
             time.sleep(0.01)
@@ -185,6 +185,133 @@ class Mind(unittest.TestCase):
             self.settle(m, p, i)
         self.assertEqual(m.state, "absent")
         self.assertIn("not logged in", m.reason)
+
+
+DIG = {"kind": "ability", "name": "dig", "words": "digs at the rug", "seconds": 3, "needs": {"happy": 5},
+       "keys": [{"at": 0, "pose": "stand"}, {"at": 0.5, "pose": "bow", "head": -30, "front": 40},
+                {"at": 1, "pose": "stand"}], "wag": 1, "go": "middle", "effect": "dirt", "sound": "*scrape*"}
+BEACH = {"kind": "place", "name": "beach", "words": "sand and waves", "seconds": 12,
+         "sky": {"top": "#7cc4f4", "bottom": "#e8f4fa"}, "ground": "#ecd8a4", "path": "",
+         "far": {"kind": "waves", "colour": "#3a8ad0"}, "near": {"kind": "shells", "colour": "#f4b8b0"},
+         "extras": ["sun", "birds"]}
+
+
+class Learning(unittest.TestCase):
+    def setUp(self):
+        self.home = tempfile.mkdtemp()
+        self.calls = []
+
+    def pet(self, seed):
+        p = brain.Pet("Biscuit", PLAN, now=0, seed=seed)
+        p.learned = learned.Store(self.home)
+        return p
+
+    def mind(self, p, answer, writes):
+        def asker(system_text, prompt, schema):
+            self.calls.append(schema is learned.SCHEMA)
+            return writes if schema is learned.SCHEMA else answer
+        return mind.Mind(mind.Memory(self.home), asker=asker, store=p.learned)
+
+    def test_the_checker_cleans_what_it_keeps_and_refuses_the_rest(self):
+        a = learned.check(dict(DIG, name="Dig\x1b[2J!", words="x\x1b]0;owned\x07y", seconds=99,
+                               keys=[{"at": 0.9, "pose": "flying", "head": -999}, {"at": 0.1, "front": 1e9}]))
+        self.assertNotIn("\x1b", a["name"] + a["words"])
+        self.assertEqual(a["seconds"], 10.0)
+        self.assertEqual([k["at"] for k in a["keys"]], [0.0, 1.0])
+        self.assertEqual(a["keys"][1]["pose"], "stand")
+        self.assertEqual(a["keys"][1]["head"], -50.0)
+        self.assertEqual(a["keys"][0]["front"], 140.0)
+        self.assertEqual(learned.check(a), a)
+        b = learned.check(dict(BEACH, sky={"top": "red"}, extras=["sun", "lava", "sun"]))
+        self.assertEqual(b["sky"]["top"], "#80bef0")
+        self.assertEqual(b["extras"], ["sun"])
+        self.assertEqual(learned.check(b), b)
+        for bad in (None, [], {"kind": "spell"}, dict(DIG, name="!"), dict(DIG, keys=[{}])):
+            with self.assertRaises(ValueError):
+                learned.check(bad)
+
+    def test_the_store_keeps_things_and_counts_each_day(self):
+        st = learned.Store(self.home)
+        st.add(learned.check(DIG), 0)
+        st.spend(0)
+        again = learned.Store(self.home)
+        self.assertEqual(again.find("Dig!")["words"], "digs at the rug")
+        self.assertEqual(again.find("go dig a hole")["name"], "dig")
+        self.assertEqual(again.left_today(0), learned.PER_DAY - 1)
+        self.assertEqual(again.left_today(2 * 86400), learned.PER_DAY)
+
+    def test_a_dream_is_written_down_and_done(self):
+        p = self.pet(20)
+        m = self.mind(p, {"want": "wander", "trick": "", "own": "", "dream": "dig in the rug",
+                          "thought": "smells like a bone", "remember": ""}, DIG)
+        m.next_think = 0
+        m.step(p, 1)
+        TestMind.settle(self, m, p, 1)
+        self.assertEqual(self.calls, [False, True])
+        self.assertIsNotNone(p.learned.find("dig"))
+        self.assertIn(p.act.name, ("go-do", "do"))
+        self.assertTrue(any("taught themself" in n for n in p.news))
+        self.assertEqual(p.learned.left_today(1), learned.PER_DAY - 1)
+        happy = p.happy
+        run_act(p, 1, limit=40)
+        self.assertGreater(p.happy, happy)
+
+    def test_offering_a_new_place_goes_there(self):
+        p = self.pet(21)
+        m = self.mind(p, {"intent": "none", "trick": "", "want": "none", "own": "", "dream": "go to the beach",
+                          "sound": "woof!", "thought": "sand!", "remember": ""}, BEACH)
+        m.hear(p, "want to go to the beach?", 0)
+        TestMind.settle(self, m, p, 1)
+        self.assertEqual(p.act.name, "visit")
+        im = scene.frame(p, 3, 3, 400, 200, False)
+        self.assertEqual(im.size, (400, 200))
+        run_act(p, 1, limit=40)
+        self.assertNotEqual(p.act.name, "visit")
+        self.assertTrue(any("Back from the beach" in n for n in p.news))
+
+    def test_asking_for_something_learned_does_it_without_learning_again(self):
+        p = self.pet(22)
+        p.learned.add(learned.check(DIG), 0)
+        m = self.mind(p, {"intent": "none", "trick": "", "want": "none", "own": "dig", "dream": "",
+                          "sound": "!", "thought": "dig time", "remember": ""}, DIG)
+        m.hear(p, "dig!", 0)
+        TestMind.settle(self, m, p, 1)
+        self.assertEqual(self.calls, [False])
+        self.assertIn(p.act.name, ("go-do", "do"))
+
+    def test_no_more_dreams_once_the_day_is_spent(self):
+        p = self.pet(23)
+        p.learned.days = {learned.day(0): learned.PER_DAY}
+        m = self.mind(p, {"want": "sit", "trick": "", "own": "", "dream": "fly a kite", "thought": "kite",
+                          "remember": ""}, DIG)
+        m.next_think = 0
+        m.step(p, 0)
+        TestMind.settle(self, m, p, 0)
+        self.assertEqual(self.calls, [False])
+        self.assertIsNone(p.learned.find("kite"))
+
+    def test_every_learned_kind_draws_quickly(self):
+        p = self.pet(24)
+        p.growth = 120
+        worst = 0.0
+        for effect in learned.EFFECTS:
+            thing = learned.check(dict(DIG, effect=effect, keys=[dict(k, turn=-0.5, roll=90) for k in DIG["keys"]]))
+            for age in (0.2, 1.5, 2.9):
+                p.act = brain.Act("do", 0, thing["seconds"], thing=thing)
+                t0 = time.perf_counter()
+                scene.frame(p, age, age, 712, 190, False)
+                worst = max(worst, time.perf_counter() - t0)
+        for far in learned.FAR:
+            for near in learned.NEAR:
+                thing = learned.check(dict(BEACH, far={"kind": far, "colour": "#445566"},
+                                           near={"kind": near, "colour": "#665544"}, path="#999999",
+                                           extras=list(learned.EXTRAS)))
+                p.act = brain.Act("visit", 0, thing["seconds"], thing=thing)
+                scene.frame(p, 2, 2, 712, 190, False)
+        t0 = time.perf_counter()
+        scene.frame(p, 3, 3, 712, 190, False)
+        worst = max(worst, time.perf_counter() - t0)
+        self.assertLess(worst, 0.05)
 
 
 class Drawing(unittest.TestCase):

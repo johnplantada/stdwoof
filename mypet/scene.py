@@ -8,13 +8,14 @@ It is pixel art: everything is drawn small, about ART_K pixels a unit, and scale
 without smoothing, so the room, the park and the dog share one grid of pixels.
 """
 
+import json
 import math
 import time
 from functools import lru_cache
 
 from PIL import Image, ImageChops, ImageDraw
 
-from . import brain, dog
+from . import brain, dog, learned
 
 GROUND = 88            # where feet stand, in units from the top
 FLOOR = 60             # where the wall meets the floor
@@ -165,6 +166,178 @@ def park_strip(w, h, layer):
     return im
 
 
+@lru_cache(maxsize=6)
+def place_strip(spec, w, h, layer):
+    """One band of a place the dog taught itself (spec is its JSON, see learned.py), three screens wide:
+    sky, far or near. Drawn from a handful of kinds, coloured as the place says."""
+    t = json.loads(spec)
+    k = h / 100
+    W = w * 3
+    im = Image.new("RGBA", (W, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    c = learned.rgb
+    if layer == "sky":
+        top, bottom = c(t["sky"]["top"]), c(t["sky"]["bottom"])
+        _grad(d, (0, 0, W, h), top, bottom)
+        dark = sum(top) < 240
+        ex = t["extras"]
+        if "stars" in ex or dark:
+            for i in range(60):
+                d.point(((i * 97) % W, ((i * 53) % 46) * k), fill=(240, 240, 255))
+        if "sun" in ex:
+            d.ellipse([0.2 * W - 6 * k, 8 * k, 0.2 * W + 6 * k, 20 * k], fill=(255, 236, 150))
+        if "moon" in ex:
+            d.ellipse([0.55 * W - 5 * k, 8 * k, 0.55 * W + 5 * k, 18 * k], fill=(244, 240, 210))
+        if "clouds" in ex:
+            for i in range(7):
+                cx, cy = (i * 0.17 + 0.05) * W, (10 + (i * 7) % 18) * k
+                for dx, r in ((-6, 5), (0, 7), (7, 5)):
+                    d.ellipse([cx + (dx - r) * k, cy - r * k, cx + (dx + r) * k, cy + r * k], fill=(252, 253, 255))
+        if "birds" in ex:
+            for i in range(6):
+                bx, by = (i * 0.16 + 0.07) * W, (14 + (i * 11) % 20) * k
+                d.line([(bx - 2 * k, by - k), (bx, by), (bx + 2 * k, by - k)], fill=(50, 50, 60), width=max(1, round(0.5 * k)))
+    elif layer == "far":
+        kind, col = t["far"]["kind"], c(t["far"]["colour"])
+        if kind == "hills":
+            pts = [(0, h)] + [(x, (52 + 6 * math.sin(x / (40 * k)) + 4 * math.sin(x / (17 * k))) * k)
+                              for x in range(0, W + 1, 4)] + [(W, h)]
+            d.polygon(pts, fill=col)
+        elif kind == "mountains":
+            pts = [(0, h)]
+            for i in range(13):
+                pts += [(i * W / 12, (58 - (18 + (i * 7) % 12) * (i % 2)) * k)]
+            d.polygon(pts + [(W, 58 * k), (W, h)], fill=col)
+            snow = _mix(col, (255, 255, 255), 0.75)
+            for i in range(1, 13, 2):
+                px_, py_ = i * W / 12, (58 - (18 + (i * 7) % 12)) * k
+                d.polygon([(px_, py_), (px_ - 4 * k, py_ + 6 * k), (px_ + 4 * k, py_ + 6 * k)], fill=snow)
+        elif kind == "waves":
+            d.rectangle([0, 56 * k, W, h], fill=col)
+            for row in range(3):
+                y = (59 + row * 4) * k
+                for x in range(0, W, round(12 * k)):
+                    d.arc([x, y, x + 8 * k, y + 3 * k], 200, 340, fill=_mix(col, (255, 255, 255), 0.5),
+                          width=max(1, round(0.5 * k)))
+        elif kind == "dunes":
+            pts = [(0, h)] + [(x, (58 + 5 * math.sin(x / (30 * k)) + 2 * math.sin(x / (11 * k))) * k)
+                              for x in range(0, W + 1, 4)] + [(W, h)]
+            d.polygon(pts, fill=col)
+        elif kind == "city":
+            for i in range(30):
+                bw, bh = (6 + (i * 5) % 7) * k, (14 + (i * 13) % 26) * k
+                x = i * W / 30
+                d.rectangle([x, 66 * k - bh, x + bw, h], fill=col)
+                for wy in range(round(66 * k - bh + 2 * k), round(64 * k), max(2, round(4 * k))):
+                    d.point((x + bw / 2, wy), fill=_mix(col, (255, 230, 150), 0.6))
+    elif layer == "near":
+        kind, col = t["near"]["kind"], c(t["near"]["colour"])
+        ground = c(t["ground"])
+        for i in range(12):
+            x = (i / 12) * W + ((i * 29) % 13) * k
+            r = (8 + (i * 5) % 6) * k
+            if kind == "trees":
+                d.rectangle([x - 1.5 * k, 62 * k - r * 0.2, x + 1.5 * k, 72 * k], fill=(110, 76, 52))
+                d.ellipse([x - r, 62 * k - r * 1.8, x + r, 62 * k], fill=col)
+            elif kind == "pines":
+                d.rectangle([x - k, 64 * k, x + k, 72 * k], fill=(96, 66, 46))
+                d.polygon([(x, 62 * k - r * 2.2), (x - r, 66 * k), (x + r, 66 * k)], fill=col)
+            elif kind == "rocks":
+                d.ellipse([x - r * 0.7, 66 * k - r * 0.6, x + r * 0.7, 72 * k], fill=col)
+            elif kind == "flowers":
+                for j in range(4):
+                    fx = x + (j - 2) * 3 * k
+                    d.line([(fx, 72 * k), (fx, 67 * k)], fill=(70, 130, 70), width=max(1, round(0.5 * k)))
+                    d.ellipse([fx - k, 66 * k - k, fx + k, 66 * k + k], fill=col)
+            elif kind == "shells":
+                d.pieslice([x - 2 * k, 90 * k, x + 2 * k, 94 * k], 180, 360, fill=col)
+            elif kind == "cactus":
+                d.rectangle([x - 1.5 * k, 56 * k, x + 1.5 * k, 72 * k], fill=col)
+                d.rectangle([x + 1.5 * k, 62 * k, x + 4 * k, 63.5 * k], fill=col)
+                d.rectangle([x + 2.5 * k, 58 * k, x + 4 * k, 63 * k], fill=col)
+            elif kind == "lampposts" and i % 2 == 0:
+                d.rectangle([x - 0.6 * k, 48 * k, x + 0.6 * k, 72 * k], fill=col)
+                d.ellipse([x - 2 * k, 46 * k, x + 2 * k, 50 * k], fill=(255, 230, 150))
+            elif kind == "reeds":
+                for j in range(5):
+                    rx = x + (j - 2) * 1.5 * k
+                    d.line([(rx, 72 * k), (rx + k, 60 * k)], fill=col, width=max(1, round(0.5 * k)))
+        d.rectangle([0, 70 * k, W, h], fill=ground)
+        if t["path"]:
+            d.rectangle([0, 80 * k, W, 96 * k], fill=c(t["path"]))
+        if kind == "shells":
+            for i in range(30):
+                x = (i / 30) * W + ((i * 17) % 9) * k
+                d.pieslice([x - 1.5 * k, 84 * k, x + 1.5 * k, 87 * k], 180, 360, fill=col)
+    return im
+
+
+def _mix(a, b, k):
+    return tuple(int(x + (y - x) * k) for x, y in zip(a, b))
+
+
+def _effect(d, name, x, y, age, k, t, face=1):
+    """A little effect around the dog while it does something it taught itself. face is the way it looks."""
+    if name == "dirt":                 # flung back from the front paws
+        for i in range(10):
+            ph = (age * 1.6 + i / 10) % 1.0
+            dx = x + face * (9 - ph * 26) * k
+            dy = y - (ph * 16 - ph * ph * 14) * k
+            d.rectangle([dx, dy, dx + 1.6 * k, dy + 1.6 * k], fill=(78, 52, 30, 255))
+    elif name == "hearts":
+        for i in range(2):
+            ph = (age * 0.6 + i / 2) % 1.0
+            _heart(d, x + (i * 6 - 3) * k, y - 20 * k - ph * 14 * k, 2.2 * k, int(255 * (1 - ph)))
+    elif name == "sparkles":
+        for i in range(5):
+            ph = (t * 1.5 + i / 5) % 1.0
+            sx, sy = x + ((i * 7) % 15 - 7) * 2 * k, y - (14 + (i * 5) % 12) * k
+            a = int(255 * math.sin(math.pi * ph))
+            d.line([(sx - k, sy), (sx + k, sy)], fill=(255, 240, 150, a))
+            d.line([(sx, sy - k), (sx, sy + k)], fill=(255, 240, 150, a))
+    elif name == "notes":
+        for i in range(2):
+            ph = (age * 0.5 + i / 2) % 1.0
+            nx, ny = x + (8 + ph * 8) * k, y - (22 + ph * 12) * k
+            a = int(255 * (1 - ph))
+            d.ellipse([nx - 1.2 * k, ny - k, nx + 1.2 * k, ny + k], fill=(40, 40, 60, a))
+            d.line([(nx + 1.1 * k, ny), (nx + 1.1 * k, ny - 5 * k)], fill=(40, 40, 60, a), width=max(1, round(0.4 * k)))
+    elif name == "splash":
+        for i in range(10):
+            ph = (age * 1.2 + i / 10) % 1.0
+            sx = x + ((i * 7) % 11 - 5) * 2.4 * k
+            sy = y - (ph * 12 - ph * ph * 14) * k
+            d.rectangle([sx, sy, sx + k, sy + k], fill=(120, 180, 240, int(255 * (1 - ph))))
+    elif name == "zzz":
+        for i in range(3):
+            phase = (t * 0.5 + i / 3) % 1.0
+            _zed(d, x + (4 + phase * 10) * k, y - 20 * k - phase * 20 * k, (2.5 + 2.5 * phase) * k,
+                 int(255 * math.sin(math.pi * phase)), max(1, round(0.7 * k)))
+    elif name == "leaves":
+        for i in range(6):
+            ph = (age * 0.7 + i / 6) % 1.0
+            lx = x + ((i * 9) % 13 - 6) * 3 * k + math.sin(t * 3 + i) * 2 * k
+            ly = y - 30 * k + ph * 30 * k
+            d.ellipse([lx - k, ly - 0.6 * k, lx + k, ly + 0.6 * k], fill=(200, 120, 40, int(255 * (1 - ph * 0.6))))
+
+
+def _weather(d, extras, w, h, k, t):
+    """Snow, rain or bubbles falling over a place, every frame."""
+    for i in range(40):
+        if "snow" in extras:
+            x = ((i * 53) % w + math.sin(t + i) * 3 * k) % w
+            y = ((i * 37) * k + t * 8 * k) % h
+            d.rectangle([x, y, x + k * 0.8, y + k * 0.8], fill=(255, 255, 255, 230))
+        if "rain" in extras:
+            x = (i * 61) % w
+            y = ((i * 29) * k + t * 60 * k) % h
+            d.line([(x, y), (x - k, y + 3 * k)], fill=(170, 200, 240, 200))
+        if "bubbles" in extras and i < 14:
+            x = (i * 71) % w + math.sin(t * 2 + i) * 2 * k
+            y = h - ((i * 23) * k + t * 10 * k) % h
+            d.ellipse([x - k, y - k, x + k, y + k], outline=(220, 240, 255, 220))
+
+
 def _scrolled(strip, w, offset):
     W = strip.width
     o = int(offset) % W
@@ -196,7 +369,7 @@ def dog_size(pet):
 def where(pet, w, h):
     """Where the dog stands, in pixels from the left, and the share of the width that is."""
     k = h / 100
-    if pet.act.name == "walk":
+    if pet.act.name in brain.OUT:
         return w * 0.45, 0.45
     x = _x(pet.x, w, k)
     return x, x / w
@@ -219,13 +392,19 @@ def frame(pet, now, t, w, h, moving):
 def _frame(pet, now, t, w, h, moving):
     k = h / 100
     hour = time.localtime(now).tm_hour
-    walking = pet.act.name == "walk"
+    walking = pet.act.name in brain.OUT
+    place = pet.act.data["thing"] if pet.act.name == "visit" else None
     if walking:
         go = pet.act.age(now) * 26 * k
-        im = _scrolled(park_strip(w, h, "sky"), w, go * 0.1).convert("RGB")
-        im.paste(_scrolled(park_strip(w, h, "hills"), w, go * 0.35), (0, 0), _scrolled(park_strip(w, h, "hills"), w, go * 0.35))
-        trees = _scrolled(park_strip(w, h, "trees"), w, go)
-        im.paste(trees, (0, 0), trees)
+        if place:
+            spec = json.dumps(place, sort_keys=True)
+            layers = [place_strip(spec, w, h, n) for n in ("sky", "far", "near")]
+        else:
+            layers = [park_strip(w, h, n) for n in ("sky", "hills", "trees")]
+        im = _scrolled(layers[0], w, go * 0.1).convert("RGB")
+        for strip, speed in zip(layers[1:], (0.35, 1.0)):
+            part = _scrolled(strip, w, go * speed)
+            im.paste(part, (0, 0), part)
     else:
         im = room(w, h, hour).copy()
     d = ImageDraw.Draw(im, "RGBA")
@@ -239,6 +418,8 @@ def _frame(pet, now, t, w, h, moving):
     how = pet.act.data.get("how")
     if pet.act.name == "trick":
         pose, face = dog.trick_pose(pet.act.data["move"], how, pet.act.age(now), pet.act.seconds, t)
+    elif pet.act.name == "do":
+        pose, face = dog.learned_pose(pet.act.data["thing"], pet.act.age(now), t)
     else:
         carrying = pet.act.name == "fetch" and pet.act.data.get("stage") == "bring"
         pose, face = dog.pose_for(pet.act.name, pet.act.age(now), t, moving or walking, ball=carrying)
@@ -281,6 +462,11 @@ def _frame(pet, now, t, w, h, moving):
             ph = min(1.0, max(0.0, age / 1.2 - i * 0.25))
             if 0 < ph < 1:
                 _heart(d, head_x + (i * 6 - 3) * k, head_y - ph * 16 * k, 2.4 * k, int(255 * (1 - ph)))
+
+    if pet.act.name == "do" and pet.act.data["thing"]["effect"] != "none":
+        _effect(d, pet.act.data["thing"]["effect"], px, GROUND * k, pet.act.age(now), k * s, t, pet.face)
+    if place and place["extras"]:
+        _weather(d, place["extras"], w, h, k, t)
 
     t_ = tint(hour)
     if t_ and not walking:

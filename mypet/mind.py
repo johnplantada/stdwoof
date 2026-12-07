@@ -20,7 +20,7 @@ import subprocess
 import threading
 import time
 
-from . import brain
+from . import brain, learned
 
 MODEL = os.environ.get("MY_PET_MODEL", "haiku")
 THINK_EVERY = (90.0, 180.0)       # seconds between thoughts when nothing happens
@@ -31,16 +31,29 @@ TIMEOUT = 120                     # seconds a call may take: your MCP servers st
 
 INTENTS = ("none", "feed", "play", "walk", "sleep", "train", "pet")
 
-WANT_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["want", "trick", "thought", "remember"],
+WANT_SCHEMA = {"type": "object", "additionalProperties": False,
+               "required": ["want", "trick", "own", "dream", "thought", "remember"],
                "properties": {
+                   "own": {"type": "string", "description": "Something the dog taught itself (an ability or a place on its own "
+                                                     "list), by its exact name, if that is what it wants. Else empty."},
+                   "dream": {"type": "string", "description": "Rarely: only if the dog longs for something to do or "
+                                                       "somewhere to go that is not a want, a trick or on its own list. "
+                                                       "A few words, like 'dig in the rug' or 'go to the beach'. Else empty."},
+
                    "want": {"type": "string", "enum": list(brain.WANTS)},
                    "trick": {"type": "string", "description": "Only for show-off: a trick it knows. Else empty."},
                    "thought": {"type": "string", "description": "Its inner thought: at most 8 words, lowercase."},
                    "remember": {"type": "string", "description": "Usually empty. Only something new and notable that the dog would remember tomorrow, in one short line."}}}
 
 CHAT_SCHEMA = {"type": "object", "additionalProperties": False,
-               "required": ["intent", "trick", "want", "sound", "thought", "remember"],
+               "required": ["intent", "trick", "want", "own", "dream", "sound", "thought", "remember"],
                "properties": {
+                   "own": {"type": "string", "description": "Something the dog taught itself (an ability or a place on its own "
+                                                     "list), by its exact name, if the person asks for it or it is what the dog wants. Else empty."},
+                   "dream": {"type": "string", "description": "Rarely: only if the person offers, or the dog longs for something to do or "
+                                                       "somewhere to go that is not a want, a trick or on its own list. "
+                                                       "A few words, like 'dig in the rug' or 'go to the beach'. Else empty."},
+
                    "intent": {"type": "string", "enum": list(INTENTS),
                               "description": "What the person is offering or asking for, if the dog would get it."},
                    "trick": {"type": "string",
@@ -122,7 +135,9 @@ def doing(pet):
     return {"sleep": "asleep", "eat": "eating", "fetch": "playing fetch", "walk": "out on a walk",
             "trick": "doing a trick", "wander": "wandering about", "sit": "sitting", "lie": "lying down",
             "sniff": "sniffing around", "watch": "watching the window", "sulk": "sulking",
-            "happy": "wagging"}.get(pet.act.name, "standing about")
+            "happy": "wagging", "do": f"doing their own thing ({pet.act.data.get('thing', {}).get('name', '')})",
+            "go-do": "trotting off to do their own thing",
+            "visit": f"at the {pet.act.data.get('thing', {}).get('name', 'park')}"}.get(pet.act.name, "standing about")
 
 
 def state(pet, memory, now):
@@ -133,6 +148,15 @@ def state(pet, memory, now):
              f"Tricks {pet.name} knows: {', '.join(known) if known else 'none yet'}."]
     if pet.focus:
         lines.append(f"Being taught now: {pet.focus} (level {pet.level(pet.focus)}).")
+    store = pet.learned
+    if store is not None:
+        own = [f"{t['name']} ({t['words']})" for t in store.things.values() if t["kind"] == "ability"]
+        places = store.names("place")
+        lines.append(f"Things {pet.name} taught themself to do: {', '.join(own) if own else 'none yet'}. "
+                     f"Places {pet.name} knows: {', '.join(['park'] + places)}.")
+        left = store.left_today(now)
+        lines.append(f"{pet.name} can still dream up {left} new thing{'s' if left != 1 else ''} today."
+                     if left else f"{pet.name} has dreamed up all the new things they can for today.")
     old = memory.recent(6)
     if old:
         lines.append("Remembers: " + " ".join(f"({m})" for m in old))
@@ -187,8 +211,9 @@ def ask(system_text, prompt, schema, model=MODEL, binary=None):
 
 
 class Mind:
-    def __init__(self, memory, asker=ask):
-        self.memory, self.asker = memory, asker
+    def __init__(self, memory, asker=ask, store=None):
+        self.memory, self.asker, self.store = memory, asker, store
+        self.learning = None           # what the dog is working out how to do, while it is asked for
         self.answers = queue.Queue()
         self.thinking = False          # a thought is being asked for
         self.listening = False         # what you said is being thought about
@@ -232,6 +257,11 @@ class Mind:
                 break
             if kind == "chat":
                 self.listening = False
+            elif kind == "learn":
+                wish, self.learning = self.learning, None
+                if err:
+                    pet.tell(f"{pet.name} could not work out how to {wish}. ({err})")
+                    continue
             else:
                 self.thinking = False
             if err:
@@ -277,11 +307,66 @@ class Mind:
             if self.memory.personality:
                 pet.tell(f"{pet.name}: {self.memory.personality}")
             return
+        if kind == "learn":
+            self._learned(ans, pet, now)
+            return
         thought = str(ans.get("thought", "")).strip()[:70]
+        own = self._own_or_dream(ans, pet, now)
         if kind == "want":
-            pet.intend(str(ans.get("want", "")), str(ans.get("trick", "")), thought, now)
+            pet.intend(str(ans.get("want", "")), str(ans.get("trick", "")), thought, now, learned=own)
             return
         sound = str(ans.get("sound", "")).strip()[:30]
         self.memory.said(pet.name, f"{sound} ({thought})" if sound else f"({thought})")
         pet.answer(str(ans.get("intent", "none")), str(ans.get("trick", "")), str(ans.get("want", "none")),
-                   sound, thought, now)
+                   sound, thought, now, learned=own)
+
+    # -- learning something new
+
+    def _own_or_dream(self, ans, pet, now):
+        """The name of something the dog taught itself that the answer asks for, if any. A wish for
+        something new starts it learning, if it still may today."""
+        own = learned.words(ans.get("own", ""), 40)
+        if self.store is None:
+            return ""
+        if own and self.store.find(own):
+            return own
+        wish = learned.words(ans.get("dream", ""), 60)
+        if not wish:
+            return ""
+        if self.store.find(wish):
+            return wish
+        self.learn(wish, pet, now)
+        return ""
+
+    def learn(self, wish, pet, now):
+        """Ask the mind to write down something new for the dog to do, or somewhere to go."""
+        if self.store is None or self.learning or self.state != "ready":
+            return False
+        if self.store.left_today(now) <= 0:
+            pet.note(f"{pet.name} wished to {wish}, but has dreamed enough for today.")
+            return False
+        self.store.spend(now)
+        self.learning = wish
+        pet.tell(f"{pet.name} is working out how to {wish}…")
+        pet.say("hmm… how do i…", now, 4.0, thought=True)
+        known = [t["name"] for t in self.store.things.values()]
+        self._start("learn", learned.GUIDE, learned.prompt(pet.name, pet.stage_name, wish, known), learned.SCHEMA)
+        return True
+
+    def _learned(self, ans, pet, now):
+        try:
+            thing = learned.check(ans)
+        except ValueError as e:
+            pet.tell(f"{pet.name} could not quite work it out ({e}).")
+            return
+        self.store.add(thing, now)
+        if thing["kind"] == "place":
+            pet.tell(f"{pet.name} dreamed up a new place: the {thing['name']} ({thing['words']}).")
+            self.memory.add(f"dreamed up the {thing['name']}", now)
+        else:
+            pet.tell(f"{pet.name} taught themself something new: {thing['name']} ({thing['words']}).")
+            self.memory.add(f"taught themself to {thing['name']}", now)
+        if pet.act.name in brain.BUSY:
+            pet.intent = ("learned", thing["name"])
+        else:
+            pet.do_learned(thing, now)

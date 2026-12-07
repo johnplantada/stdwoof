@@ -401,13 +401,14 @@ def pose_for(act, age, t, moving, how="good", ball=False):
     f = Face(blink(t), ball=ball)
     if act == "trick" and how:
         return None, f
-    if act in ("wander", "go-eat", "go-bed", "sniff-bowl", "fetch", "go-watch", "go-beg", "cuddle", "zoomies") and moving:
+    if act in ("wander", "go-eat", "go-bed", "sniff-bowl", "fetch", "go-watch", "go-beg", "cuddle", "zoomies",
+               "go-do") and moving:
         fast = act in ("fetch", "zoomies")
         p = gait(STAND, t, 15 if fast else 9, 38 if fast else 24)
         if act == "sniff-bowl":
             p["head"] = -20
         return wag(p, t, 1.4 if fast else 0.8), Face(blink(t), "open" if fast and not ball else "shut", ball=ball)
-    if act == "walk":
+    if act in ("walk", "visit"):
         p = gait(STAND, t, 10, 28)
         return wag(p, t, 1.2), Face("happy" if (t % 3) < 1.2 else blink(t), "open")
     if act == "sit":
@@ -472,6 +473,40 @@ def trick_pose(move_name, how, age, seconds, t):
     p = dict(STAND, head=12)
     p["lift"] = abs(math.sin((age - full) * 9)) * 3
     return wag(p, t, 2.0, 50), Face("happy", "open")
+
+
+BASES = {"stand": STAND, "sit": SIT, "down": DOWN, "bow": BOW, "beg": BEG, "belly-up": BELLY_UP}
+
+
+def _key_pose(k):
+    p = dict(BASES[k["pose"]])
+    p["body"] += k["tilt"]
+    p["head"] += k["head"]
+    p["tail"] = k["tail"]
+    p["ff"] += k["front"]
+    p["nf"] += k["front"]
+    p["fr"] += k["back"]
+    p["nr"] += k["back"]
+    p["lift"] += k["lift"]
+    p["roll"] += k["roll"]
+    p["sx"] = k["turn"] if abs(k["turn"]) > 0.02 else 0.02
+    return p
+
+
+def learned_pose(thing, age, t):
+    """A pose for an ability the dog taught itself (see learned.py): its keys, eased one into the next."""
+    keys = thing["keys"]
+    u = max(0.0, min(1.0, age / thing["seconds"]))
+    i = max(0, min(len(keys) - 2, next((j for j in range(len(keys) - 1) if u <= keys[j + 1]["at"]), len(keys) - 2)))
+    a, b = keys[i], keys[i + 1]
+    span = max(1e-6, b["at"] - a["at"])
+    k = ease((u - a["at"]) / span)
+    p = blend(_key_pose(a), _key_pose(b), k)
+    if thing["wag"] > 0:
+        p["tail"] += 16 * thing["wag"] * math.sin(t * 9 * max(0.5, thing["wag"]))
+    near = a if k < 0.5 else b
+    eyes = blink(t) if near["eyes"] == "open" else near["eyes"]
+    return p, Face(eyes, near["mouth"])
 
 
 # ------------------------------------------------------------------ drawing ----

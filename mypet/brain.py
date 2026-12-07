@@ -85,7 +85,11 @@ AWAY_CAP = 18 * HOUR                   # time away counts for no more than this
 
 BOWL_X, BED_X, WINDOW_X, YOU_X = 0.08, 0.27, 0.62, 0.93  # where things are, as a share of the room's width
 # What the dog is doing when it is busy with something its person started: a want from its mind waits.
-BUSY = {"trick", "eat", "go-eat", "fetch", "walk", "go-bed", "stretch", "sniff-bowl", "sleep"}
+BUSY = {"trick", "eat", "go-eat", "fetch", "walk", "go-bed", "stretch", "sniff-bowl", "sleep", "do", "go-do", "visit"}
+OUT = ("walk", "visit")                # away from the room: out for a walk, or at a place it taught itself
+# Where a learned ability can start: a share of the room's width.
+SPOTS = {"bowl": BOWL_X + 0.06, "bed": BED_X, "window": WINDOW_X, "you": YOU_X - 0.1, "middle": 0.5,
+         "far-left": 0.12, "far-right": 0.85}
 WANTS = ("nap", "wander", "sniff", "sit", "lie-down", "watch-window", "invite-play", "beg-food", "cuddle",
          "show-off", "sulk", "zoomies")
 
@@ -128,6 +132,7 @@ class Pet:
         self.news = []                 # lines for the screen, oldest first
         self.events = []               # what happened, for its mind to hear about
         self.intent = None             # what its mind wants to do, once it is free
+        self.learned = None            # learned.Store: what it has taught itself, set by whoever opens it
         self.later = None              # a thought to show once the sound before it has been heard
         self.last_pet = 0.0
         self.ball = None               # (x, height) of the ball while it is on the floor or in the air
@@ -215,7 +220,7 @@ class Pet:
             return f"{self.name} has mastered {t['name']}. Pick another trick with ← →."
         if self.act.name in ("sleep", "go-bed"):
             return f"{self.name} is asleep."
-        if self.act.name in ("trick", "walk", "fetch", "eat", "go-eat"):
+        if self.act.name in ("trick", "fetch", "eat", "go-eat", "do", "go-do") + OUT:
             return f"{self.name} is busy."
         if self.hunger > self.plan.max_hunger:
             return f"{self.name} is too hungry to train. Feed first."
@@ -256,7 +261,7 @@ class Pet:
         t = self.plan.get(name)
         if not t or self.level(name) < OPENS_AT:
             return False
-        if self.act.name in ("sleep", "go-bed", "trick", "walk", "fetch", "eat", "go-eat"):
+        if self.act.name in ("sleep", "go-bed", "trick", "fetch", "eat", "go-eat", "do", "go-do") + OUT:
             self.tell(f"{self.name} is busy." if self.act.name not in ("sleep", "go-bed") else f"{self.name} is asleep.")
             return False
         self._perform(t, "great" if self.level(name) >= self.top(t) else "good", now)
@@ -302,16 +307,19 @@ class Pet:
 
     # ------------------------------------------------------------ its mind ----
 
-    def intend(self, want, trick, thought, now):
+    def intend(self, want, trick, thought, now, learned=""):
         """Its mind has decided what it wants. The body does it now, or once it is free; a need that
-        cannot wait wins over whatever the mind said."""
+        cannot wait wins over whatever the mind said. learned names something it taught itself."""
         if self.asleep():
             return
+        thing = self.learned.find(learned) if self.learned and learned else None
+        if thing:
+            want, trick = "learned", thing["name"]
         if self.hunger > 85:
             want = "beg-food"
         elif self.energy < 15:
             want = "nap"
-        if want not in WANTS:
+        if want not in WANTS and want != "learned":
             want = "wander"
         if thought:
             self.say(thought.strip().rstrip("."), now, 4.5, thought=True)
@@ -333,7 +341,7 @@ class Pet:
             self.start("listen", now, 2.0)
         self.say("?", now, 2.0)
 
-    def answer(self, intent, trick, want, sound, thought, now):
+    def answer(self, intent, trick, want, sound, thought, now, learned=""):
         """What it made of what you said: a sound, a thought, and maybe something it does about it."""
         if sound:
             self.say(sound, now, 2.0)
@@ -351,6 +359,14 @@ class Pet:
         if name:
             self.show_off(name, now)
             return
+        thing = self.learned.find(learned) if self.learned and learned else None
+        if thing:
+            self.intent = None
+            if self.act.name in BUSY:
+                self.intent = ("learned", thing["name"])
+            else:
+                self.do_learned(thing, now)
+            return
         acts = {"feed": self.feed, "play": self.play, "walk": self.walk, "sleep": self.sleep, "pet": self.pet,
                 "train": self.train}
         if intent in acts:
@@ -366,7 +382,13 @@ class Pet:
     def want(self, want, trick, now):
         self.intent = None
         r = self.rng
-        if want == "nap":
+        if want == "learned":
+            thing = self.learned.find(trick) if self.learned else None
+            if thing:
+                self.do_learned(thing, now)
+            else:
+                self.want("wander", "", now)
+        elif want == "nap":
             if self.energy < 80:
                 self.sleep(now)
             else:
@@ -408,6 +430,62 @@ class Pet:
             self.to = 0.15 if self.x > 0.5 else 0.8
             self.start("zoomies", now, 5.0)
 
+    def do_learned(self, thing, now):
+        """Do something it taught itself: an ability here in the room, or a visit to a place."""
+        if self.act.name in ("trick", "fetch", "eat", "go-eat", "do", "go-do") + OUT:
+            return False
+        self.wake(now)
+        if thing["kind"] == "place":
+            if self.energy < 12:
+                self.start("lie", now, 4.0)
+                self.tell(f"{self.name} would love to go to the {thing['name']}, but is too tired.")
+                return False
+            self.ball = None
+            self.start("visit", now, thing["seconds"], thing=thing)
+            self.say("!!!", now, 1.5)
+            self.tell(f"Off to the {thing['name']}.")
+            return True
+        spot = SPOTS.get(thing["go"])
+        if spot is not None and abs(spot - self.x) > 0.02:
+            self.to = spot
+            self.start("go-do", now, None, thing=thing)
+        else:
+            self._begin_doing(thing, now)
+        return True
+
+    def _begin_doing(self, thing, now):
+        self.to = None
+        self.start("do", now, thing["seconds"], thing=thing)
+        if thing["sound"]:
+            self.say(thing["sound"], now, 1.8)
+        self.note(f"{self.name} did their own thing: {thing['name']}.")
+
+    def _finish(self, thing):
+        n = thing["needs"]
+        self.happy = clamp(self.happy + n["happy"])
+        self.energy = clamp(self.energy + n["energy"])
+        self.hunger = clamp(self.hunger + n["hunger"])
+        self.stats["own"] = self.stats.get("own", 0) + 1
+
+    def _go_do(self, now):
+        if not self.moving():
+            self._begin_doing(self.act.data["thing"], now)
+
+    def _do(self, now):
+        if self.act.done(now):
+            self._finish(self.act.data["thing"])
+            self.start("happy", now, 1.2)
+
+    def _visit(self, now):
+        if self.act.done(now):
+            thing = self.act.data["thing"]
+            self._finish(thing)
+            self.happy = clamp(self.happy + 10)
+            self.tell(f"Back from the {thing['name']}. {self.name} is happy and a bit tired.")
+            self.grow(1.5)
+            self.x = 0.85
+            self.start("happy", now, 1.4)
+
     def asleep(self):
         return self.act.name == "sleep"
 
@@ -433,7 +511,7 @@ class Pet:
         self.tell(f"You fill the bowl.")
 
     def play(self, now):
-        if self.act.name in ("trick", "fetch", "walk"):
+        if self.act.name in ("trick", "fetch") + OUT:
             return
         self.wake(now)
         if self.energy < 12:
@@ -445,7 +523,7 @@ class Pet:
         self.start("fetch", now, None, land=self.rng.uniform(0.1, 0.55), stage="air", thrown=now)
 
     def walk(self, now):
-        if self.act.name in ("trick", "walk"):
+        if self.act.name in ("trick",) + OUT:
             return
         self.wake(now)
         if self.energy < 12:
@@ -459,7 +537,7 @@ class Pet:
         self.tell("Out for a walk.")
 
     def sleep(self, now):
-        if self.act.name in ("sleep", "go-bed", "trick", "walk"):
+        if self.act.name in ("sleep", "go-bed", "trick") + OUT:
             return
         self.to = BED_X
         self.start("go-bed", now, None)
@@ -497,11 +575,11 @@ class Pet:
     def needs(self, dt):
         """The needs move on by dt seconds of what it is doing now."""
         n = self.act.name
-        self.hunger = clamp(self.hunger + HUNGER_PER_S * dt * (1.6 if n in ("fetch", "walk") else 1.0))
+        self.hunger = clamp(self.hunger + HUNGER_PER_S * dt * (1.6 if n in ("fetch",) + OUT else 1.0))
         if n == "sleep":
             self.energy = clamp(self.energy + REST_PER_S * dt)
         else:
-            cost = {"fetch": 25, "walk": 12, "trick": 3}.get(n, 1.0)
+            cost = {"fetch": 25, "walk": 12, "visit": 12, "trick": 3, "do": 3}.get(n, 1.0)
             self.energy = clamp(self.energy - TIRE_PER_S * dt * cost)
         gloom = GLOOM_PER_S * dt * (1 + (self.hunger > 70) + (self.energy < 15))
         self.happy = clamp(self.happy - gloom * (0.3 if n == "sleep" else 1.0))
@@ -516,7 +594,8 @@ class Pet:
             self.say(self.later[0], now, 4.5, thought=True)
             self.later = None
         speed = {"fetch": 0.40, "go-eat": 0.2, "sniff-bowl": 0.2, "go-bed": 0.15, "wander": 0.07, "go-watch": 0.1,
-                 "go-beg": 0.18, "cuddle": 0.2, "zoomies": 0.6}.get(self.act.name, 0)
+                 "go-beg": 0.18, "cuddle": 0.2, "zoomies": 0.6,
+                 "go-do": 0.2}.get(self.act.name, 0)
         self._steer(dt, speed)
         getattr(self, "_" + self.act.name.replace("-", "_"), self._plain)(now)
 
