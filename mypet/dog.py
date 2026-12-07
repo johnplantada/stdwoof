@@ -189,6 +189,38 @@ def leg_part(art, length, width, rear, far, part):
     return s.done()
 
 
+JOINT = {False: 0.5, True: 0.56}      # where a front leg's elbow and a rear leg's hock are, down the leg
+ANKLE = 0.8                           # and where its paw starts
+
+
+@lru_cache(maxsize=96)
+def leg_seg(art, length, width, rear, far, part, seg):
+    """One piece of a leg (see leg_part): 0 its top, hanging from the leg's pivot; 1 its shin, hanging
+    from the joint; 2 its paw, hanging from the ankle. Each is cut with round ends, so they turn on each
+    other without a gap."""
+    whole = leg_part(art, length, width, rear, far, part)
+    side = whole.size[0]
+    c, r = side / 2, 0.55 * width * art
+    cuts = [None, c + JOINT[rear] * length * art, c + ANKLE * length * art, None]
+    y0, y1 = cuts[seg], cuts[seg + 1]
+    mask = Image.new("L", whole.size, 0)
+    d = ImageDraw.Draw(mask)
+    d.rectangle([0, y0 or 0, side, y1 or side], fill=255)
+    for y in (y0, y1):
+        if y is not None:
+            d.ellipse([c - r, y - r, c + r, y + r], fill=255)
+    out = Image.new("L", whole.size, 0)
+    out.paste(whole, (0, 0), mask)
+    if y0 is not None:
+        out = ImageChops.offset(out, 0, -round(y0 - c))
+    box = out.getbbox()                       # cut down to a square round its pivot: quicker to turn
+    if box:
+        half = math.ceil(max(abs(v - c) for v in box)) + 1
+        i = round(c)
+        out = out.crop((i - half, i - half, i + half, i + half))
+    return out
+
+
 @lru_cache(maxsize=16)
 def body_part(art, bl, bd):
     """The body, its centre the pivot: a level back, a deep chest with a white ruff, a round rump, and
@@ -294,7 +326,9 @@ STAND = {"body": 0.0, "ff": 0.0, "nf": 0.0, "fr": 0.0, "nr": 0.0, "head": 6.0, "
          "breath": 0.0,                  # 0 to 1: how full the chest is; the back rises, the belly stays put
          "aim": 0.0, "ax": 0.0, "ay": 0.0,   # how much the mouth reaches for (ax, ay): units from the body's
                                              # centre forward, and from the ground down; head is then on top
-         "dx": 0.0}                      # a nudge forward, in units, to reach what the legs alone cannot
+         "dx": 0.0,                      # a nudge forward, in units, to reach what the legs alone cannot
+         "ffl": 1.0, "nfl": 1.0, "frl": 1.0, "nrl": 1.0}   # each leg's reach, hip to foot, against its
+                                                           # length: under 1 it bends at its joint
 SIT = dict(STAND, body=32, ff=-6, nf=-10, fr=92, nr=86, head=-14, tail=88, rdy=-1.0)
 DOWN = dict(STAND, body=0, ff=86, nf=82, fr=78, nr=74, head=-6, tail=72, fdy=4.0, rdy=3.0)
 BOW = dict(STAND, body=-24, ff=70, nf=64, fr=-14, nr=-8, head=8, tail=20, fdy=1.0)
@@ -306,15 +340,52 @@ def blend(a, b, k):
     return {key: lerp(a[key], b[key], k) for key in a}
 
 
-def gait(p, t, speed=9.0, swing=26.0, pace=1.0):
-    """Legs walking under a body: speed is steps a second (times 2 pi), swing the stride in degrees, pace
-    how near its full speed it is going (0 to 1): a dog getting going takes short steps."""
-    s = math.sin(t * speed)
-    swing *= pace
+RUN = 3.5                  # past this many leg lengths a second, a dog trots with a flying step
+STEPS = {False: (1.2, 2.2), True: (2.0, 3.4)}     # the fewest and most steps a second, walking and running
+
+
+def gait(p, t, speed=9.0, swing=26.0, pace=1.0, stride=None, going=0.0, leg=13.5):
+    """Legs walking under a body, in diagonal pairs. Each foot is planted and slides back under the body
+    as it goes forward, then lifts and swings through to plant again ahead. speed is steps a second
+    (times 2 pi) and swing how far the legs reach, in degrees; pace is how near its full speed it is
+    going (0 to 1): a dog getting going takes short steps.
+
+    Given a stride (motion.Stride) and going, how fast the dog is going in units a second (and leg, how
+    long its legs are), it takes as many steps as a dog would, and reaches as far as it must for its
+    planted feet to keep still on the ground: longer steps, not quicker ones, as it speeds up."""
+    fast = swing > 30 or going > RUN * leg
+    duty = 0.42 if fast else 0.6                  # how much of a step a foot is down: under half, it flies
+    reach = math.radians(0.55 * (max(swing, 38) if fast else swing) * max(0.3, pace))
+    if stride is None:
+        cycle = t * speed / (2 * math.pi)
+    else:
+        natural = 2 * leg * math.cos(reach) * math.tan(reach) / duty      # how far one step goes
+        lo, hi = STEPS[fast]
+        rate = max(lo, min(hi, going / natural)) if going > 0 else 0.0
+        if rate:                                  # as far as it must reach, within what a leg can
+            half = going / rate * duty / (2 * leg)        # how far ahead of the hip a foot is put down
+            want = math.atan(half / 0.97)
+            if math.cos(want) < 0.97:
+                want = math.asin(min(1.0, half))
+            reach = min((2.0 if fast else 1.5) * reach, want)
+        cycle = stride.at(t, rate)
+    stand = min(0.97, math.cos(reach))
+    ahead = math.tan(reach)                       # how far ahead a foot goes down, against how high the hip is
     p = dict(p)
-    p["nf"], p["ff"], p["nr"], p["fr"] = swing * s, -swing * s, -swing * s * 0.9, swing * s * 0.9
-    p["lift"] = abs(math.cos(t * speed)) * 0.9 * pace
-    p["head"] += 3 * math.sin(t * speed * 2)
+    for name, at in (("nf", 0.0), ("fr", 0.0), ("ff", 0.5), ("nr", 0.5)):
+        u = (cycle + at) % 1.0
+        if u < duty:                              # down: the foot keeps still as the body goes over it
+            a = math.atan(ahead * (1 - 2 * u / duty))
+            up = 0.0
+        else:                                     # up: it swings through, lifted most halfway
+            v = (u - duty) / (1 - duty)
+            a = math.atan(ahead * (2 * ease(v) - 1))
+            up = (0.3 if fast else 0.2) * max(0.3, pace) * math.sin(math.pi * v)
+        p[name] = math.degrees(a)
+        p[name + "l"] = stand / math.cos(a) - up
+    fly = (cycle % 0.5 - duty) / (0.5 - duty) if fast else -1.0    # both pairs up: it is in the air
+    p["lift"] = 1.4 * pace * math.sin(math.pi * fly) if 0 < fly < 1 else 0.0
+    p["head"] += 3 * math.sin(4 * math.pi * cycle)
     return p
 
 
@@ -396,9 +467,10 @@ def breathing(t, rate=2.4, depth=0.5):
     return depth * (0.5 + 0.5 * math.sin(t * rate))
 
 
-def pose_for(act, age, t, moving, how="good", ball=False, grown=0.5):
+def pose_for(act, age, t, moving, how="good", ball=False, grown=0.5, stride=None, going=0.0):
     """What the dog looks like doing act, age seconds in. t is the clock, for wagging and blinking. moving
-    is whether it is going somewhere, or (0 to 1) how near its full speed."""
+    is whether it is going somewhere, or (0 to 1) how near its full speed; with a stride (motion.Stride)
+    and going, its speed in units a second, its feet keep time with the ground."""
     f = Face(blink(t), ball=ball)
     pace = 1.0 if moving is True else max(0.0, min(1.0, float(moving or 0)))
     if act == "trick" and how:
@@ -406,14 +478,14 @@ def pose_for(act, age, t, moving, how="good", ball=False, grown=0.5):
     if act in ("wander", "go-eat", "go-bed", "sniff-bowl", "fetch", "go-watch", "go-beg", "cuddle", "zoomies",
                "go-do", "go-door", "go-sniff", "go-sneak", "go-greet") and moving:
         fast = act in ("fetch", "zoomies", "go-greet")
-        p = gait(STAND, t, 15 if fast else 9, 38 if fast else 24, pace)
+        p = gait(STAND, t, 15 if fast else 9, 38 if fast else 24, pace, stride, going, Look(grown).leg)
         if act in ("sniff-bowl", "go-sniff", "go-sneak"):
             p["head"] = -20
         if act == "go-sneak":                 # low and quiet: tail down, no wag
             return dict(p, tail=96), Face(blink(t), "shut")
         return wag(p, t, 1.4 if fast else 0.8), Face(blink(t), "open" if fast and not ball else "shut", ball=ball)
     if act in ("walk", "visit"):
-        p = gait(STAND, t, 10, 28)
+        p = gait(STAND, t, 10, 28, 1.0, stride, going, Look(grown).leg)
         return wag(p, t, 1.2), Face("happy" if (t % 3) < 1.2 else blink(t), "open")
     if act == "sit":
         return wag(dict(SIT, breath=breathing(t)), t, 0.4), f
@@ -628,8 +700,28 @@ class Layout:
 
     def foot(self, name):
         px, py = self.legs[name]
-        fx, fy = rot(0, self.lk.leg, self.pose[name])
+        fx, fy = rot(0, self.lk.leg * self.reach(name), self.pose[name])
         return px + fx, py + fy + 0.45
+
+    def reach(self, name):
+        return max(0.5, min(1.0, self.pose.get(name + "l", 1.0)))
+
+    def bones(self, name):
+        """A leg's two bones: the top's angle, the joint's place and the bottom's angle. The joint bends
+        backward (an elbow, a hock), however far the leg points."""
+        rear = name in ("fr", "nr")
+        L = self.lk.leg
+        u, l = JOINT[rear] * L, (1 - JOINT[rear]) * L
+        d = max(abs(u - l) + 0.01, min(u + l, L * self.reach(name)))
+        a = self.pose[name]
+        bend = math.degrees(math.acos(max(-1.0, min(1.0, (u * u + d * d - l * l) / (2 * u * d)))))
+        top = a - bend
+        hx, hy = self.legs[name]
+        kx, ky = rot(0, u, top)
+        fx, fy = rot(0, d, a)
+        shin = math.degrees(math.atan2(fx - kx, fy - ky))
+        ax, ay = rot(0, (ANKLE - JOINT[rear]) * L, shin)
+        return top, (hx + kx, hy + ky), shin, (hx + kx + ax, hy + ky + ay)
 
     def mouth(self):
         """The front of the mouth: units forward of the body's centre, and down from the ground line."""
@@ -640,36 +732,41 @@ class Layout:
 
 
 def _planted(pose, grown, tilt):
-    """pose tilted nose-down by tilt degrees, its front legs reaching forward to stay on the ground."""
+    """pose tilted nose-down by tilt degrees, its front feet staying where they stood and its elbows
+    bending to take the drop."""
     p = dict(pose, body=tilt)
     if not tilt:
         return p
+    stood = Layout(dict(pose, head=0.0), grown)
     lay = Layout(dict(p, head=0.0), grown)
-    floor = lay.foot("nr")[1]
-    reach = (floor - 0.45 - lay.legs["nf"][1]) / lay.lk.leg
-    ang = math.degrees(math.acos(max(-1.0, min(1.0, reach))))
-    p["nf"], p["ff"] = ang, ang + 2
+    floor = lay.foot("nr")[1] - stood.foot("nr")[1]          # how far the ground has moved, against the body
+    for leg in ("nf", "ff"):
+        sx, sy = lay.legs[leg]
+        fx, fy = stood.foot(leg)
+        dx, dy = fx - sx, fy - 0.45 + floor - sy
+        p[leg] = math.degrees(math.atan2(dx, dy))
+        p[leg + "l"] = math.hypot(dx, dy) / lay.lk.leg
     return p
 
 
-TILTS = (0, -4, -8, -12)                     # nose-down tilts tried; past these it steps closer instead
-REACH_KEYS = ("body", "ff", "nf", "fr", "nr", "fdy", "rdy", "lift", "rest")   # what the reach depends on
+TILTS = (0, -4, -8, -12, -16)                    # nose-down tilts tried; past these it steps closer instead
+REACH_KEYS = ("body", "ff", "nf", "fr", "nr", "fdy", "rdy", "lift", "rest", "ffl", "nfl", "frl", "nrl")   # what the reach depends on
 
 
 @lru_cache(maxsize=512)
 def _reach(key, grown, tx, ty):
     """The tilt, front legs and head angle that bring the mouth to the height ty, near tx, with the least
     strain: a head hanging about straight down, little tilt. What is left over in x is made up by a small
-    step (dx). Returns (body, ff, nf, head, how far short in x)."""
+    step (dx). Returns (tilt, the front legs (ff, nf, ffl, nfl), head, how far short in x)."""
     pose = dict(STAND, **dict(zip(REACH_KEYS, key)))
     best = None
     for tilt in TILTS:
         p = _planted(pose, grown, tilt)
         for head in range(10, -126, -3):
             mx, my = Layout(dict(p, head=head), grown).mouth()
-            cost = 1.5 * abs(my - ty) + 0.25 * abs(tx - mx) + 0.02 * abs(head + 85) + 0.1 * abs(tilt)
+            cost = 1.5 * abs(my - ty) + 0.25 * abs(tx - mx) + 0.01 * abs(head + 90) + 0.25 * abs(tilt)
             if best is None or cost < best[0]:
-                best = (cost, tilt, p["ff"], p["nf"], head, tx - mx)
+                best = (cost, tilt, (p["ff"], p["nf"], p["ffl"], p["nfl"]), head, tx - mx)
     return best[1:]
 
 
@@ -678,11 +775,12 @@ def aimed(pose, grown):
     w = max(0.0, min(1.0, pose.get("aim", 0.0)))
     if w <= 0:
         return pose
-    key = tuple(round(pose[k]) for k in REACH_KEYS)
-    tilt, ff, nf, head, short = _reach(key, round(grown, 2), round(pose["ax"], 1), round(pose["ay"], 1))
+    key = tuple(round(pose[k], 1 if k.endswith("l") else None) for k in REACH_KEYS)
+    tilt, (ff, nf, ffl, nfl), head, short = _reach(key, round(grown, 2), round(pose["ax"], 1), round(pose["ay"], 1))
     p = dict(pose)
     p["body"] = lerp(pose["body"], pose["body"] + tilt, w)
     p["ff"], p["nf"] = lerp(pose["ff"], ff, w), lerp(pose["nf"], nf, w)
+    p["ffl"], p["nfl"] = lerp(pose["ffl"], ffl, w), lerp(pose["nfl"], nfl, w)
     p["head"] = pose["head"] + lerp(STAND["head"], head, w)
     p["dx"] = pose["dx"] + w * max(-10.0, min(10.0, short))
     return p
@@ -701,6 +799,13 @@ def chin_on_paws(grown):
     """Where a lying dog's chin rests: on its front paws."""
     fx, fy = Layout(DOWN, grown).foot("nf")
     return {"aim": 1.0, "ax": fx - 1.5, "ay": -2.2}
+
+
+def paw_angle(shin, leg):
+    """A paw on the ground lies flat whatever its shin does; one held out (a leg pointing well off down)
+    goes with it."""
+    held = max(0.0, min(1.0, (abs(leg) - 30) / 30))
+    return lerp(0.25 * shin, shin, held)
 
 
 def draw(pose, face, ppu, grown, coat):
@@ -727,17 +832,24 @@ def draw(pose, face, ppu, grown, coat):
         _paste(layer, part, (ox + x) * hi, (oy + y) * hi, angle)
 
     leg_len, leg_w = round(lk.leg, 1), round(lk.legw, 1)
-    put(leg_part(hi, leg_len, leg_w * 0.95, False, True, FAR_LEGS), *legs["ff"], pose["ff"])
-    put(leg_part(hi, leg_len, leg_w * 0.95, True, True, FAR_LEGS), *legs["fr"], pose["fr"])
+
+    def leg(name, width, rear, far, part):
+        top, knee, shin, ankle = lay.bones(name)
+        put(leg_seg(hi, leg_len, width, rear, far, part, 0), *legs[name], top)
+        put(leg_seg(hi, leg_len, width, rear, far, part, 1), *knee, shin)
+        put(leg_seg(hi, leg_len, width, rear, far, part, 2), *ankle, paw_angle(shin, pose[name]))
+
+    leg("ff", leg_w * 0.95, False, True, FAR_LEGS)
+    leg("fr", leg_w * 0.95, True, True, FAR_LEGS)
     put(tail_part(hi, round(lk.tail_len, 1)), *tl, pose["tail"] + a)
     put(body_part(hi, bl, chest), rise[0], rise[1], a)
-    put(leg_part(hi, leg_len, leg_w, True, False, REAR), *legs["nr"], pose["nr"])
+    leg("nr", leg_w, True, False, REAR)
     raised = pose["nf"] > 100 and pose["body"] < 50
     if not raised:
-        put(leg_part(hi, leg_len, leg_w, False, False, FRONT), *legs["nf"], pose["nf"])
+        leg("nf", leg_w, False, False, FRONT)
     put(head_part(hi, hk, round(lk.muzzle, 2), lk.young, face.eyes, face.mouth), *nk, pose["head"])
     if raised:          # a paw held up goes in front of the face
-        put(leg_part(hi, leg_len, leg_w, False, False, RAISED), *legs["nf"], pose["nf"])
+        leg("nf", leg_w, False, False, RAISED)
     ex, ey = rot(-0.5 * lk.hk, -12.5 * lk.hk, pose["head"])
     put(ear_part(hi, hk), nk[0] + ex, nk[1] + ey, pose["head"] + pose["ear"] + 8 * math.sin(pose["lift"] * 0.3))
     if face.ball:

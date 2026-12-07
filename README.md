@@ -453,7 +453,7 @@ open at a time.
 | `mypet/mind.py` | The questions to Haiku (narration, the tone of what you say, who it has become), and `memory.json`. |
 | `mypet/settings.py` | The settings file: model, limits, mind on or off. |
 | `mypet/learned.py` | The dog language: what Haiku may write, the checker, and the store. |
-| `mypet/dog.py` | The dog as a puppet: parts drawn once, turned at their joints for each pose; a pose can aim its mouth at a point (the bowl, its paws). |
+| `mypet/dog.py` | The dog as a puppet: parts drawn once, turned at their joints for each pose; legs bend at the elbow and hock, and walk with planted feet that keep pace with the ground; a pose can aim its mouth at a point (the bowl, its paws). |
 | `mypet/motion.py` | Weight between frames: a change of pose carried through on springs, ears and tail lagging, a lean into starts and stops. |
 | `mypet/physics.py` | The ball: thrown, bouncing lower each time, rolling, spinning and stopping. |
 | `mypet/scene.py` | The room, the park, and one finished picture per frame. |
@@ -505,8 +505,9 @@ open at a time.
   things and falling with a scolding, saving and old files, separation distress; and the new acts drawn;
   and movement: the ball bouncing lower each time and coming to rest, the dog running to where the ball
   comes down, speeding up and stopping without overshooting, a change of pose flowing, a sleeping dog's
-  belly staying put while its chest breathes, and the mouth reaching into the bowl at every stage
-  (140 tests in all, about 15 seconds). How it moves has been judged only from filmstrips, not yet in a
+  belly staying put while its chest breathes, the mouth reaching into the bowl at every stage with the
+  front feet staying under it, legs bending back at their joints, and planted feet not sliding at a walk
+  or a trot (143 tests in all, about 15 seconds; at a sprint the feet still slide). How it moves has been judged only from filmstrips, not yet in a
   real window. The whole game ran in a pretend terminal, as Ghostty and as a
   plain terminal, before the attention, memory and greeting changes; it has not been run again since.
 - The mind has answered for real through `claude -p`. Those timings (2.6 to 4.1 seconds) were with

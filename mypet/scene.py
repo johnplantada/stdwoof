@@ -855,6 +855,13 @@ def _moved(pet, pose, t, moving, walking, w, k, q):
     return m.apply(pose, what, t, speed)
 
 
+def _stride(pet):
+    """Where the dog is in its steps (see motion.Stride): kept with the dog, not saved."""
+    if getattr(pet, "_stride", None) is None:
+        pet._stride = motion.Stride()
+    return pet._stride
+
+
 def _frame(pet, now, t, w, h, moving, hud=False, bubble=None):
     k = h / 100
     hour = time.localtime(now).tm_hour
@@ -895,8 +902,9 @@ def _frame(pet, now, t, w, h, moving, hud=False, bubble=None):
         pose, face = dog.learned_pose(pet.act.data["thing"], pet.act.age(now), t)
     else:
         carrying = pet.act.name == "fetch" and pet.act.data.get("stage") == "bring"
+        speed = 26 / s if walking else abs(getattr(pet, "v", 0.0)) * (w - 2 * MARGIN * k) / q
         pose, face = dog.pose_for(pet.act.name, pet.act.age(now), t, _pace(pet, moving, walking), ball=carrying,
-                                  grown=pet.grown())
+                                  grown=pet.grown(), stride=_stride(pet), going=speed)
     px, _ = where(pet, w, h)
     if at_bowl and pose["aim"] > 0:       # the mouth goes into the bowl, below its rim
         pose = dict(pose, ax=(_x(brain.BOWL_X, w, k) - px) * pet.face / q, ay=-2.2 / s)

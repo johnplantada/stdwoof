@@ -2115,3 +2115,38 @@ class Movement(unittest.TestCase):
             self.assertTrue((scene.GROUND - 3.6) * k < y < scene.GROUND * k, "below the rim, above the floor")
         im = scene.frame(p, 1.0, 1.0, w, h, False)                            # and it draws
         self.assertEqual(im.size, (w, h))
+
+    def test_eating_keeps_the_front_feet_under_it(self):
+        for grown in (0.0, 0.5, 1.0):
+            stood = dog.Layout(dog.STAND, grown)
+            pose, _ = dog.pose_for("eat", 1.0, 1.0, False, grown=grown)
+            bent = dog.Layout(dog.aimed(dict(pose, ax=stood.foot("nf")[0] + 4, ay=-2.2), grown), grown)
+            for leg in ("nf", "ff"):
+                self.assertAlmostEqual(bent.foot(leg)[0], stood.foot(leg)[0], delta=0.5, msg="no splay")
+                self.assertAlmostEqual(bent.foot(leg)[1] + bent.cy, stood.foot(leg)[1] + stood.cy, delta=0.3,
+                                       msg="on the floor")
+
+    def test_a_leg_bends_back_and_its_bones_end_at_its_foot(self):
+        lay = dog.Layout(dict(dog.STAND, nfl=0.85, nrl=0.85), 0.5)
+        for leg in ("nf", "nr"):
+            top, knee, shin, _ = lay.bones(leg)
+            self.assertLess(knee[0], lay.legs[leg][0], "the joint is behind the hip")
+            L, j = lay.lk.leg, dog.JOINT[leg == "nr"]
+            ex, ey = dog.rot(0, (1 - j) * L, shin)
+            fx, fy = lay.foot(leg)
+            self.assertAlmostEqual(knee[0] + ex, fx, places=6)
+            self.assertAlmostEqual(knee[1] + ey + 0.45, fy, places=6)
+
+    def test_planted_feet_keep_still_on_the_ground(self):
+        for grown, going in ((1.0, 24.4), (0.0, 30.0), (1.0, 69.8), (0.0, 87.0)):
+            stride, leg = motion.Stride(), dog.Look(grown).leg
+            duty = 0.42 if going > dog.RUN * leg else 0.6
+            last = None
+            for i in range(90):
+                t = i / 15
+                p = dog.gait(dog.STAND, t, 9, 24, 1.0, stride, going, leg)
+                x = going * t + dog.Layout(p, grown).foot("nf")[0]
+                down = stride.cycle < duty
+                if last and last[1] and down and last[2] < stride.cycle:
+                    self.assertAlmostEqual(x, last[0], delta=0.15, msg=f"slid at {going} units a second")
+                last = (x, down, stride.cycle)

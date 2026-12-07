@@ -17,7 +17,7 @@ import math
 # the soft parts slowest.
 HALF = {"ff": 0.07, "nf": 0.07, "fr": 0.07, "nr": 0.07, "body": 0.13, "head": 0.11, "ear": 0.16, "tail": 0.16,
         "fdy": 0.1, "rdy": 0.1, "lift": 0.08, "roll": 0.14, "sx": 0.1, "rest": 0.1, "breath": 0.3, "aim": 0.18,
-        "ax": 0.1, "ay": 0.1, "dx": 0.22}
+        "ax": 0.1, "ay": 0.1, "dx": 0.22, "ffl": 0.07, "nfl": 0.07, "frl": 0.07, "nrl": 0.07}
 CARRY = 600.0           # the most speed a joint carries into a new pose, in its units a second
 GAP = 0.5               # a gap between frames longer than this, in seconds, starts afresh
 
@@ -90,3 +90,17 @@ class Motion:
         out["tail"] = out.get("tail", 0.0) + max(-25.0, min(25.0, tail))
         out["body"] = out.get("body", 0.0) + max(-6.0, min(6.0, lean))
         return out
+
+
+class Stride:
+    """Where a dog is in its steps, 0 to 1 a step, wound on at however many steps a second it is taking:
+    kept between frames, so its legs speed up and slow down without jumping."""
+
+    def __init__(self):
+        self.t, self.cycle = None, 0.0
+
+    def at(self, t, rate):
+        if self.t is not None and 0 < t - self.t <= GAP:
+            self.cycle = (self.cycle + rate * (t - self.t)) % 1.0
+        self.t = t
+        return self.cycle
