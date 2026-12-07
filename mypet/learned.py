@@ -95,7 +95,7 @@ def check(raw):
     name = name_of(raw.get("name"))
     if len(name) < 2:
         raise ValueError("it needs a name")
-    out = {"kind": kind, "name": name, "words": words(raw.get("words"), 80) or name}
+    out = {"kind": kind, "name": name, "words": words(raw.get("words"), 60) or name}
     needs = raw.get("needs") if isinstance(raw.get("needs"), dict) else {}
     out["needs"] = {k: round(_num(needs, k, lo, hi, 0.0), 1) for k, (lo, hi) in NEEDS.items()}
     if kind == "ability":
@@ -159,7 +159,8 @@ SCHEMA = {"type": "object", "additionalProperties": False,
               "kind": {"type": "string", "enum": ["ability", "place"]},
               "name": {"type": "string", "description": "Two or three lowercase words: what you call it, e.g. dig, "
                                                         "chase tail, beach."},
-              "words": {"type": "string", "description": "What it is, in a few plain words for the person."},
+              "words": {"type": "string", "description": "What it is, for the person: at most 6 plain words, "
+                                                         "no name, e.g. 'digs at the rug'."},
               "seconds": {"type": "number", "description": "An ability: 1.5 to 10 seconds. A place: 10 to 40, how "
                                                            "long the visit lasts."},
               "needs": {"type": "object", "additionalProperties": False, "required": list(NEEDS),

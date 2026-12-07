@@ -214,6 +214,7 @@ class Mind:
     def __init__(self, memory, asker=ask, store=None):
         self.memory, self.asker, self.store = memory, asker, store
         self.learning = None           # what the dog is working out how to do, while it is asked for
+        self.dreamed = False           # the last answer started it learning something new
         self.answers = queue.Queue()
         self.thinking = False          # a thought is being asked for
         self.listening = False         # what you said is being thought about
@@ -311,14 +312,17 @@ class Mind:
             self._learned(ans, pet, now)
             return
         thought = str(ans.get("thought", "")).strip()[:70]
+        self.dreamed = False
         own = self._own_or_dream(ans, pet, now)
         if kind == "want":
             pet.intend(str(ans.get("want", "")), str(ans.get("trick", "")), thought, now, learned=own)
             return
         sound = str(ans.get("sound", "")).strip()[:30]
         self.memory.said(pet.name, f"{sound} ({thought})" if sound else f"({thought})")
-        pet.answer(str(ans.get("intent", "none")), str(ans.get("trick", "")), str(ans.get("want", "none")),
-                   sound, thought, now, learned=own)
+        intent = str(ans.get("intent", "none"))
+        if self.dreamed and intent == "walk":
+            intent = "none"            # it waits for the new place it is dreaming up, not the park
+        pet.answer(intent, str(ans.get("trick", "")), str(ans.get("want", "none")), sound, thought, now, learned=own)
 
     # -- learning something new
 
@@ -335,7 +339,7 @@ class Mind:
             return ""
         if self.store.find(wish):
             return wish
-        self.learn(wish, pet, now)
+        self.dreamed = self.learn(wish, pet, now)
         return ""
 
     def learn(self, wish, pet, now):

@@ -258,8 +258,8 @@ class Learning(unittest.TestCase):
 
     def test_offering_a_new_place_goes_there(self):
         p = self.pet(21)
-        m = self.mind(p, {"intent": "none", "trick": "", "want": "none", "own": "", "dream": "go to the beach",
-                          "sound": "woof!", "thought": "sand!", "remember": ""}, BEACH)
+        m = self.mind(p, {"intent": "walk", "trick": "", "want": "none", "own": "", "dream": "go to the beach",
+                          "sound": "woof!", "thought": "sand!", "remember": ""}, BEACH)     # as Haiku answered
         m.hear(p, "want to go to the beach?", 0)
         TestMind.settle(self, m, p, 1)
         self.assertEqual(p.act.name, "visit")

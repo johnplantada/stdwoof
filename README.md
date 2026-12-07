@@ -129,6 +129,9 @@ open at a time.
   Ghostty and as a plain terminal, and quit cleanly.
 - The mind has answered for real through `claude -p`. Those timings (2.6 to 4.1 seconds) were with
   the setup stripped out; with your full setup one call took 8.9 seconds.
-- Teaching itself has only run against a stand-in for Claude, not yet against real Haiku.
+- Teaching itself has run once for real through `claude -p` (6 December 2026): Haiku wrote a dig (nose
+  down, rump up, paws scraping back and forth, dirt flying) in 12.6 seconds for $0.0112, and a beach
+  (waves, shells, sun, clouds, birds) in 8.2 seconds for $0.0053; a chat about the mountains took 6.6
+  seconds and $0.0102. Both passed the checker unchanged. One run each, so these are not averages.
 - Not yet seen in a real Ghostty window, and nobody has lived with the dog for a day yet. The rest
   time, session counts and how fast needs change are first guesses.
