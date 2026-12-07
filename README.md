@@ -49,6 +49,21 @@ thought it has (`~`), what you said (`›`), what happened, and each call its mi
 model it asked, what for, how long the answer took and what it decided, and any failure (`!`). Press
 `l` to hide or show it; the choice is saved. The log lasts as long as the game is open.
 
+## The journal
+
+Everything that happens is written down as it happens, one JSON object a line, in `~/.my-pet/log/`, a
+file a day, kept for 14 days. It holds every question to Claude whole (system prompt, prompt, schema)
+and everything the `claude` command gave back (the answer, timing, tokens and cost), every wish, dream
+and thing learned (as Claude wrote it and as it was kept), every memory, what stirred the dog and why
+it thought, what it decided and did, what you pressed, and its needs every half minute.
+
+```bash
+./pet --log
+```
+
+reads it as it is written, in another window; ctrl-c stops. `MY_PET_LOG=0 ./pet` runs without it.
+What you say to the dog is in there, so treat the folder as private.
+
 ## Settings
 
 Press `,` (or click the model at the top right, or the Settings button). `↑` `↓` choose, `←` `→` change,

@@ -11,7 +11,7 @@ import random
 import time
 import tomllib
 
-from . import canine
+from . import canine, journal
 
 # ------------------------------------------------------------------ growing ----
 
@@ -297,6 +297,9 @@ class Pet:
 
     def start(self, name, now, seconds, **data):
         self.act = Act(name, now, seconds, **data)
+        if journal.on():
+            shown = {k: (v.get("name") if k == "thing" and isinstance(v, dict) else v) for k, v in data.items()}
+            journal.write("act", name=name, seconds=seconds, x=round(self.x, 3), **({"with": shown} if shown else {}))
         return self.act
 
     def say(self, words, now, seconds=2.5, thought=False):
@@ -313,6 +316,7 @@ class Pet:
     def jot(self, kind, words):
         """A line for the side panel: thinks, says, news, you, mind or error. Kept only while it runs."""
         self.log.append((time.time(), kind, " ".join(str(words).split())))
+        journal.write("screen." + kind, words=self.log[-1][2])
         del self.log[:-200]
 
     def note(self, line):
@@ -330,6 +334,7 @@ class Pet:
         cannot wait wins over whatever the mind said. learned names something it taught itself."""
         if self.asleep():
             return
+        asked = want
         thing = self.learned.find(learned) if self.learned and learned else None
         if thing:
             want, trick = "learned", thing["name"]
@@ -339,6 +344,10 @@ class Pet:
             want = "nap"
         if want not in WANTS and want != "learned":
             want = "wander"
+        journal.write("decide", asked=asked, does=want, trick=trick, thought=thought,
+                      why=("too hungry to do anything else" if self.hunger > 85 else "too tired to do anything else"
+                           if self.energy < 15 else "") if want != asked and not thing else "",
+                      when="once it is free" if self.act.name in BUSY else "now")
         if thought:
             self.say(thought.strip().rstrip("."), now, 4.5, thought=True)
         if self.act.name in BUSY:
@@ -370,6 +379,8 @@ class Pet:
             self.say(thought.rstrip("."), now, 4.5, thought=True)
         else:
             self.bubble = None
+        journal.write("decide", to="what you said", intent=intent, trick=trick, want=want, own=learned, sound=sound,
+                      thought=thought)
         self.tell(f"{self.name}: {sound}  ({thought})" if sound else f"{self.name}: ({thought})")
         if self.act.name == "listen":
             self.start("idle", now, 1.0)

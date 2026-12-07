@@ -32,6 +32,8 @@ How it maps onto research. Each value is a design choice, loosely based on the w
 import random
 from dataclasses import dataclass
 
+from . import journal
+
 
 @dataclass(frozen=True)
 class Temperament:
@@ -98,6 +100,8 @@ class Canine:
         amount = STIR.get(kind, 0.4) * self.t.reactivity * self.youth(stage) * 0.5 ** n
         self.arousal = min(1.0, self.level(now) + amount)
         self.stirred = now
+        journal.write("stir", by=kind, amount=round(amount, 3), arousal=round(self.arousal, 3), repeats=n,
+                      from_you=person)
         if person:
             self.last_you = now
         return amount

@@ -23,7 +23,7 @@ import subprocess
 import threading
 import time
 
-from . import brain, canine, learned
+from . import brain, canine, journal, learned
 
 MODEL = os.environ.get("MY_PET_MODEL", "haiku")
 PER_HOUR = int(os.environ.get("MY_PET_THOUGHTS_PER_HOUR", "30"))   # calls of its own an hour, at most
@@ -94,11 +94,13 @@ class Memory:
         if not line or any(line.lower() == old["text"].lower() for old in self.lines[-6:]):
             return
         self.lines.append({"t": now, "text": line})
+        journal.write("memory", words=line, kept=min(len(self.lines), KEEP))
         del self.lines[:-KEEP]
         self.since += 1
 
     def said(self, who, words):
         self.talk.append((who, " ".join(str(words).split())[:200]))
+        journal.write("said", who=who, words=self.talk[-1][1])
         del self.talk[:-8]
 
     def recent(self, n=8):
@@ -200,16 +202,28 @@ def ask(system_text, prompt, schema, model=None, binary=None):
     argv = [exe, "-p", "--model", model or MODEL, "--effort", "low", "--output-format", "json",
             "--json-schema", json.dumps(schema), "--append-system-prompt", system_text,
             "--no-session-persistence"]
+    t0 = time.time()
+    shown = [a if a not in (system_text, argv[9]) else "…" for a in argv]     # those two are in the request's own line
+
+    def raw(output, error=None, stderr=""):
+        cost = output.get("total_cost_usd") if isinstance(output, dict) else None
+        journal.write("claude.raw", command=shown, seconds=round(time.time() - t0, 2), cost_usd=cost, error=error,
+                      output=output, stderr=stderr[-2000:])
+
     try:
         out = subprocess.run(argv, input=prompt, capture_output=True, text=True, timeout=TIMEOUT)
     except subprocess.TimeoutExpired:
+        raw(None, "Claude took too long")
         raise RuntimeError("Claude took too long")
     try:
         d = json.loads(out.stdout)
     except json.JSONDecodeError:
+        raw(out.stdout[-4000:], "not JSON", out.stderr)
         raise RuntimeError((out.stderr or out.stdout or "no answer").strip().splitlines()[-1][:120])
     if d.get("is_error") or not isinstance(d.get("structured_output"), dict):
+        raw(d, "no answer that fits", out.stderr)
         raise RuntimeError(str(d.get("result") or d.get("subtype") or "no answer")[:120])
+    raw(d, None, out.stderr)
     return d["structured_output"]
 
 
@@ -229,9 +243,11 @@ class Mind:
             "absent", "the claude command was not found")
         self.failures = 0
         self.asked = {}                # kind -> when the call now out was made, for the log
+        self.call_ids, self.count = {}, 0   # kind -> the journal's name for the call now out
 
     def turn(self, on):
         """The settings screen turned the mind on or off."""
+        journal.write("mind", turned="on" if on else "off")
         if not on:
             self.state, self.reason = "absent", "turned off"
         elif shutil.which("claude") or self.asker is not ask:
@@ -240,6 +256,7 @@ class Mind:
             self.state, self.reason = "absent", "the claude command was not found"
 
     def _run(self, kind, system_text, prompt, schema):
+        journal.local.call = self.call_ids.get(kind)
         try:
             ans = self.asker(system_text, prompt, schema)
             self.answers.put((kind, ans, None))
@@ -254,11 +271,17 @@ class Mind:
     def _ask(self, kind, pet, system_text, prompt, schema, about=""):
         """Start a call, and put it in the side panel's log."""
         self.asked[kind] = time.time()
+        self.count += 1
+        self.call_ids[kind] = f"{kind}-{self.count}"
+        journal.write("claude.request", call=self.call_ids[kind], what=self.ASKS[kind], about=about, model=MODEL,
+                      system=system_text, prompt=prompt, schema=schema)
         pet.jot("mind", f"asks {MODEL}: {self.ASKS[kind]}{' ' + about if about else ''}")
         self._start(kind, system_text, prompt, schema)
 
     def _jot_answer(self, kind, ans, err, pet):
         took = time.time() - self.asked.pop(kind, time.time())
+        journal.write("claude.response", call=self.call_ids.pop(kind, None), seconds=round(took, 2), error=err,
+                      answer=None if err else ans)
         if err:
             pet.jot("error", f"{kind} failed after {took:.1f}s: {err}")
             return
@@ -279,6 +302,7 @@ class Mind:
         if not words:
             return
         self.memory.said("you", words)
+        journal.write("you.said", words=words, mind=self.state)
         pet.jot("you", words)
         if self.state != "ready":
             pet.tell(f"{pet.name} tilts their head. (No mind: {self.reason}.)")
@@ -315,6 +339,7 @@ class Mind:
                     pet.react_puzzled(now)
                 if self.failures >= 3:
                     self.state, self.reason = "absent", err
+                    journal.write("mind", state="absent", reason=err, after="3 failures in a row")
                     pet.jot("error", f"mind gave up after 3 failures: {err}")
                 continue
             self.failures = 0
@@ -331,9 +356,12 @@ class Mind:
             return
         pet.canine.thought(now, pet.stage)
         if not canine.per_hour(self.calls, now, PER_HOUR):
+            journal.write("think.skipped", why=why, reason=f"{PER_HOUR} calls an hour already")
             pet.jot("mind", f"lets a thought go by: {PER_HOUR} an hour already")
             return                     # thought enough this hour: it lets this one go by
         happened = pet.events[-3:] if why == "stirred" else []
+        journal.write("think", why=why, arousal=round(pet.canine.level(now), 3), feeling=pet.canine.urge(pet, now),
+                      events=happened, calls_this_hour=len(self.calls))
         for line in happened:
             self.memory.add(line, now)
         pet.events.clear()
@@ -353,6 +381,8 @@ class Mind:
         if (self._reflected != nap and self.memory.since >= REFLECT_AFTER
                 and len(self.memory.lines) >= REFLECT_AFTER):
             self._reflected = nap
+            journal.write("think", why="asleep: going over its memories", memories=len(self.memory.lines),
+                          new=self.memory.since)
             self.memory.since = 0
             self.calls.append(now)
             self.thinking = True
@@ -366,6 +396,8 @@ class Mind:
             self.memory.personality = str(ans.get("personality", ""))[:300]
             self.memory.likes = [str(x)[:40] for x in ans.get("likes", [])][:3]
             self.memory.dislikes = [str(x)[:40] for x in ans.get("dislikes", [])][:3]
+            journal.write("personality", words=self.memory.personality, likes=self.memory.likes,
+                          dislikes=self.memory.dislikes)
             if self.memory.personality:
                 pet.tell(f"{pet.name}: {self.memory.personality}")
             return
@@ -407,11 +439,15 @@ class Mind:
         """The dog wishes for something new to do, or somewhere to go. It sleeps on it: the wish is
         worked out in its next nap, which comes soon."""
         if self.store is None or self.learning or self.wish or self.state != "ready":
+            journal.write("dream.refused", wish=wish, reason="already working something out" if self.learning or self.wish
+                          else "no mind, or nowhere to keep it")
             return False
         if self.store.left_today(now) <= 0:
+            journal.write("dream.refused", wish=wish, reason="has dreamed enough for today")
             pet.note(f"{pet.name} wished to {wish}, but has dreamed enough for today.")
             return False
         self.wish = wish
+        journal.write("dream", wish=wish, left_today=self.store.left_today(now), next="it will sleep on it")
         pet.canine.sleep_on_it = True
         pet.tell(f"{pet.name} wants to {wish}, and will sleep on it.")
         pet.say("hmm… how do i…", now, 4.0, thought=True)
@@ -424,6 +460,7 @@ class Mind:
             return
         self.store.spend(now)
         self.learning = wish
+        journal.write("dream.work-out", wish=wish, left_today=self.store.left_today(now))
         self.calls.append(now)
         pet.tell(f"{pet.name} dreams about how to {wish}…")
         pet.say("zzz… how do i…", now, 4.0, thought=True)
@@ -435,8 +472,10 @@ class Mind:
         try:
             thing = learned.check(ans)
         except ValueError as e:
+            journal.write("learned.rejected", error=str(e), raw=ans)
             pet.tell(f"{pet.name} could not quite work it out ({e}).")
             return
+        journal.write("learned", name=thing["name"], what=thing["kind"], raw=ans, thing=thing)
         self.store.add(thing, now)
         if thing["kind"] == "place":
             pet.tell(f"{pet.name} dreamed up a new place: the {thing['name']} ({thing['words']}).")

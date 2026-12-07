@@ -8,7 +8,10 @@ import tempfile
 import time
 import unittest
 
-from mypet import brain, canine, learned, main, mind, scene, settings
+import json
+import stat
+
+from mypet import brain, canine, journal, learned, main, mind, scene, settings
 
 PLAN = brain.load_plan(brain.PLAN_FILE)
 
@@ -656,3 +659,87 @@ class Keys(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Journal(unittest.TestCase):
+    def setUp(self):
+        self.home = tempfile.mkdtemp()
+        journal.open(self.home)
+        self.addCleanup(journal.close)
+
+    def lines(self):
+        d = journal.folder(self.home)
+        out = []
+        for name in sorted(os.listdir(d)):
+            with open(os.path.join(d, name)) as f:
+                out += [json.loads(line) for line in f]
+        return out
+
+    def test_a_chat_is_written_down_whole(self):
+        p = brain.Pet("Biscuit", PLAN, now=0, seed=31)
+        answer = {"intent": "play", "trick": "", "want": "none", "own": "", "dream": "", "sound": "yip!",
+                  "thought": "ball!", "remember": "my person likes the ball"}
+        m = mind.Mind(mind.Memory(self.home), asker=lambda *a: answer)
+        m._start = lambda *a: m._run(*a)
+        m.hear(p, "want to play ball?", 0)
+        m.step(p, 1)
+        got = self.lines()
+        kinds = [g["kind"] for g in got]
+        for kind in ("you.said", "stir", "claude.request", "claude.response", "decide", "memory", "act"):
+            self.assertIn(kind, kinds)
+        ask = next(g for g in got if g["kind"] == "claude.request")
+        self.assertIn("want to play ball?", ask["prompt"])
+        self.assertIn("You are the mind of Biscuit", ask["system"])
+        self.assertEqual(ask["schema"], mind.CHAT_SCHEMA)
+        back = next(g for g in got if g["kind"] == "claude.response")
+        self.assertEqual(back["call"], ask["call"])
+        self.assertEqual(back["answer"], answer)
+        self.assertLess(kinds.index("claude.request"), kinds.index("claude.response"))
+
+    def test_a_dream_and_what_came_of_it_are_written_down(self):
+        p = brain.Pet("Biscuit", PLAN, now=0, seed=32)
+        p.learned = learned.Store(self.home)
+        m = mind.Mind(mind.Memory(self.home), asker=lambda *a: DIG, store=p.learned)
+        m._start = lambda *a: m._run(*a)
+        self.assertTrue(m.learn("dig in the rug", p, 0))
+        m._work_out(p, 1)
+        m.step(p, 2)
+        got = {g["kind"]: g for g in self.lines()}
+        self.assertEqual(got["dream"]["wish"], "dig in the rug")
+        self.assertIn("dream.work-out", got)
+        self.assertEqual(got["learned"]["raw"], DIG)
+        self.assertEqual(got["learned"]["thing"]["kind"], "ability")
+        m2 = mind.Mind(mind.Memory(self.home), asker=lambda *a: {"kind": "ability", "name": "x"}, store=p.learned)
+        m2._learned({"kind": "ability", "name": "x"}, p, 3)
+        self.assertIn("learned.rejected", [g["kind"] for g in self.lines()])
+
+    def test_what_the_claude_command_gave_back_is_written_down(self):
+        fake = os.path.join(self.home, "claude")
+        with open(fake, "w") as f:
+            f.write("#!/bin/sh\ncat >/dev/null\n"
+                    "echo '{\"structured_output\": {\"want\": \"nap\"}, \"total_cost_usd\": 0.0012, \"usage\": {\"input_tokens\": 9}}'\n")
+        os.chmod(fake, os.stat(fake).st_mode | stat.S_IXUSR)
+        self.assertEqual(mind.ask("who you are", "what next?", mind.WANT_SCHEMA, binary=fake), {"want": "nap"})
+        raw = next(g for g in self.lines() if g["kind"] == "claude.raw")
+        self.assertEqual(raw["cost_usd"], 0.0012)
+        self.assertEqual(raw["output"]["usage"]["input_tokens"], 9)
+        self.assertNotIn("who you are", raw["command"])
+        self.assertTrue(any(line for g in [raw] for line in journal.pretty(g)))
+
+    def test_nothing_is_written_until_it_is_opened(self):
+        journal.close()
+        other = tempfile.mkdtemp()
+        p = brain.Pet("Biscuit", PLAN, now=0, seed=33)
+        p.feed(0)
+        self.assertFalse(os.path.exists(journal.folder(other)))
+        self.assertEqual(self.lines(), [])
+
+    def test_every_kind_reads_back_as_words(self):
+        p = brain.Pet("Biscuit", PLAN, now=0, seed=34)
+        p.feed(0)
+        p.pet(1)
+        p.tell("something happened")
+        shown = []
+        journal.show(self.home, follow=False, out=shown.append)
+        self.assertTrue(any("stir" in s for s in shown))
+        self.assertTrue(any("something happened" in s for s in shown))

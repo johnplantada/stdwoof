@@ -29,7 +29,7 @@ import zlib
 
 from PIL import Image
 
-from . import brain, learned, mind, scene, settings
+from . import brain, journal, learned, mind, scene, settings
 
 FPS = 15
 MAX_PX_H = 260                # the picture is never drawn taller than this; the terminal scales it up
@@ -520,6 +520,7 @@ class Game:
             self.mind.turn(on)
         else:
             self.prefs.nudge(key, step)
+        journal.write("setting", name=key, now=self.prefs.get(key))
 
     def keep_typed(self, key, text):
         p = self.pet
@@ -577,6 +578,7 @@ class Game:
             elif len(key) == 1 and key.isprintable() and len(self.chat) < 300:
                 self.chat += key
             return
+        journal.write("key", key="space" if key == " " else key)
         if key in ("q", "ctrl-c"):
             self.quit = True
         elif key == "enter":
@@ -614,6 +616,7 @@ class Game:
 
     def click(self, col, row):
         """A click at a 0-based cell."""
+        journal.write("click", col=col, row=row)
         if self.setting is not None:
             for r, i in self.setting_rows:
                 if row == r:
@@ -653,6 +656,10 @@ class Game:
         self.mind.step(self.pet, now)
         if time.time() - self.last_save > 30:
             self.save()
+            p = self.pet
+            journal.write("state", doing=p.act.name, mood=p.mood(), hunger=round(p.hunger), energy=round(p.energy),
+                          happy=round(p.happy), arousal=round(p.canine.level(now), 3), feeling=p.canine.urge(p, now),
+                          x=round(p.x, 3), mind=self.mind.state, waiting=p.intent)
 
     def save(self):
         brain.save(self.pet, self.now())
@@ -773,7 +780,12 @@ def main(argv=None):
     ap.add_argument("--blocks", action="store_true", help="draw with half-block characters, not pictures")
     ap.add_argument("--no-mind", action="store_true", help="no Claude: the dog lives on its own simple habits")
     ap.add_argument("--plan", default=brain.PLAN_FILE, help="the training plan file")
+    ap.add_argument("--log", action="store_true", help="read the journal as it is written: every question to "
+                                                       "Claude and its answer, dreams, decisions (ctrl-c stops)")
     a = ap.parse_args(argv)
+    if a.log:
+        journal.show(brain.home())
+        return
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         sys.exit("pet needs a terminal window.")
     try:
@@ -788,6 +800,7 @@ def main(argv=None):
     except OSError:
         sys.exit("Your pet is already open in another window.")
     now = time.time()
+    journal.open(home)
     path = os.path.join(home, "pet.json")
     if a.new and os.path.exists(path):
         os.replace(path, path + ".old")
@@ -810,7 +823,13 @@ def main(argv=None):
     if a.no_mind or not prefs.get("mind"):
         the_mind.turn(False)
     mode = "blocks" if a.blocks else graphics(os.environ)
+    journal.write("start", name=pet.name, stage=pet.stage_name, days_old=pet.days_old(now), model=mind.MODEL,
+                  thoughts_per_hour=mind.PER_HOUR, learn_per_day=learned.PER_DAY, mind=the_mind.state,
+                  why_no_mind=the_mind.reason, drawn_as=mode, speed=a.speed, memories=len(memory.lines),
+                  personality=memory.personality, knows=[t["name"] for t in pet.learned.things.values()])
     run(pet, memory, the_mind, a.speed, mode, prefs)
+    journal.write("quit", name=pet.name, doing=pet.act.name)
+    journal.close()
     try:
         print(f"{pet.name} will be here when you come back.", flush=True)
     except OSError:
