@@ -11,9 +11,8 @@ Pillow's do: a leg at 0 points straight down, and a positive angle swings its fo
 import math
 from functools import lru_cache
 
-from PIL import Image, ImageDraw, ImageOps
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
-SS = 4                       # parts are drawn this many times larger, then shrunk: smooth edges
 
 # A Bernese mountain dog: a black coat, rust on the cheeks, brows and legs, and white on the blaze,
 # muzzle, chest, paws and tail tip.
@@ -63,145 +62,226 @@ class Look:
 
 
 # ----------------------------------------------------------------- parts ----
+#
+# Each part is drawn once, small and without smoothing, at ART pixels a unit: pixel art. Shapes are
+# smooth curves through a few points (a Catmull-Rom spline), filled flat; markings are painted on top
+# and kept inside the part's outline. Shading is added after a part is turned for a pose, so the
+# light always comes from above.
 
-def _canvas(radius, ppu):
-    side = max(4, math.ceil(2 * radius * ppu))
-    big = Image.new("RGBA", (side * SS, side * SS), (0, 0, 0, 0))
-    k = ppu * SS
-
-    def p(x, y):
-        return (side * SS / 2 + x * k, side * SS / 2 + y * k)
-
-    return big, ImageDraw.Draw(big), p, k, side
+ART = 2.0                    # pixels a unit in the dog's own picture, before it is scaled up crisply
 
 
-def _done(big, side):
-    return big.resize((side, side), Image.Resampling.LANCZOS)
-
-
-def _box(p, cx, cy, rx, ry):
-    (x0, y0), (x1, y1) = p(cx - rx, cy - ry), p(cx + rx, cy + ry)
-    return [x0, y0, x1, y1]
-
-
-def _line_w(k):
-    return max(1, round(0.55 * k))
+def _mix(a, b, k):
+    return tuple(int(lerp(x, y, k)) for x, y in zip(a, b))
 
 
 def _darker(c, f=0.62):
     return tuple(int(v * f) for v in c)
 
 
-@lru_cache(maxsize=64)
-def leg_part(ppu, length, width, colour, rear, sock, paw):
-    """A leg: colour at the top, a rust sock below, a white paw."""
-    big, d, p, k, side = _canvas(length + width, ppu)
-    ink = _darker(colour, 0.7)
-    lw = _line_w(k)
-    if rear:     # a thigh at the top
-        d.ellipse(_box(p, -0.5, 1.5, width * 0.95, width * 1.05), fill=colour, outline=ink, width=lw)
-    x0, y0 = p(-width / 2, 0)
-    x1, y1 = p(width / 2, length)
-    d.rounded_rectangle([x0, y0, x1, y1], radius=width * k / 2, fill=colour, outline=ink, width=lw)
-    sx0, sy0 = p(-width / 2, length * 0.48)
-    d.rounded_rectangle([sx0, sy0, x1, y1], radius=width * k / 2, fill=sock, outline=ink, width=lw)
-    d.ellipse(_box(p, 0.8, length - 0.6, width * 0.62, width * 0.42), fill=paw, outline=_darker(paw, 0.7), width=lw)
+def curve(pts, steps=6):
+    """A closed smooth curve through pts, as many points for a polygon."""
+    out, n = [], len(pts)
+    for i in range(n):
+        p0, p1, p2, p3 = pts[i - 1], pts[i], pts[(i + 1) % n], pts[(i + 2) % n]
+        for s in range(steps):
+            t = s / steps
+            t2, t3 = t * t, t * t * t
+            out.append(tuple(0.5 * (2 * p1[j] + (-p0[j] + p2[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t2
+                                    + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * t3) for j in (0, 1)))
+    return out
+
+
+class Sheet:
+    """A square canvas for one part, its pivot in the middle. Draw on .im in units with .poly and .oval;
+    marks drawn with mark=True stay inside what was drawn before them."""
+
+    def __init__(self, radius):
+        self.side = max(4, math.ceil(2 * radius * ART) + 2)
+        self.im = Image.new("RGBA", (self.side, self.side), (0, 0, 0, 0))
+        self.marks = Image.new("RGBA", (self.side, self.side), (0, 0, 0, 0))
+        self.top = Image.new("RGBA", (self.side, self.side), (0, 0, 0, 0))
+
+    def p(self, x, y):
+        return (self.side / 2 + x * ART, self.side / 2 + y * ART)
+
+    def _draw(self, mark):
+        return ImageDraw.Draw({True: self.marks, False: self.im, "top": self.top}[mark])
+
+    def poly(self, pts, colour, smooth=True, mark=False):
+        self._draw(mark).polygon([self.p(*q) for q in (curve(pts) if smooth else pts)], fill=colour)
+
+    def oval(self, cx, cy, rx, ry, colour, mark=False):
+        (x0, y0), (x1, y1) = self.p(cx - rx, cy - ry), self.p(cx + rx, cy + ry)
+        self._draw(mark).ellipse([x0, y0, x1, y1], fill=colour)
+
+    def line(self, a, b, colour, w=1, mark=False):
+        self._draw(mark).line([self.p(*a), self.p(*b)], fill=colour, width=w)
+
+    def tufts(self, a, b, n, depth, colour, out=1):
+        """Fur along the edge from a to b: n little points sticking out to one side."""
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        ln = math.hypot(dx, dy) or 1
+        nx, ny = -dy / ln * out, dx / ln * out
+        for i in range(n):
+            u0, u1 = i / n, (i + 1) / n
+            m = (u0 + u1) / 2
+            tip = (a[0] + dx * m + nx * depth, a[1] + dy * m + ny * depth)
+            self.poly([(a[0] + dx * u0, a[1] + dy * u0), tip, (a[0] + dx * u1, a[1] + dy * u1)], colour, smooth=False)
+
+    def done(self):
+        alpha = self.im.getchannel("A")
+        keep = ImageChops.multiply(self.marks.getchannel("A"), alpha)
+        self.marks.putalpha(keep)
+        self.im.alpha_composite(self.marks)
+        self.im.alpha_composite(self.top)
+        alpha = self.im.getchannel("A")
+        self.im.putalpha(alpha.point(lambda v: 255 if v > 127 else 0))
+        return self.im
+
+
+def shade(part, rim_colour=None):
+    """Pixel-art shading for the whole dog once it is posed: a lit band along its top, a shadowed band
+    along its bottom, and a dark rim all round. Done once, so the parts meet without seams."""
+    a = part.getchannel("A")
+    below = ImageChops.offset(a, 0, 2)          # the part moved down: what is left uncovered is its top
+    above = ImageChops.offset(a, 0, -2)
+    top = ImageChops.subtract(a, below)
+    bottom = ImageChops.subtract(a, above)
+    rim = ImageChops.subtract(a, a.filter(ImageFilter.MinFilter(3)))
+    rgb = part.convert("RGB")
+    lit = Image.blend(rgb, Image.new("RGB", part.size, (255, 255, 255)), 0.16)
+    dim = Image.blend(rgb, Image.new("RGB", part.size, (0, 0, 0)), 0.32)
+    ink = Image.blend(rgb, Image.new("RGB", part.size, rim_colour or (0, 0, 0)), 0.7)
+    rgb = Image.composite(lit, rgb, top)
+    rgb = Image.composite(dim, rgb, bottom)
+    rgb = Image.composite(ink, rgb, rim)
+    rgb.putalpha(a)
+    return rgb
+
+
+@lru_cache(maxsize=32)
+def leg_part(length, width, colour, rear, sock, paw):
+    """A leg hanging from its pivot: colour at the top, a rust sock below, a white paw; a rear leg has a
+    thigh and a hock, a front leg a little feathering behind."""
+    L, w = length, width
+    s = Sheet(L + w + 2)
     if rear:
-        d.ellipse(_box(p, -0.5, 1.5, width * 0.95 - 0.5, width * 1.05 - 0.5), fill=colour)
-    return _done(big, side)
+        shape = [(-0.95 * w, -1.6), (0.2 * w, -2.4), (0.9 * w, -0.8), (0.72 * w, 0.32 * L), (0.36 * w, 0.55 * L),
+                 (0.32 * w, 0.84 * L), (0.32 * w + 1.4, 0.9 * L), (0.36 * w + 1.9, L + 0.3), (-0.42 * w, L + 0.45),
+                 (-0.44 * w, 0.8 * L), (-0.62 * w, 0.6 * L), (-1.0 * w, 0.3 * L)]
+    else:
+        shape = [(-0.5 * w, -1.2), (0.5 * w, -1.2), (0.44 * w, 0.5 * L), (0.36 * w, 0.84 * L),
+                 (0.36 * w + 1.4, 0.9 * L), (0.4 * w + 1.9, L + 0.3), (-0.4 * w, L + 0.45), (-0.38 * w, 0.8 * L),
+                 (-0.46 * w, 0.42 * L)]
+        s.tufts((-0.5 * w, 0.05 * L), (-0.46 * w, 0.42 * L), 3, 1.1, colour)
+    s.poly(shape, colour)
+    if rear:            # the line of the thigh, so it shows against the body
+        s.line((0.7 * w, 0.3 * L), (-0.1 * w, -1.6), _darker(colour, 0.55), mark=True)
+        s.line((-0.1 * w, -1.6), (-0.9 * w, 0.1 * L), _darker(colour, 0.55), mark=True)
+    sock_top = 0.55 * L if rear else 0.5 * L
+    s.poly([(-2 * w, sock_top + 0.6), (2 * w, sock_top - 0.6), (2 * w, L + 2), (-2 * w, L + 2)], sock, smooth=False,
+           mark=True)
+    s.poly([(-2 * w, 0.88 * L), (2 * w + 2, 0.86 * L), (2 * w + 2, L + 2), (-2 * w, L + 2)], paw, smooth=False,
+           mark=True)
+    s.line((0.1 * w, L - 0.2), (0.1 * w, L + 0.4), _darker(paw, 0.8), mark=True)      # between the toes
+    return s.done()
 
 
 @lru_cache(maxsize=16)
-def body_part(ppu, rx, ry, coat):
-    base, shade, light = COATS[coat]
-    big, d, p, k, side = _canvas(rx + 1, ppu)
-    d.ellipse(_box(p, 0, 0, rx, ry), fill=base, outline=_darker(shade, 0.8), width=_line_w(k))
-    d.ellipse(_box(p, rx * 0.5, ry * 0.55, rx * 0.2, ry * 0.32), fill=RUST)    # rust at the elbow
-    d.ellipse(_box(p, rx * 0.7, 0.0, rx * 0.26, ry * 0.7), fill=light)        # the white chest
-    d.ellipse(_box(p, -rx * 0.25, -ry * 0.45, rx * 0.45, ry * 0.32), fill=_mix(base, (255, 255, 255), 0.1))
-    return _done(big, side)
+def body_part(bk, coat):
+    """The body, its centre the pivot: a level back, a deep chest, a belly tucked up towards the hips,
+    feathering underneath, and the white chest and rust elbow of a Bernese."""
+    base, shade_, light = COATS[coat]
+    s = Sheet(17 * bk)
+
+    def b(x, y):
+        return x * bk, y * bk
+
+    shape = [b(13, -5), b(8, -8.2), b(0, -8), b(-8, -7.6), b(-13.5, -6.6), b(-15.8, -3), b(-15, 2), b(-11, 5.2),
+             b(-4, 5.6), b(3, 7.4), b(9, 8.6), b(13, 5.4), b(15, 0.5)]
+    s.tufts(b(-9, 5.6), b(6, 8.4), 6, 1.3 * bk, base, out=-1)                # feathering under the belly
+    s.poly(shape, base)
+    s.poly([b(9.5, -5), b(14, -5.4), b(16.5, 0), b(13.5, 7), b(10, 9), b(9, 5), b(11, 0)], light, mark=True)
+    s.oval(*b(8.2, 6.0), 2.2 * bk, 1.7 * bk, RUST, mark=True)              # the rust at the elbow
+    s.tufts(b(10, 8.6), b(13.6, 6), 2, 1.2 * bk, light, out=-1)             # a ruff on the chest
+    return s.done()
 
 
 @lru_cache(maxsize=16)
-def tail_part(ppu, length, coat):
-    base, shade, light = COATS[coat]
-    big, d, p, k, side = _canvas(length + 2, ppu)
-    x0, y0 = p(-2.3, -length)
-    x1, y1 = p(2.3, 1)
-    d.rounded_rectangle([x0, y0, x1, y1], radius=2.3 * k, fill=base, outline=_darker(shade, 0.8), width=_line_w(k))
-    d.ellipse(_box(p, 0, -length + 2.0, 2.0, 2.3), fill=light)     # the white tip
-    return _done(big, side)
+def tail_part(length, coat):
+    """A long bushy tail hanging from its root, feathered on one side, with a white tip."""
+    base, shade_, light = COATS[coat]
+    L = length
+    s = Sheet(L + 4)
+    s.tufts((1.6, -0.3 * L), (2.2, -0.85 * L), 4, 1.4, base)
+    s.poly([(-1.6, 1.0), (1.4, 1.0), (2.6, -0.45 * L), (1.9, -0.9 * L), (0, -L - 0.6), (-1.8, -0.88 * L),
+            (-2.2, -0.45 * L)], base)
+    s.poly([(-4, -0.8 * L), (4, -0.84 * L), (4, -L - 4), (-4, -L - 4)], light, smooth=False, mark=True)
+    return s.done()
 
 
 @lru_cache(maxsize=16)
-def ear_part(ppu, hk, coat):
-    base, shade, light = COATS[coat]
-    big, d, p, k, side = _canvas(9 * hk, ppu)
-    d.ellipse(_box(p, -0.8 * hk, 4.6 * hk, 3.3 * hk, 6.0 * hk), fill=shade, outline=_darker(shade, 0.7),
-              width=_line_w(k))
-    return _done(big, side)
+def ear_part(hk, coat):
+    """A soft triangular ear hanging from its top."""
+    base, shade_, light = COATS[coat]
+    s = Sheet(9 * hk)
+    s.poly([(-2.6 * hk, 0.0), (2.2 * hk, -0.4 * hk), (3.2 * hk, 4.6 * hk), (1.0 * hk, 8.4 * hk), (-1.6 * hk, 7.0 * hk),
+            (-2.9 * hk, 3.2 * hk)], shade_)
+    return s.done()
 
 
 @lru_cache(maxsize=64)
-def head_part(ppu, hk, coat, eyes, mouth):
-    base, shade, light = COATS[coat]
-    big, d, p, k, side = _canvas(19 * hk, ppu)
-    lw = _line_w(k)
-    ink = _darker(shade, 0.8)
+def head_part(hk, coat, eyes, mouth):
+    """The head on its neck, the pivot where the neck meets the body. A Bernese head: a broad skull, a
+    clear stop, a white muzzle and blaze, rust cheeks and brows, and brown eyes."""
+    base, shade_, light = COATS[coat]
+    s = Sheet(19 * hk)
 
     def h(x, y):
         return x * hk, y * hk
 
-    def oval(cx, cy, rx, ry, **kw):
-        x, y = h(cx, cy)
-        d.ellipse(_box(p, x, y, rx * hk, ry * hk), **kw)
-
-    oval(2, -1, 5, 5, fill=base)                                   # the neck, under the head
-    oval(5.5, -0.5, 3.2, 3.6, fill=light)                         # the white throat
-    oval(3, -8, 8, 7.6, fill=base, outline=ink, width=lw)         # the skull
-    oval(5.8, -3.6, 3.4, 2.4, fill=RUST)                          # the rust cheek
-    oval(10.5, -4.5, 5.6, 4.0, fill=light, outline=ink, width=lw)  # the white muzzle
-    a, b = p(*h(9.6, -7.0)), p(*h(6.4, -13.3))                    # the white blaze up the forehead
-    bw = 2.4 * hk * k
-    d.line([a, b], fill=light, width=round(bw))
-    for x, y in (a, b):
-        d.ellipse([x - bw / 2, y - bw / 2, x + bw / 2, y + bw / 2], fill=light)
-    oval(3.6, -12.4, 3.6, 2.4, fill=_mix(base, (255, 255, 255), 0.1))  # a shine on the crown
-    oval(5.2, -12.7, 1.3, 0.85, fill=RUST)                        # the rust brow
-    if mouth == "open":
-        oval(12, 0.2, 1.7, 2.4, fill=TONGUE, outline=_darker(TONGUE, 0.7), width=lw)
-        d.line([p(*h(8.6, -1.6)), p(*h(14.5, -1.6))], fill=ink, width=lw)
+    s.poly([h(-2.6, 3.0), h(-4.4, -6), h(-3.6, -11.5), h(-0.5, -14.8), h(3.5, -15.8), h(7, -14.6), h(9.4, -12.4),
+            h(10.6, -9.6),
+            h(14, -8.4), h(16.9, -7.0), h(16.8, -4.6), h(14.6, -2.6), h(11, -1.0), h(7.2, 0.4), h(6.4, 3.2),
+            h(2, 4.4)], base)
+    if mouth == "open":            # the jaw dropped
+        s.poly([h(8.4, -1.4), h(14.4, -2.6), h(14.0, 0.4), h(9.4, 1.4)], light)
+    s.poly([h(10.4, -9.6), h(13.8, -8.5), h(17.2, -7.2), h(17.2, -4.4), h(14.6, -2.4), h(11, -0.6), h(8.6, -2.2),
+            h(9.0, -6.2)], light, mark=True)                                       # the white muzzle
+    s.poly([h(10.8, -9.4), h(9.4, -9.6), h(5.2, -15.8), h(7.4, -16.0)], light, smooth=False, mark=True)  # the blaze
+    s.poly([h(3.4, 0.4), h(7.6, -0.4), h(7.2, 4), h(2.6, 5)], light, mark=True)      # the white throat
+    s.oval(*h(6.6, -4.6), 2.4 * hk, 1.9 * hk, RUST, mark=True)                       # the rust cheek
+    s.oval(*h(6.4, -13.0), 1.2 * hk, 0.8 * hk, RUST, mark=True)                      # the rust brow
+    s.poly([h(15.6, -8.0), h(17.4, -7.0), h(17.4, -5.0), h(15.4, -5.4)], NOSE, mark=True)   # the nose
+    if mouth == "open":            # a dark mouth and a pink tongue hanging out
+        s.poly([h(9.6, -1.4), h(14.4, -2.7), h(13.6, -1.0), h(10.2, -0.4)], (70, 26, 34), smooth=False, mark="top")
+        s.poly([h(10.8, -1.0), h(13.0, -1.4), h(13.2, 1.8), h(12.0, 2.6), h(10.9, 1.6)], TONGUE, mark="top")
     else:
-        d.line([p(*h(9.2, -1.6)), p(*h(13, -1.9))], fill=ink, width=lw)
-    oval(15.6, -6.0, 2.0, 1.6, fill=NOSE)                          # the nose
-    oval(15.0, -6.6, 0.6, 0.45, fill=(120, 110, 112))
-    ex, ey = h(5.6, -10.0)
-    r = 1.6 * hk
-    if eyes == "open":           # a brown eye, so it shows on the black coat
-        d.ellipse(_box(p, ex, ey, r, r * 1.15), fill=IRIS)
-        d.ellipse(_box(p, ex + 0.15 * hk, ey, r * 0.62, r * 0.72), fill=EYE)
-        d.ellipse(_box(p, ex + 0.45 * hk, ey - 0.55 * hk, r * 0.38, r * 0.38), fill=(255, 255, 255))
+        s.line(h(11.2, -1.6), h(15.2, -3.0), _darker(light, 0.55), mark=True)       # the mouth
+    ex, ey = 6.6, -10.4
+    if eyes == "open":
+        s.oval(*h(ex, ey), 1.3 * hk, 1.3 * hk, IRIS, mark=True)
+        s.oval(*h(ex + 0.2, ey + 0.1), 0.7 * hk, 0.8 * hk, EYE, mark=True)
+        s.oval(*h(ex + 0.5, ey - 0.5), 0.35 * hk, 0.35 * hk, (255, 255, 255), mark=True)
     elif eyes == "closed":
-        d.arc(_box(p, ex, ey - 0.4 * hk, r, r), 20, 160, fill=LID, width=max(lw, round(0.5 * k)))
+        s.line(h(ex - 1.3, ey + 0.2), h(ex + 1.3, ey + 0.2), LID, w=max(1, round(0.6 * hk * ART)), mark=True)
     elif eyes == "happy":
-        d.arc(_box(p, ex, ey + 0.6 * hk, r, r), 200, 340, fill=LID, width=max(lw, round(0.5 * k)))
+        s.poly([h(ex - 1.4, ey + 0.6), h(ex, ey - 0.8), h(ex + 1.4, ey + 0.6), h(ex, ey - 0.1)], LID, smooth=False,
+               mark=True)
     elif eyes == "x":
-        for a, b in (((-1, -1), (1, 1)), ((-1, 1), (1, -1))):
-            d.line([p(ex + a[0] * r * 0.8, ey + a[1] * r * 0.8), p(ex + b[0] * r * 0.8, ey + b[1] * r * 0.8)],
-                   fill=LID, width=max(lw, round(0.45 * k)))
-    return _done(big, side)
+        w = max(1, round(0.45 * hk * ART))
+        s.line(h(ex - 1, ey - 1), h(ex + 1, ey + 1), LID, w, mark=True)
+        s.line(h(ex - 1, ey + 1), h(ex + 1, ey - 1), LID, w, mark=True)
+    return s.done()
 
 
-@lru_cache(maxsize=8)
-def ball_part(ppu):
-    big, d, p, k, side = _canvas(2.6, ppu)
-    d.ellipse(_box(p, 0, 0, 2.3, 2.3), fill=BALL, outline=_darker(BALL), width=_line_w(k))
-    d.arc(_box(p, 0, 0, 1.6, 1.6), 200, 300, fill=(255, 220, 210), width=_line_w(k))
-    return _done(big, side)
-
-
-def _mix(a, b, k):
-    return tuple(int(lerp(x, y, k)) for x, y in zip(a, b))
+@lru_cache(maxsize=2)
+def ball_part():
+    s = Sheet(2.6)
+    s.oval(0, 0, 2.3, 2.3, BALL)
+    s.oval(-0.7, -0.8, 0.8, 0.6, _mix(BALL, (255, 255, 255), 0.4), mark=True)
+    return s.done()
 
 
 # ----------------------------------------------------------------- poses ----
@@ -383,8 +463,9 @@ def trick_pose(move_name, how, age, seconds, t):
 # ------------------------------------------------------------------ drawing ----
 
 def _paste(layer, part, x, y, angle=0.0):
+    """Turn a part about its pivot, shade it, and lay it on layer with its pivot at (x, y) pixels."""
     if angle:
-        part = part.rotate(angle, resample=Image.Resampling.BICUBIC)
+        part = part.rotate(angle, resample=Image.Resampling.NEAREST)
     w, h = part.size
     _over(layer, part, round(x - w / 2), round(y - h / 2))
 
@@ -405,12 +486,12 @@ LAYER_W, LAYER_H, ORIGIN_Y = 110, 86, 66     # the dog's own picture, in units, 
 
 
 def draw(pose, face, ppu, grown, coat):
-    """The dog alone, facing right, as an RGBA picture whose ground line is ORIGIN_Y units down,
-    and the place of its body's centre in that picture (in units)."""
+    """The dog alone, facing right, as an RGBA picture ppu pixels a unit whose ground line is ORIGIN_Y units
+    down, and the place of its body's centre in that picture (in units). It is drawn as pixel art at ART
+    pixels a unit and scaled up without smoothing."""
     lk = Look(grown)
-    q = round(ppu, 2)
-    hk = round(lk.hk, 2)
-    base, shade, light = COATS[coat]
+    hk, bk = round(lk.hk, 2), round(lk.bk, 2)
+    base, shade_, light = COATS[coat]
     a = pose["body"]
 
     # where everything is, relative to the body's centre
@@ -426,7 +507,7 @@ def draw(pose, face, ppu, grown, coat):
     def foot(name):
         px, py = legs[name]
         fx, fy = rot(0, lk.leg, pose[name])
-        return px + fx, py + fy + lk.legw * 0.4
+        return px + fx, py + fy + 0.45
 
     # how far down the lowest part reaches, so the dog stands on the ground
     half_h = math.hypot(lk.rx * math.sin(math.radians(a)), lk.ry * math.cos(math.radians(a)))
@@ -435,49 +516,52 @@ def draw(pose, face, ppu, grown, coat):
     lowest = max(lowest, nk[1] + hy + 2.5 * lk.hk) if pose["head"] < -20 else lowest
     cy = -lowest - pose["lift"] + pose["rest"]
 
-    W, H = round(LAYER_W * q), round(LAYER_H * q)
+    W, H = round(LAYER_W * ART), round(LAYER_H * ART)
     layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     ox, oy = LAYER_W / 2, ORIGIN_Y + cy
 
     def put(part, x, y, angle=0.0):
-        _paste(layer, part, (ox + x) * q, (oy + y) * q, angle)
+        _paste(layer, part, (ox + x) * ART, (oy + y) * ART, angle)
 
-    far_paw = _darker(light, 0.82)
-    far_leg_f = leg_part(q, lk.leg, lk.legw * 0.95, shade, False, RUST_SHADE, far_paw)
-    far_leg_r = leg_part(q, lk.leg, lk.legw * 0.95, shade, True, RUST_SHADE, far_paw)
-    near_leg_f = leg_part(q, lk.leg, lk.legw, base, False, RUST, light)
-    near_leg_r = leg_part(q, lk.leg, lk.legw, base, True, RUST, light)
+    leg_len = round(lk.leg, 1)
+    far_paw = _darker(light, 0.8)
+    far_leg_f = leg_part(leg_len, lk.legw * 0.95, shade_, False, RUST_SHADE, far_paw)
+    far_leg_r = leg_part(leg_len, lk.legw * 0.95, shade_, True, RUST_SHADE, far_paw)
+    near_leg_f = leg_part(leg_len, lk.legw, base, False, RUST, light)
+    near_leg_r = leg_part(leg_len, lk.legw, base, True, RUST, light)
     put(far_leg_f, *legs["ff"], pose["ff"])
     put(far_leg_r, *legs["fr"], pose["fr"])
-    put(tail_part(q, lk.tail_len, coat), *tl, pose["tail"] + a)
-    put(body_part(q, round(lk.rx, 1), round(lk.ry, 1), coat), 0, 0, a)
+    put(tail_part(lk.tail_len, coat), *tl, pose["tail"] + a)
+    put(body_part(bk, coat), 0, 0, a)
     put(near_leg_r, *legs["nr"], pose["nr"])
     raised = pose["nf"] > 100 and pose["body"] < 50
     if not raised:
         put(near_leg_f, *legs["nf"], pose["nf"])
-    put(head_part(q, hk, coat, face.eyes, face.mouth), *nk, pose["head"])
+    put(head_part(hk, coat, face.eyes, face.mouth), *nk, pose["head"])
     if raised:          # a paw held up goes in front of the face
         put(near_leg_f, *legs["nf"], pose["nf"])
     ex, ey = rot(-0.5 * lk.hk, -12.5 * lk.hk, pose["head"])
-    put(ear_part(q, hk, coat), nk[0] + ex, nk[1] + ey, pose["head"] + pose["ear"] + 8 * math.sin(pose["lift"] * 0.3))
+    put(ear_part(hk, coat), nk[0] + ex, nk[1] + ey, pose["head"] + pose["ear"] + 8 * math.sin(pose["lift"] * 0.3))
     if face.ball:
         bx, by = rot(13.5 * lk.hk, -0.5 * lk.hk, pose["head"])
-        put(ball_part(q), nk[0] + bx, nk[1] + by)
+        put(ball_part(), nk[0] + bx, nk[1] + by)
 
     if pose["roll"]:
-        layer = layer.rotate(pose["roll"], resample=Image.Resampling.BICUBIC, center=(ox * q, oy * q))
+        layer = layer.rotate(pose["roll"], resample=Image.Resampling.NEAREST, center=(ox * ART, oy * ART))
         box = layer.getchannel("A").getbbox()
         if box:         # turned over, it lies on whatever part is lowest now
-            drop = round((ORIGIN_Y - pose["lift"]) * q) - box[3]
+            drop = round((ORIGIN_Y - pose["lift"]) * ART) - box[3]
             moved = Image.new("RGBA", (W, H), (0, 0, 0, 0))
             _over(moved, layer, 0, drop)
-            layer, oy = moved, oy + drop / q
+            layer, oy = moved, oy + drop / ART
     sx = pose["sx"]
     if abs(sx) < 0.999:
         w = max(1, round(W * max(0.12, abs(sx))))
-        squeezed = layer.resize((w, H), Image.Resampling.BILINEAR)
+        squeezed = layer.resize((w, H), Image.Resampling.NEAREST)
         if sx < 0:
             squeezed = ImageOps.mirror(squeezed)
         layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         layer.alpha_composite(squeezed, ((W - w) // 2, 0))
-    return layer, (ox, oy)
+    layer = shade(layer)
+    size = (max(1, round(LAYER_W * ppu)), max(1, round(LAYER_H * ppu)))
+    return layer.resize(size, Image.Resampling.NEAREST), (ox, oy)
