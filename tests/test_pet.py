@@ -11,6 +11,8 @@ import unittest
 import json
 import stat
 
+from PIL import ImageChops
+
 from mypet import brain, canine, journal, learned, main, mind, scene, settings
 
 PLAN = brain.load_plan(brain.PLAN_FILE)
@@ -460,6 +462,19 @@ class Drawing(unittest.TestCase):
                     for age in (0.2, 1.0, 2.5, 4.5):
                         scene.frame(p, age, age, 712, 190, False)
         self.assertLess(worst, 0.05)
+
+    def test_stars_and_sea_cycle_their_colours(self):
+        p = brain.Pet("Biscuit", PLAN, now=0, seed=12)
+        night = time.mktime((2026, 12, 7, 23, 0, 0, 0, 0, -1))
+        p.act = brain.Act("idle", 0, 5.0)
+        a, b = (scene.frame(p, night, t, 712, 190, False) for t in (1.0, 1.4))
+        window = scene._window_box(712, 1.9)
+        self.assertIsNotNone(ImageChops.difference(a, b).crop(window).getbbox())
+        self.assertIsNone(ImageChops.difference(a, b).crop((0, 0, window[0], 100)).getbbox())   # the wall holds still
+        p.act = brain.Act("visit", 0, 12.0, thing=learned.check(BEACH))
+        a, b = (scene.frame(p, 2.0, t, 712, 190, True) for t in (2.0, 2.15))
+        sea = ImageChops.difference(a, b).crop((0, round(58 * 1.9), 712, round(64 * 1.9)))
+        self.assertIsNotNone(sea.getbbox())
 
     def test_half_blocks_fill_the_band(self):
         p = brain.Pet("Biscuit", PLAN, now=0, seed=12)
