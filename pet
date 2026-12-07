@@ -1,7 +1,15 @@
 #!/bin/sh
 # Start your pet. The first time, it makes a small Python environment with Pillow in it.
 here="$(cd "$(dirname "$0")" && pwd)"
-if [ ! -x "$here/.venv/bin/python" ]; then
+new_enough() {
+  "$1" -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null && return 0
+  echo "my-pet needs Python 3.11 or newer; $1 is $("$1" --version 2>&1 || echo missing)." >&2
+  return 1
+}
+if [ -x "$here/.venv/bin/python" ]; then
+  new_enough "$here/.venv/bin/python" || { echo "Remove $here/.venv and run ./pet again with a newer python3." >&2; exit 1; }
+else
+  new_enough python3 || exit 1
   echo "Setting up (once): a Python environment with Pillow in $here/.venv"
   python3 -m venv "$here/.venv" && "$here/.venv/bin/pip" install -q pillow || exit 1
 fi
