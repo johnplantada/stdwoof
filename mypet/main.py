@@ -3,7 +3,8 @@
 The screen, top to bottom: who the dog is and how it is; the room it lives in, drawn fresh every frame,
 with what it says or thinks in a bubble over its head; one line for what just happened and the trick in
 training (or, when you press return, a line to talk to it on); and one line of things you can do and
-tricks it knows.
+tricks it knows. In a wide window a column on the right of the room logs its thoughts and what its mind
+did (l shows or hides it).
 
 In Ghostty (or kitty) the room is a real picture sent with the kitty graphics protocol, two pictures
 taking turns so the cells are never empty in between. Anywhere else it is drawn in half-block
@@ -142,7 +143,7 @@ def fit(s, width):
 
 class Game:
     BUTTONS = (("f", "Feed", 0), ("p", "Play", 0), ("w", "Walk", 0), ("s", "Sleep", 0), ("t", "Train", 0),
-               ("⏎", "⏎ Talk", 0), (",", ", Settings", 0))   # key, label, which letter of the label is the key
+               ("⏎", "⏎ Talk", 0), ("l", "Log", 0), (",", ", Settings", 0))   # key, label, which letter of the label is the key
     HINT_S = 40                        # how long the keys you cannot see are told, at the start
 
     # the settings screen: label, key in settings (None for the name), what it is for
@@ -150,7 +151,11 @@ class Game:
                 ("Model", "model", "Which Claude model the mind asks. ← → picks one; return types any the claude command takes."),
                 ("Thoughts an hour", "thoughts_per_hour", "Most calls of its own an hour. Your chat is always answered."),
                 ("New things a day", "learn_per_day", "Most new things it may teach itself in a day."),
-                ("Mind", "mind", "Off: no Claude at all; the dog lives on its own simple habits."))
+                ("Mind", "mind", "Off: no Claude at all; the dog lives on its own simple habits."),
+                ("Side panel", "panel", "Its thoughts and what its mind did, on the right. l shows or hides it."))
+    PANEL_MIN_COLS = 90                # narrower than this, the room keeps the whole width
+    LOG_STYLE = {"thinks": ("~", THINK, ITAL), "says": ("\"", INK, ""), "you": ("›", ACCENT, ""),
+                 "news": (" ", INK, ""), "mind": ("·", DIM, ""), "error": ("!", WARN, "")}
 
     def __init__(self, pet, memory, the_mind, out, fd, mode, speed=1.0, prefs=None):
         self.pet, self.memory, self.mind = pet, memory, the_mind
@@ -174,6 +179,7 @@ class Game:
         self.quit = False
         self.last_save = time.time()
         self.show_who = False
+        self.panel_drawn = {}          # the panel's rows as last written
 
     def now(self):
         return self.game0 + (time.time() - self.real0) * self.speed
@@ -187,16 +193,20 @@ class Game:
         self.cols, self.rows = cols, rows
         self.band = max(4, min(40, rows - 3))
         self.band_top = 1                      # 0-based row
+        want = self.prefs.get("panel") and cols >= self.PANEL_MIN_COLS
+        self.panel_w = min(56, max(30, cols * 2 // 5)) if want else 0
+        self.room = cols - self.panel_w        # columns the picture takes, left of the panel
         self.cell_w = pw / cols if pw else 8
         self.cell_h = ph / rows if ph else 16
         h = self.band * self.cell_h
-        w = cols * self.cell_w
+        w = self.room * self.cell_w
         k = min(1.0, MAX_PX_H / h)
         self.px_w, self.px_h = max(40, round(w * k)), max(20, round(h * k))
         if self.mode == "blocks":
-            self.px_w, self.px_h = cols * 4, self.band * 8
+            self.px_w, self.px_h = self.room * 4, self.band * 8
         self.hud = self.mode == "kitty" and scene.hud_fits(self.px_w, self.px_h)
         self.rows_drawn = {}
+        self.panel_drawn = {}
         self.said = []
         self.write(f"{ESC}[2J" + (f"\x1b_Ga=d,d=A,q=2\x1b\\" if self.mode == "kitty" else ""))
 
@@ -224,7 +234,7 @@ class Game:
             words, thought = "…", True
         else:
             return None
-        C, band = self.cols, self.band
+        C, band = self.room, self.band
         wide = max(8, min(38, C - 8))
         lines = textwrap.wrap(words, wide) or [words]
         if len(lines) > 3:
@@ -268,7 +278,7 @@ class Game:
         if not b:
             return None
         _, thought, (col, top, tw, n), (hc, hr) = b
-        C, band = self.cols, self.band
+        C, band = self.room, self.band
         return {"box": ((col - 1) / C, (top - 0.3) / band, (col + tw + 1) / C, (top + n + 0.3) / band),
                 "to": (hc / C, (hr - 0.4) / band), "thought": thought}
 
@@ -316,12 +326,13 @@ class Game:
         self.last_x = p.x
         if self.mode == "kitty":
             self.write(f"{ESC}[{self.band_top + 1};1H")
-            self.write(kitty_frame(im, C, self.band, self.turn))
+            self.write(kitty_frame(im, self.room, self.band, self.turn))
             self.turn += 1
         else:
-            for i, line in enumerate(block_rows(im, C, self.band)):
+            for i, line in enumerate(block_rows(im, self.room, self.band)):
                 self.write(f"{ESC}[{self.band_top + i + 1};1H{line}")
         self.draw_bubble(b)
+        self.draw_panel()
 
         # what is going on: the talk line, who the dog is, or the news and the trick in training
         r = self.band_top + self.band
@@ -338,7 +349,7 @@ class Game:
         else:
             train = self.training(now)
             if now - self.started < self.HINT_S:
-                news = "space pets · return talks · , settings · i about · q quits"
+                news = "space pets · return talks · l log · , settings · i about · q quits"
             else:
                 news = p.news[-1] if p.news else ""
             room = C - visible(train) - 4
@@ -380,6 +391,47 @@ class Game:
         self.write(f"{ESC}[?2026l")
         self.out.flush()
 
+    def panel_lines(self, rows, width):
+        """The newest of the log that fits in rows, oldest first: a time, a mark, and the words wrapped."""
+        out = []
+        for t, kind, words in reversed(self.pet.log):
+            mark, colour, style = self.LOG_STYLE.get(kind, (" ", INK, ""))
+            stamp = time.strftime("%H:%M", time.localtime(t))
+            wrapped = textwrap.wrap(words, max(8, width - 8)) or [""]
+            entry = [f"{fg(DIM)}{stamp if i == 0 else '     '} {fg(colour)}{mark if i == 0 else ' '} {style}{line}"
+                     for i, line in enumerate(wrapped)]
+            out[:0] = entry
+            if len(out) >= rows:
+                break
+        return out[-rows:] if rows else []
+
+    def draw_panel(self):
+        """Thoughts and what the mind did, newest at the bottom, in a column right of the room."""
+        if not self.panel_w:
+            return
+        width = self.panel_w - 2
+        head = f"{BOLD}{fg(INK)}Thoughts & log{RESET}"
+        hint = f"{fg(DIM)}l hides"
+        head += " " * max(1, width - visible(head) - visible(hint)) + hint
+        body = self.panel_lines(self.band - 1, width)
+        if not body:
+            body = [f"{fg(DIM)}{ITAL}Nothing yet. Its thoughts and the mind's calls show here."]
+        lines = [head] + [""] * (self.band - 1 - len(body)) + body
+        edge = fg((70, 68, 64)) + "│" + RESET
+        for k, text in enumerate(lines[:self.band]):
+            r = self.band_top + k
+            if self.panel_drawn.get(r) == text:
+                continue
+            self.panel_drawn[r] = text
+            self.write(f"{ESC}[{r + 1};{self.room + 1}H{edge} {text}{RESET}{ESC}[K")
+
+    def toggle_panel(self):
+        on = not self.prefs.get("panel")
+        self.prefs.set("panel", on)
+        if on and self.cols < self.PANEL_MIN_COLS:
+            self.pet.tell(f"The log needs a window at least {self.PANEL_MIN_COLS} columns wide.")
+        self.resized = True
+
     def setting_value(self, i):
         """What a setting is now, as words, and whether it can be changed here."""
         _, key, _ = self.SETTINGS[i]
@@ -388,7 +440,8 @@ class Game:
         if key == "mind":                  # what the mind is doing, which --no-mind or failures can differ from
             m = self.mind
             return ("on" if m.state == "ready" else f"off: {m.reason}" if m.reason not in ("", "turned off") else "off"), True
-        return str(self.prefs.get(key)), not self.prefs.locked(key)
+        v = self.prefs.get(key)
+        return ("on" if v else "off") if isinstance(v, bool) else str(v), not self.prefs.locked(key)
 
     def draw_settings(self):
         """The settings, in words where the room was; the two lines below say what the chosen one is for."""
@@ -543,6 +596,8 @@ class Game:
             p.pet(now)
         elif key == "i":
             self.show_who = not self.show_who
+        elif key == "l":
+            self.toggle_panel()
         elif key == ",":
             self.open_settings(True)
         elif key == "left":
@@ -585,9 +640,9 @@ class Game:
             if row == r and a <= col < b:
                 self.pet.show_off(name, self.now())
                 return
-        if self.band_top <= row < self.band_top + self.band:
+        if self.band_top <= row < self.band_top + self.band and col < self.room:
             _, share = scene.where(self.pet, self.px_w, self.px_h)
-            if abs(col / self.cols - share) < 0.08:
+            if abs(col / self.room - share) < 0.08:
                 self.pet.pet(self.now())
 
     # -- the loop

@@ -478,17 +478,18 @@ class Drawing(unittest.TestCase):
 class Screen(unittest.TestCase):
     """The game's screen in a pretend 89 by 23 terminal."""
 
-    def game(self, mode="kitty", grown=0.0):
+    def game(self, mode="kitty", grown=0.0, cols=89):
         import io
         p = brain.Pet("Biscuit", PLAN, now=0, seed=14)
         p.growth = grown * 120
         p.x = 0.75
-        with tempfile.TemporaryDirectory() as home:
-            m = mind.Mind(mind.Memory(home), asker=lambda *a: None)
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        m = mind.Mind(mind.Memory(d.name), asker=lambda *a: None)
         m.state = "ready"
-        main.term_size, saved = (lambda fd: (89, 23, 89 * 14, 23 * 28)), main.term_size
+        main.term_size, saved = (lambda fd: (cols, 23, cols * 14, 23 * 28)), main.term_size
         self.addCleanup(setattr, main, "term_size", saved)
-        g = main.Game(p, m.memory, m, io.BytesIO(), None, mode)
+        g = main.Game(p, m.memory, m, io.BytesIO(), None, mode, prefs=settings.Settings(d.name, env={}))
         g.now = lambda: 100.0
         g.draw()
         return g, p
@@ -526,6 +527,44 @@ class Screen(unittest.TestCase):
         g, _ = self.game(mode="blocks")
         self.assertFalse(g.hud)
         self.assertIn("energy", g.rows_drawn[0])
+
+    def test_a_wide_window_has_the_log_on_the_right(self):
+        g, p = self.game(cols=140)
+        self.assertGreater(g.panel_w, 0)
+        self.assertEqual(g.room + g.panel_w, 140)
+        self.assertLess(g.px_w, 140 * 14)                   # the picture keeps left of the panel
+        p.say("smells like a squirrel was here", 100.0, thought=True)
+        g.draw()
+        _, _, (col, _, tw, _), _ = g.bubble()
+        self.assertLessEqual(col + tw, g.room)
+        self.assertIn("squirrel", g.panel_drawn[g.band_top + g.band - 1])
+        g.press("l")                                        # l hides it, and it stays hidden
+        g.draw()
+        self.assertEqual((g.panel_w, g.room), (0, 140))
+        self.assertFalse(g.prefs.get("panel"))
+
+    def test_a_narrow_window_keeps_the_whole_room(self):
+        g, _ = self.game(cols=89)
+        self.assertEqual((g.panel_w, g.room), (0, 89))
+
+    def test_the_log_shows_calls_answers_and_failures(self):
+        g, p = self.game(cols=140)
+        m = g.mind
+        m._start = lambda *a: None                          # the answers are put in by hand below
+        m.hear(p, "want a walk?", 100.0)
+        m.answers.put(("chat", {"intent": "walk", "sound": "woof", "thought": "walk!", "remember": "",
+                                "trick": "", "want": "none", "own": "", "dream": ""}, None))
+        m.step(p, 100.0)
+        m.asked["want"] = time.time()
+        m.answers.put(("want", None, "Claude took too long"))
+        m.step(p, 101.0)
+        kinds = [k for _, k, _ in p.log]
+        self.assertEqual(kinds[:3], ["you", "mind", "mind"])
+        self.assertIn("intent walk", p.log[2][2])
+        self.assertIn("error", kinds)
+        lines = g.panel_lines(8, 40)
+        self.assertLessEqual(len(lines), 8)
+        self.assertTrue(all(main.visible(x) <= 40 for x in lines))
 
     def test_clicking_the_name_shows_who_it_is(self):
         g, _ = self.game()
@@ -595,8 +634,8 @@ class Settings(unittest.TestCase):
         for k in ["backspace"] * 6 + list("opus") + ["enter"]:
             g.press(k)
         self.assertEqual(mind.MODEL, "opus")
-        g.press("up")                                     # back to the name, then round to the mind
-        g.press("up")
+        for _ in range(3):                                # back to the name, then round past the panel to the mind
+            g.press("up")
         g.press("enter")
         self.assertEqual((m.state, m.reason), ("absent", "turned off"))
         g.press("enter")

@@ -30,6 +30,7 @@ signed in.
 | space | Pet it. So does a click on the dog. |
 | return | Talk to it. Return again says it; esc lets it go. |
 | `i` | Who your dog has become, in its mind's words. So does a click on its name. |
+| `l` | Show or hide the log on the right: its thoughts and what its mind did. |
 | `,` | Settings: the dog's name, the model, how often it thinks, how much it learns, the mind on or off. So does a click on the model at the top right. |
 | `q` | Leave (so does ctrl-c). It saves, and time goes on while you are away. |
 
@@ -42,6 +43,11 @@ two lines at the bottom: what just happened and the trick in training, then the 
 it knows. What the dog says or thinks appears in a bubble over its head, in the terminal's own letters.
 How full, happy and rested it is shows as a bowl, a ball and a bolt in the room's top corner. In half
 blocks, or a window too narrow for them, those are words on the top line instead.
+
+In a window 90 columns or wider, a column on the right keeps a log, newest at the bottom: every
+thought it has (`~`), what you said (`›`), what happened, and each call its mind makes (`·`): which
+model it asked, what for, how long the answer took and what it decided, and any failure (`!`). Press
+`l` to hide or show it; the choice is saved. The log lasts as long as the game is open.
 
 ## Settings
 
@@ -56,6 +62,7 @@ at once and is saved in `~/.my-pet/settings.json`; the name is saved with the do
 | Thoughts an hour | 30 | Most calls of its own an hour, 0 to 120. Your chat is always answered. |
 | New things a day | 3 | Most it may teach itself in a day, 0 to 20. |
 | Mind | on | Off: no Claude; the dog lives on its own simple habits. |
+| Side panel | on | The thoughts and log column on the right. |
 
 An environment variable (`MY_PET_MODEL`, `MY_PET_THOUGHTS_PER_HOUR`, `MY_PET_LEARN_PER_DAY`) wins over the
 file for that run, and the screen shows the setting as set by it. `--no-mind` turns the mind off for one

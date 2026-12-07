@@ -132,6 +132,7 @@ class Pet:
         self.act = Act("idle", now, 2.0)
         self.bubble = None             # (words, from, until, a thought rather than a sound)
         self.news = []                 # lines for the screen, oldest first
+        self.log = []                  # (wall time, kind, words): thoughts and what the mind did, for the side panel
         self.events = []               # what happened, for its mind to hear about
         self.intent = None             # what its mind wants to do, once it is free
         self.learned = None            # learned.Store: what it has taught itself, set by whoever opens it
@@ -300,11 +301,19 @@ class Pet:
 
     def say(self, words, now, seconds=2.5, thought=False):
         self.bubble = (words, now, now + seconds, thought)
+        if thought:
+            self.jot("thinks", words)
 
     def tell(self, line):
         self.news.append(line)
         del self.news[:-20]
         self.note(line)
+        self.jot("news", line)
+
+    def jot(self, kind, words):
+        """A line for the side panel: thinks, says, news, you, mind or error. Kept only while it runs."""
+        self.log.append((time.time(), kind, " ".join(str(words).split())))
+        del self.log[:-200]
 
     def note(self, line):
         self.events.append(line)

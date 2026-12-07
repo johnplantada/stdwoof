@@ -21,6 +21,7 @@ FIELDS = {
     "thoughts_per_hour": ("MY_PET_THOUGHTS_PER_HOUR", 30, (0, 120, 5)),
     "learn_per_day": ("MY_PET_LEARN_PER_DAY", 3, (0, 20, 1)),
     "mind": (None, True, None),
+    "panel": (None, True, None),          # the thoughts and log panel on the right
 }
 
 
@@ -54,7 +55,7 @@ class Settings:
                 return max(rng[0], min(rng[1], int(raw)))
             except (TypeError, ValueError):
                 return default
-        if key == "mind":
+        if isinstance(default, bool):
             return bool(raw)
         return clean_model(raw) or default
 

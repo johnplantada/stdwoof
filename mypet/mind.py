@@ -228,6 +228,7 @@ class Mind:
         self.state, self.reason = ("ready", "") if shutil.which("claude") or asker is not ask else (
             "absent", "the claude command was not found")
         self.failures = 0
+        self.asked = {}                # kind -> when the call now out was made, for the log
 
     def turn(self, on):
         """The settings screen turned the mind on or off."""
@@ -248,12 +249,37 @@ class Mind:
     def _start(self, kind, system_text, prompt, schema):
         threading.Thread(target=self._run, args=(kind, system_text, prompt, schema), daemon=True).start()
 
+    ASKS = {"chat": "what you said", "want": "what next", "reflect": "who it has become", "learn": "how to"}
+
+    def _ask(self, kind, pet, system_text, prompt, schema, about=""):
+        """Start a call, and put it in the side panel's log."""
+        self.asked[kind] = time.time()
+        pet.jot("mind", f"asks {MODEL}: {self.ASKS[kind]}{' ' + about if about else ''}")
+        self._start(kind, system_text, prompt, schema)
+
+    def _jot_answer(self, kind, ans, err, pet):
+        took = time.time() - self.asked.pop(kind, time.time())
+        if err:
+            pet.jot("error", f"{kind} failed after {took:.1f}s: {err}")
+            return
+        bits = []
+        for key in ("want", "intent", "trick", "own", "dream", "sound"):
+            v = str(ans.get(key, "") or "").strip()
+            if v and v != "none":
+                bits.append(f"{key} {v}")
+        if kind == "learn":
+            bits.append(f"{ans.get('kind', '')} {ans.get('name', '')}".strip())
+        if ans.get("remember"):
+            bits.append(f"remembers \"{ans['remember']}\"")
+        pet.jot("mind", f"{kind} answered in {took:.1f}s" + (": " + ", ".join(bits) if bits else ""))
+
     def hear(self, pet, words, now):
         """You said something to the dog."""
         words = " ".join(words.split())[:300]
         if not words:
             return
         self.memory.said("you", words)
+        pet.jot("you", words)
         if self.state != "ready":
             pet.tell(f"{pet.name} tilts their head. (No mind: {self.reason}.)")
             pet.react_puzzled(now)
@@ -262,7 +288,7 @@ class Mind:
         pet.listen(now)
         pet.canine.thought(now, pet.stage)       # what it makes of your words is its thought for now
         self.calls.append(now)
-        self._start("chat", system(pet, self.memory), chat_prompt(pet, self.memory, now, words), CHAT_SCHEMA)
+        self._ask("chat", pet, system(pet, self.memory), chat_prompt(pet, self.memory, now, words), CHAT_SCHEMA)
 
     def step(self, pet, now):
         """Called every frame: act on any answer, notice what happened, think when it is time."""
@@ -271,6 +297,8 @@ class Mind:
                 kind, ans, err = self.answers.get_nowait()
             except queue.Empty:
                 break
+            if ans is not None or err:
+                self._jot_answer(kind, ans or {}, err, pet)
             if kind == "chat":
                 self.listening = False
             elif kind == "learn":
@@ -287,6 +315,7 @@ class Mind:
                     pet.react_puzzled(now)
                 if self.failures >= 3:
                     self.state, self.reason = "absent", err
+                    pet.jot("error", f"mind gave up after 3 failures: {err}")
                 continue
             self.failures = 0
             self._apply(kind, ans, pet, now)
@@ -302,6 +331,7 @@ class Mind:
             return
         pet.canine.thought(now, pet.stage)
         if not canine.per_hour(self.calls, now, PER_HOUR):
+            pet.jot("mind", f"lets a thought go by: {PER_HOUR} an hour already")
             return                     # thought enough this hour: it lets this one go by
         happened = pet.events[-3:] if why == "stirred" else []
         for line in happened:
@@ -309,7 +339,7 @@ class Mind:
         pet.events.clear()
         self.calls.append(now)
         self.thinking = True
-        self._start("want", system(pet, self.memory), want_prompt(pet, self.memory, now, happened), WANT_SCHEMA)
+        self._ask("want", pet, system(pet, self.memory), want_prompt(pet, self.memory, now, happened), WANT_SCHEMA)
 
     def _asleep(self, pet, now):
         """Asleep it has no thoughts of its own. It works out what it wished to learn, and goes over
@@ -326,7 +356,7 @@ class Mind:
             self.memory.since = 0
             self.calls.append(now)
             self.thinking = True
-            self._start("reflect", "You describe a dog from what it remembers.", reflect_prompt(pet, self.memory),
+            self._ask("reflect", pet, "You describe a dog from what it remembers.", reflect_prompt(pet, self.memory),
                         REFLECT_SCHEMA)
 
     def _apply(self, kind, ans, pet, now):
@@ -398,7 +428,8 @@ class Mind:
         pet.tell(f"{pet.name} dreams about how to {wish}…")
         pet.say("zzz… how do i…", now, 4.0, thought=True)
         known = [t["name"] for t in self.store.things.values()]
-        self._start("learn", learned.GUIDE, learned.prompt(pet.name, pet.stage_name, wish, known), learned.SCHEMA)
+        self._ask("learn", pet, learned.GUIDE, learned.prompt(pet.name, pet.stage_name, wish, known), learned.SCHEMA,
+                  about=wish)
 
     def _learned(self, ans, pet, now):
         try:
