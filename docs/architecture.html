@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>my-pet architecture</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout: one quiet reading column, figures allowed to run wider. Coat-black ink, rust for the one thing outside the program (Claude). */
+:root {
+  --bg: #f3f4f6;
+  --surface: #ffffff;
+  --ink: #23222b;
+  --muted: #666a76;
+  --line: #d6d8de;
+  --accent: #b05a22;
+  --accent-soft: #f6e6da;
+  --display: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+  --body: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #17171c; --surface: #202028; --ink: #e9e7e2; --muted: #9a9daa; --line: #363844;
+    --accent: #e39a5e; --accent-soft: #3a2a20; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #17171c; --surface: #202028; --ink: #e9e7e2; --muted: #9a9daa; --line: #363844;
+  --accent: #e39a5e; --accent-soft: #3a2a20; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.6 var(--body); }
+main { max-width: 940px; margin: 0 auto; padding: 48px 20px 80px; display: flex; flex-direction: column; gap: 56px; }
+header p, section > p, section > ul, section > h2, section > h3, .note { max-width: 66ch; }
+h1 { font: 600 34px/1.15 var(--display); margin: 0 0 12px; letter-spacing: -0.01em; text-wrap: balance; }
+h2 { font: 600 22px/1.25 var(--display); margin: 0 0 10px; text-wrap: balance; }
+h3 { font: 600 16px/1.3 var(--display); margin: 24px 0 6px; }
+p { margin: 0 0 12px; }
+ul { margin: 0 0 12px; padding-left: 20px; }
+li { margin-bottom: 4px; }
+code { font: 0.9em var(--mono); background: var(--surface); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+.stamp { color: var(--muted); font-size: 14px; }
+nav { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 15px; margin-top: 16px; }
+a { color: var(--accent); text-underline-offset: 3px; }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+section { display: flex; flex-direction: column; }
+figure { margin: 12px 0 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px 16px 12px; overflow-x: auto; }
+figure svg { display: block; width: 100%; min-width: 640px; height: auto; color: var(--ink); font-family: var(--body); }
+figcaption { color: var(--muted); font-size: 14px; margin-top: 10px; max-width: 70ch; }
+.box { fill: var(--bg); stroke: currentColor; stroke-width: 1.2; }
+.ext { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.4; }
+.out { fill: none; stroke: var(--line); stroke-width: 1.2; }
+.wire { fill: none; stroke: currentColor; stroke-width: 1.2; }
+.t { fill: currentColor; font-size: 13px; }
+.th { fill: currentColor; font-size: 14px; font-weight: 600; }
+.tm { fill: var(--muted); font-size: 12px; }
+.ta { fill: var(--accent); font-size: 13px; font-weight: 600; }
+.mono { font-family: var(--mono); }
+.tablewrap { overflow-x: auto; margin: 12px 0 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; min-width: 620px; font-size: 14.5px; }
+th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+tr:last-child td { border-bottom: 0; }
+th { font-weight: 600; font-size: 13px; color: var(--muted); }
+td.c, th.c { text-align: center; white-space: nowrap; }
+.yes { color: var(--ink); font-weight: 600; }
+.no { color: var(--muted); }
+.gap td { background: var(--accent-soft); }
+.note { border-left: 3px solid var(--accent); padding: 2px 0 2px 14px; margin: 12px 0 0; }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <h1>How my-pet works</h1>
+  <p>A puppy that lives in a terminal. The program is a small game loop around a dog's body, with Claude asked now and then what the dog wants. This page describes the code as it is today.</p>
+  <p class="stamp">As of commit dfe0c8e on main, 7 December 2026. Numbers are the defaults in the code.</p>
+  <nav aria-label="Sections">
+    <a href="#parts">The parts</a>
+    <a href="#frame">One frame</a>
+    <a href="#when">When Claude is asked</a>
+    <a href="#calls">The four calls</a>
+    <a href="#prompts">What each prompt carries</a>
+    <a href="#drawing">Drawing</a>
+    <a href="#journal">The journal</a>
+    <a href="#files">What is saved</a>
+    <a href="#limits">Limits</a>
+  </nav>
+</header>
+
+<section id="parts">
+  <h2>The parts</h2>
+  <p>Eight Python files in <code>mypet/</code>. The screen drives everything. The body never draws and never calls Claude. The mind is the only part that talks to Claude, and it does so on a background thread so the picture never waits.</p>
+  <figure>
+    <svg viewBox="0 0 890 400" role="img" aria-label="The screen loop in main.py passes what you did to the body and the mind, and asks the scene for a picture. The mind asks the claude command and tells the body what the dog wants. The lower brain decides when the mind may ask.">
+      <defs><marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+      <rect class="out" x="20" y="20" width="140" height="56" rx="8"/>
+      <text class="th" x="90" y="44" text-anchor="middle">You</text>
+      <text class="tm" x="90" y="62" text-anchor="middle">keys and clicks</text>
+      <rect class="box" x="230" y="20" width="440" height="56" rx="8"/>
+      <text class="th" x="450" y="44" text-anchor="middle">Screen and loop</text>
+      <text class="tm mono" x="450" y="62" text-anchor="middle">main.py · settings.py</text>
+      <rect class="out" x="740" y="20" width="130" height="56" rx="8"/>
+      <text class="th" x="805" y="44" text-anchor="middle">Terminal</text>
+      <text class="tm" x="805" y="62" text-anchor="middle">Ghostty or kitty</text>
+      <line class="wire" x1="160" y1="48" x2="228" y2="48" marker-end="url(#a1)"/>
+      <line class="wire" x1="670" y1="48" x2="738" y2="48" marker-end="url(#a1)"/>
+      <text class="tm" x="704" y="40" text-anchor="middle">picture</text>
+
+      <rect class="box" x="20" y="160" width="170" height="80" rx="8"/>
+      <text class="th" x="105" y="190" text-anchor="middle">Pictures</text>
+      <text class="tm mono" x="105" y="208" text-anchor="middle">scene.py · dog.py</text>
+      <text class="tm" x="105" y="225" text-anchor="middle">room, park, the dog</text>
+
+      <rect class="box" x="260" y="160" width="170" height="80" rx="8"/>
+      <text class="th" x="345" y="190" text-anchor="middle">Body</text>
+      <text class="tm mono" x="345" y="208" text-anchor="middle">brain.py · Pet</text>
+      <text class="tm" x="345" y="225" text-anchor="middle">needs, acts, training</text>
+
+      <rect class="box" x="500" y="160" width="170" height="80" rx="8"/>
+      <text class="th" x="585" y="190" text-anchor="middle">Mind</text>
+      <text class="tm mono" x="585" y="208" text-anchor="middle">mind.py</text>
+      <text class="tm" x="585" y="225" text-anchor="middle">prompts, memory</text>
+
+      <rect class="ext" x="740" y="160" width="130" height="80" rx="8"/>
+      <text class="ta" x="805" y="190" text-anchor="middle">Claude</text>
+      <text class="tm mono" x="805" y="208" text-anchor="middle">claude -p</text>
+      <text class="tm" x="805" y="225" text-anchor="middle">Haiku by default</text>
+
+      <line class="wire" x1="260" y1="76" x2="130" y2="158" marker-end="url(#a1)"/>
+      <text class="tm" x="150" y="118" text-anchor="middle">frame(pet)</text>
+      <line class="wire" x1="345" y1="76" x2="345" y2="158" marker-end="url(#a1)"/>
+      <text class="tm" x="353" y="112">feed, play, walk…</text>
+      <text class="tm" x="353" y="128">tick(dt)</text>
+      <line class="wire" x1="585" y1="76" x2="585" y2="158" marker-end="url(#a1)"/>
+      <text class="tm" x="593" y="112">hear(words)</text>
+      <text class="tm" x="593" y="128">step every frame</text>
+
+      <line class="wire" x1="258" y1="200" x2="192" y2="200" marker-end="url(#a1)"/>
+      <text class="tm" x="225" y="192" text-anchor="middle">is read by</text>
+      <line class="wire" x1="500" y1="200" x2="432" y2="200" marker-end="url(#a1)"/>
+      <text class="tm" x="466" y="192" text-anchor="middle">intend</text>
+      <line class="wire" x1="670" y1="185" x2="738" y2="185" marker-end="url(#a1)"/>
+      <text class="tm" x="704" y="177" text-anchor="middle">prompt</text>
+      <line class="wire" x1="740" y1="215" x2="672" y2="215" marker-end="url(#a1)"/>
+      <text class="tm" x="704" y="232" text-anchor="middle">JSON</text>
+
+      <rect class="box" x="260" y="310" width="170" height="70" rx="8"/>
+      <text class="th" x="345" y="338" text-anchor="middle">Lower brain</text>
+      <text class="tm mono" x="345" y="356" text-anchor="middle">canine.py</text>
+      <text class="tm" x="345" y="372" text-anchor="middle">arousal, feelings, sleep</text>
+
+      <rect class="box" x="500" y="310" width="170" height="70" rx="8"/>
+      <text class="th" x="585" y="338" text-anchor="middle">Dog language</text>
+      <text class="tm mono" x="585" y="356" text-anchor="middle">learned.py</text>
+      <text class="tm" x="585" y="372" text-anchor="middle">self-taught things</text>
+
+      <line class="wire" x1="345" y1="240" x2="345" y2="308" marker-end="url(#a1)"/>
+      <text class="tm" x="337" y="278" text-anchor="end">stir</text>
+      <line class="wire" x1="520" y1="240" x2="424" y2="308" marker-end="url(#a1)"/>
+      <text class="tm" x="466" y="292">time to think?</text>
+      <line class="wire" x1="610" y1="240" x2="610" y2="308" marker-end="url(#a1)"/>
+      <text class="tm" x="618" y="278">check, keep</text>
+    </svg>
+    <figcaption>Arrows point from the caller to what it calls. Claude, in rust, is the only part outside the program.</figcaption>
+  </figure>
+  <div class="tablewrap">
+    <table>
+      <tr><th>File</th><th>What it owns</th><th>What it never does</th></tr>
+      <tr><td><code>main.py</code></td><td>The 15-frames-a-second loop, keys and clicks, the text rows, the log panel, the settings screen, sending pictures to the terminal.</td><td>Decide what the dog does.</td></tr>
+      <tr><td><code>brain.py</code></td><td>The <code>Pet</code>: hunger, energy, happiness, growth, the current act, where it stands, training levels, saving.</td><td>Draw, read keys, or call Claude. Time is passed in.</td></tr>
+      <tr><td><code>canine.py</code></td><td>How stirred up the dog is, which feeling is strongest, when it gets drowsy, and when a thought is due.</td><td>Call Claude.</td></tr>
+      <tr><td><code>mind.py</code></td><td>The prompts, the memory, the calls to <code>claude</code>, and turning each answer into something the body does.</td><td>Decide when to think. The lower brain does.</td></tr>
+      <tr><td><code>learned.py</code></td><td>The small language for things the dog teaches itself, and the check that cleans whatever Claude writes in it.</td><td>Run anything Claude wrote as code.</td></tr>
+      <tr><td><code>scene.py</code></td><td>The room, the park and learned places, the light, the meters and the bubble.</td><td>Change the dog's state.</td></tr>
+      <tr><td><code>dog.py</code></td><td>The dog as a puppet: poses for every act and trick, and the picture of a pose.</td><td>Know anything about the room.</td></tr>
+      <tr><td><code>journal.py</code></td><td>Writing down everything that happens, one line each, and reading it back with <code>./pet --log</code>. Every other part calls it.</td><td>Change anything. The dog never reads it, and a failed write is dropped without a word.</td></tr>
+      <tr><td><code>settings.py</code></td><td>Model, thoughts an hour, new things a day, mind on or off.</td><td></td></tr>
+    </table>
+  </div>
+</section>
+
+<section id="frame">
+  <h2>One frame</h2>
+  <p>The loop in <code>main.run()</code> repeats these five steps about 15 times a second. Nothing in it waits on Claude: a call is started on a thread and its answer is picked up by a later frame.</p>
+  <figure>
+    <svg viewBox="0 0 890 120" role="img" aria-label="One frame: read keys, move the body on, let the mind act, draw the picture, send it to the terminal.">
+      <defs><marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+      <g>
+        <rect class="box" x="10" y="20" width="150" height="80" rx="8"/>
+        <text class="th" x="85" y="46" text-anchor="middle">1 Read keys</text>
+        <text class="tm" x="85" y="66" text-anchor="middle">waits up to 1/15 s</text>
+        <text class="tm mono" x="85" y="84" text-anchor="middle">press · click</text>
+        <rect class="box" x="190" y="20" width="150" height="80" rx="8"/>
+        <text class="th" x="265" y="46" text-anchor="middle">2 Body moves on</text>
+        <text class="tm" x="265" y="66" text-anchor="middle">needs, walking, the act</text>
+        <text class="tm mono" x="265" y="84" text-anchor="middle">pet.tick(now, dt)</text>
+        <rect class="box" x="370" y="20" width="150" height="80" rx="8"/>
+        <text class="th" x="445" y="46" text-anchor="middle">3 Mind acts</text>
+        <text class="tm" x="445" y="66" text-anchor="middle">takes answers, may ask</text>
+        <text class="tm mono" x="445" y="84" text-anchor="middle">mind.step(pet, now)</text>
+        <rect class="box" x="550" y="20" width="150" height="80" rx="8"/>
+        <text class="th" x="625" y="46" text-anchor="middle">4 Draw</text>
+        <text class="tm" x="625" y="66" text-anchor="middle">room, dog, bubble</text>
+        <text class="tm mono" x="625" y="84" text-anchor="middle">scene.frame(pet)</text>
+        <rect class="box" x="730" y="20" width="150" height="80" rx="8"/>
+        <text class="th" x="805" y="46" text-anchor="middle">5 Send</text>
+        <text class="tm" x="805" y="66" text-anchor="middle">picture, changed rows</text>
+        <text class="tm mono" x="805" y="84" text-anchor="middle">game.draw()</text>
+      </g>
+      <line class="wire" x1="160" y1="60" x2="188" y2="60" marker-end="url(#a2)"/>
+      <line class="wire" x1="340" y1="60" x2="368" y2="60" marker-end="url(#a2)"/>
+      <line class="wire" x1="520" y1="60" x2="548" y2="60" marker-end="url(#a2)"/>
+      <line class="wire" x1="700" y1="60" x2="728" y2="60" marker-end="url(#a2)"/>
+    </svg>
+    <figcaption>Every 30 seconds, and when you quit, the loop also saves the dog and its memory.</figcaption>
+  </figure>
+  <p>What you do reaches the body directly. Pressing <code>f</code> calls <code>pet.feed()</code>, which starts the act of trotting to the bowl. It also stirs the lower brain, which is what later makes the dog think about it.</p>
+  <p>Left alone, the body picks its own next act in <code>Pet.choose()</code>: it does what the mind last wanted if there is something waiting, and otherwise falls back on simple habits led by its strongest feeling.</p>
+</section>
+
+<section id="when">
+  <h2>When Claude is asked what the dog wants</h2>
+  <p>The mind does not decide when to think. Each frame, <code>mind.step()</code> works down this list and stops at the first "no".</p>
+  <figure>
+    <svg viewBox="0 0 890 462" role="img" aria-label="Five checks in order before a what-next call: the mind is free, the dog is awake, enough time has passed, something stirred it or the idle timer is up, and the hourly budget has room.">
+      <defs><marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+      <rect class="box" x="20" y="14" width="440" height="50" rx="8"/>
+      <text class="t" x="36" y="44">Is the mind on and ready, with no call already out?</text>
+      <rect class="out" x="560" y="14" width="310" height="50" rx="8"/>
+      <text class="tm" x="576" y="36">Nothing this frame. Switched off or failed,</text><text class="tm" x="576" y="52">the dog lives on its habits.</text>
+      <line class="wire" x1="460" y1="39" x2="558" y2="39" marker-end="url(#a3)"/><text class="tm" x="509" y="32" text-anchor="middle">no</text>
+      <line class="wire" x1="240" y1="64" x2="240" y2="86" marker-end="url(#a3)"/><text class="tm" x="250" y="80">yes</text>
+      <rect class="box" x="20" y="88" width="440" height="50" rx="8"/>
+      <text class="t" x="36" y="118">Is the dog awake?</text>
+      <rect class="out" x="560" y="88" width="310" height="50" rx="8"/>
+      <text class="tm" x="576" y="110">Asleep it has no thoughts of its own. It may</text><text class="tm" x="576" y="126">work out a wish, or go over its memories.</text>
+      <line class="wire" x1="460" y1="113" x2="558" y2="113" marker-end="url(#a3)"/><text class="tm" x="509" y="106" text-anchor="middle">no</text>
+      <line class="wire" x1="240" y1="138" x2="240" y2="160" marker-end="url(#a3)"/><text class="tm" x="250" y="154">yes</text>
+      <rect class="box" x="20" y="162" width="440" height="50" rx="8"/>
+      <text class="t" x="36" y="184">Has it been 40 s since its last thought?</text>
+      <text class="tm" x="36" y="201">25 s for a puppy, which thinks 1.6 times sooner.</text>
+      <rect class="out" x="560" y="162" width="310" height="50" rx="8"/>
+      <text class="tm" x="576" y="192">Too soon.</text>
+      <line class="wire" x1="460" y1="187" x2="558" y2="187" marker-end="url(#a3)"/><text class="tm" x="509" y="180" text-anchor="middle">no</text>
+      <line class="wire" x1="240" y1="212" x2="240" y2="234" marker-end="url(#a3)"/><text class="tm" x="250" y="228">yes</text>
+      <rect class="box" x="20" y="236" width="440" height="66" rx="8"/>
+      <text class="t" x="36" y="258">Did you stir it, or is its idle timer up?</text>
+      <text class="tm" x="36" y="275">Stirred: arousal at 0.3 or more, at least 2 s after you did it.</text>
+      <text class="tm" x="36" y="291">Idle: a random 150 to 300 s after its last thought.</text>
+      <rect class="out" x="560" y="244" width="310" height="50" rx="8"/>
+      <text class="tm" x="576" y="274">Nothing to think about yet.</text>
+      <line class="wire" x1="460" y1="269" x2="558" y2="269" marker-end="url(#a3)"/><text class="tm" x="509" y="262" text-anchor="middle">no</text>
+      <line class="wire" x1="240" y1="302" x2="240" y2="324" marker-end="url(#a3)"/><text class="tm" x="250" y="318">yes</text>
+      <rect class="box" x="20" y="326" width="440" height="50" rx="8"/>
+      <text class="t" x="36" y="356">Fewer than 30 calls in the last hour?</text>
+      <rect class="out" x="560" y="326" width="310" height="50" rx="8"/>
+      <text class="tm" x="576" y="356">It lets this thought go by.</text>
+      <line class="wire" x1="460" y1="351" x2="558" y2="351" marker-end="url(#a3)"/><text class="tm" x="509" y="344" text-anchor="middle">no</text>
+      <line class="wire" x1="240" y1="376" x2="240" y2="398" marker-end="url(#a3)"/><text class="tm" x="250" y="392">yes</text>
+      <rect class="ext" x="20" y="400" width="440" height="36" rx="8"/><text class="ta" x="36" y="423">Ask Claude what the dog wants next.</text>
+      </svg>
+    <figcaption>The timing numbers come from the Bernese temperament in <code>canine.py</code>; the 30 an hour is a setting.</figcaption>
+  </figure>
+  <h3>What stirs the dog</h3>
+  <p>Only things you do: food, play, a walk, touch, talk, training. Each adds to its arousal, which then halves every 45 seconds. The same thing again within a minute counts for half as much each time, so petting it over and over does not make it think over and over. Its own acts never stir it, so it cannot think itself into a loop.</p>
+  <h3>Sleep</h3>
+  <p>Left alone for five minutes after an awake bout of 25 to 45 minutes, it gets drowsy and naps for 15 to 35 minutes. While it sleeps, the mind may make one of two other calls: work out something it wished to learn, or go over its memories.</p>
+</section>
+
+<section id="calls">
+  <h2>The four calls</h2>
+  <p>Every call is a separate run of <code>claude -p --model haiku --effort low</code> with a JSON schema for the answer. Each starts fresh: no conversation is carried from one call to the next, so the dog knows only what that one prompt says.</p>
+  <div class="tablewrap">
+    <table>
+      <tr><th>Call</th><th>When</th><th>What comes back</th><th>What it changes</th></tr>
+      <tr><td><strong>What next</strong><br><code>want</code></td><td>The list above reaches the bottom.</td><td>A want from a fixed list of twelve, a trick, something of its own, a dream, a thought, something to remember.</td><td><code>pet.intend()</code>: the body does it now, or when it is free. Starving or exhausted overrides the answer.</td></tr>
+      <tr><td><strong>What you said</strong><br><code>chat</code></td><td>You press return and say something.</td><td>What it takes you to mean (feed, play, walk, sleep, train, pet or nothing), a sound, a thought, a want, something to remember.</td><td><code>pet.answer()</code>: it reacts, and may start what you offered.</td></tr>
+      <tr><td><strong>How to</strong><br><code>learn</code></td><td>In the nap after it dreamed of something it cannot do. One per nap, three a day.</td><td>An ability (a few poses over time, a sound, an effect) or a place (sky, ground, far, near, extras).</td><td><code>learned.check()</code> cleans it, and it is kept. The dog wakes soon and tries it.</td></tr>
+      <tr><td><strong>Who it has become</strong><br><code>reflect</code></td><td>Asleep, with at least eight new memories. Once a sleep.</td><td>A personality in a sentence or two, up to three likes and three dislikes.</td><td>They are added to the system prompt of every later call.</td></tr>
+    </table>
+  </div>
+</section>
+
+<section id="prompts">
+  <h2>What each prompt carries</h2>
+  <p>The two everyday prompts share the same opening lines about the dog's state. They differ in what history they add.</p>
+  <div class="tablewrap">
+    <table>
+      <tr><th>In the prompt</th><th class="c">What next</th><th class="c">What you said</th><th>Notes</th></tr>
+      <tr><td>Who the dog is: breed, temperament, how a dog thinks</td><td class="c yes">yes</td><td class="c yes">yes</td><td>The system prompt.</td></tr>
+      <tr><td>Personality, likes and dislikes</td><td class="c yes">yes</td><td class="c yes">yes</td><td>Only after the first reflection.</td></tr>
+      <tr><td>Time of day, mood, what it is doing</td><td class="c yes">yes</td><td class="c yes">yes</td><td></td></tr>
+      <tr><td>Strongest feeling, hunger, energy, happiness</td><td class="c yes">yes</td><td class="c yes">yes</td><td></td></tr>
+      <tr><td>Tricks it knows, and the one being taught</td><td class="c yes">yes</td><td class="c yes">yes</td><td></td></tr>
+      <tr><td>Things it taught itself, places it knows, dreams left today</td><td class="c yes">yes</td><td class="c yes">yes</td><td></td></tr>
+      <tr><td>Its last six memories</td><td class="c yes">yes</td><td class="c yes">yes</td><td>Up to 40 are kept. Reflection reads all of them.</td></tr>
+      <tr><td>The last three things that happened</td><td class="c yes">if stirred</td><td class="c no">no</td><td>Left out of an idle thought.</td></tr>
+      <tr class="gap"><td>The last six lines said between you and the dog</td><td class="c no">no</td><td class="c yes">yes</td><td>So a thought of its own does not know what you just talked about.</td></tr>
+      <tr><td>What you just said</td><td class="c no">no</td><td class="c yes">yes</td><td></td></tr>
+      <tr class="gap"><td>Its own earlier wants and thoughts</td><td class="c no">no</td><td class="c no">no</td><td>Not kept anywhere, so it can repeat itself without knowing.</td></tr>
+    </table>
+  </div>
+  <p class="note">A chat reaches a later thought only if Claude filled in "remember" when you spoke. That one line becomes a memory, and the last six memories are in every prompt.</p>
+</section>
+
+<section id="drawing">
+  <h2>Drawing</h2>
+  <p>The dog is a puppet. A pose is 14 numbers: the tilt of the body, the angle of each leg, the head, ear and tail, and how the whole dog is lifted, squashed or rolled. Every act, trick and self-taught ability is only a way of producing those numbers over time, which is why the dog can do things nobody drew.</p>
+  <figure>
+    <svg viewBox="0 0 890 120" role="img" aria-label="How a pose becomes a picture: parts are drawn large in materials, turned and stacked, cut down to pixels, coloured with light and outline, then put in the room.">
+      <defs><marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+      <rect class="box" x="10" y="20" width="150" height="80" rx="8"/>
+      <text class="th" x="85" y="46" text-anchor="middle">Pose</text>
+      <text class="tm" x="85" y="66" text-anchor="middle">14 numbers, a face</text>
+      <text class="tm mono" x="85" y="84" text-anchor="middle">pose_for()</text>
+      <rect class="box" x="190" y="20" width="150" height="80" rx="8"/>
+      <text class="th" x="265" y="46" text-anchor="middle">Parts</text>
+      <text class="tm" x="265" y="66" text-anchor="middle">drawn 4× size,</text>
+      <text class="tm" x="265" y="84" text-anchor="middle">in materials, kept</text>
+      <rect class="box" x="370" y="20" width="150" height="80" rx="8"/>
+      <text class="th" x="445" y="46" text-anchor="middle">Puppet</text>
+      <text class="tm" x="445" y="66" text-anchor="middle">parts turned at their</text>
+      <text class="tm" x="445" y="84" text-anchor="middle">joints and stacked</text>
+      <rect class="box" x="550" y="20" width="150" height="80" rx="8"/>
+      <text class="th" x="625" y="46" text-anchor="middle">Pixels</text>
+      <text class="tm" x="625" y="66" text-anchor="middle">cut down 4×, then lit,</text>
+      <text class="tm" x="625" y="84" text-anchor="middle">shaded and outlined</text>
+      <rect class="box" x="730" y="20" width="150" height="80" rx="8"/>
+      <text class="th" x="805" y="46" text-anchor="middle">Scene</text>
+      <text class="tm" x="805" y="66" text-anchor="middle">onto the room, light</text>
+      <text class="tm" x="805" y="84" text-anchor="middle">applied, scaled up</text>
+      <line class="wire" x1="160" y1="60" x2="188" y2="60" marker-end="url(#a4)"/>
+      <line class="wire" x1="340" y1="60" x2="368" y2="60" marker-end="url(#a4)"/>
+      <line class="wire" x1="520" y1="60" x2="548" y2="60" marker-end="url(#a4)"/>
+      <line class="wire" x1="700" y1="60" x2="728" y2="60" marker-end="url(#a4)"/>
+    </svg>
+    <figcaption>The first four steps are <code>dog.draw()</code>; the last is <code>scene.frame()</code>.</figcaption>
+  </figure>
+  <ul>
+    <li><strong>Materials before colours.</strong> A part is drawn in materials such as coat, white and rust. Colours come last from one palette, with a plain, lit, shaded and outline colour for each.</li>
+    <li><strong>The room is drawn once.</strong> It is kept for a window size and an hour of the day. Each frame only adds the dog, the bowl, the ball and small effects.</li>
+    <li><strong>Light is a multiply.</strong> At dusk and at night the whole picture is multiplied by a light picture: dim everywhere, brighter in steps round the lamp.</li>
+    <li><strong>One grid of pixels.</strong> Everything is drawn at about two pixels a unit in a scene 100 units tall, then scaled up by a whole number without smoothing.</li>
+    <li><strong>Places share the park's code.</strong> The park is a built-in place. A place the dog dreams up is the same few kinds of sky, far thing and near thing in other colours.</li>
+    <li><strong>Two ways to the terminal.</strong> Ghostty and kitty get a real picture. Anywhere else the picture is turned into half-block characters.</li>
+  </ul>
+</section>
+
+<section id="journal">
+  <h2>The journal</h2>
+  <p>Everything that happens is written down as it happens, one JSON object a line, in <code>~/.my-pet/log</code>. There is a file for each day and 14 days are kept. It is for you: the dog never reads it, and nothing in it goes back into a prompt.</p>
+  <figure>
+    <svg viewBox="0 0 890 130" role="img" aria-label="The lines one thought leaves in the journal, in order: stir, think, claude.request, claude.raw, claude.response, decide, act.">
+      <defs><marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+      <rect class="box" x="2" y="20" width="118" height="92" rx="8"/>
+      <text class="tm mono" x="61" y="42" text-anchor="middle" font-weight="600">stir</text>
+      <text class="tm" x="61" y="62" text-anchor="middle">you pet it;</text>
+      <text class="tm" x="61" y="78" text-anchor="middle">arousal rises</text>
+      <text class="tm mono" x="61" y="100" text-anchor="middle">canine.py</text>
+      <rect class="box" x="130" y="20" width="118" height="92" rx="8"/>
+      <text class="tm mono" x="189" y="42" text-anchor="middle" font-weight="600">think</text>
+      <text class="tm" x="189" y="62" text-anchor="middle">the lower brain</text>
+      <text class="tm" x="189" y="78" text-anchor="middle">calls for a thought</text>
+      <text class="tm mono" x="189" y="100" text-anchor="middle">mind.py</text>
+      <rect class="ext" x="258" y="20" width="118" height="92" rx="8"/>
+      <text class="tm mono" x="317" y="42" text-anchor="middle" font-weight="600">claude.request</text>
+      <text class="tm" x="317" y="62" text-anchor="middle">the whole prompt</text>
+      <text class="tm" x="317" y="78" text-anchor="middle">and schema</text>
+      <text class="tm mono" x="317" y="100" text-anchor="middle">mind.py</text>
+      <rect class="ext" x="386" y="20" width="118" height="92" rx="8"/>
+      <text class="tm mono" x="445" y="42" text-anchor="middle" font-weight="600">claude.raw</text>
+      <text class="tm" x="445" y="62" text-anchor="middle">the reply, whole,</text>
+      <text class="tm" x="445" y="78" text-anchor="middle">seconds and cost</text>
+      <text class="tm mono" x="445" y="100" text-anchor="middle">mind.py</text>
+      <rect class="ext" x="514" y="20" width="118" height="92" rx="8"/>
+      <text class="tm mono" x="573" y="42" text-anchor="middle" font-weight="600">claude.response</text>
+      <text class="tm" x="573" y="62" text-anchor="middle">the answer as</text>
+      <text class="tm" x="573" y="78" text-anchor="middle">the game took it</text>
+      <text class="tm mono" x="573" y="100" text-anchor="middle">mind.py</text>
+      <rect class="box" x="642" y="20" width="118" height="92" rx="8"/>
+      <text class="tm mono" x="701" y="42" text-anchor="middle" font-weight="600">decide</text>
+      <text class="tm" x="701" y="62" text-anchor="middle">asked for and does,</text>
+      <text class="tm" x="701" y="78" text-anchor="middle">any override</text>
+      <text class="tm mono" x="701" y="100" text-anchor="middle">brain.py</text>
+      <rect class="box" x="770" y="20" width="118" height="92" rx="8"/>
+      <text class="tm mono" x="829" y="42" text-anchor="middle" font-weight="600">act</text>
+      <text class="tm" x="829" y="62" text-anchor="middle">the dog starts</text>
+      <text class="tm" x="829" y="78" text-anchor="middle">something</text>
+      <text class="tm mono" x="829" y="100" text-anchor="middle">brain.py</text>
+      <line class="wire" x1="120" y1="66" x2="129" y2="66" marker-end="url(#a5)"/>
+      <line class="wire" x1="248" y1="66" x2="257" y2="66" marker-end="url(#a5)"/>
+      <line class="wire" x1="376" y1="66" x2="385" y2="66" marker-end="url(#a5)"/>
+      <line class="wire" x1="504" y1="66" x2="513" y2="66" marker-end="url(#a5)"/>
+      <line class="wire" x1="632" y1="66" x2="641" y2="66" marker-end="url(#a5)"/>
+      <line class="wire" x1="760" y1="66" x2="769" y2="66" marker-end="url(#a5)"/>
+    </svg>
+    <figcaption>The lines one thought leaves, in order, and the file that writes each. The three in rust share a call number, so a question can be matched to its answer.</figcaption>
+  </figure>
+  <div class="tablewrap">
+    <table>
+      <tr><th>Kind of line</th><th>What it records</th></tr>
+      <tr><td><code>start</code> <code>quit</code></td><td>The game opening and closing, with the settings it ran on.</td></tr>
+      <tr><td><code>key</code> <code>click</code> <code>setting</code> <code>you.said</code></td><td>What you pressed, clicked, changed and said. Typing in the chat box is kept as the finished line, not key by key.</td></tr>
+      <tr><td><code>stir</code> <code>think</code> <code>think.skipped</code></td><td>What stirred the dog and by how much; why a thought was called for; a thought dropped because the hour's 30 calls were used.</td></tr>
+      <tr><td><code>claude.request</code> <code>claude.raw</code> <code>claude.response</code></td><td>The question whole (system prompt, prompt, schema, model); everything the <code>claude</code> command gave back, with its timing and cost; the answer or the error as the game took it.</td></tr>
+      <tr><td><code>decide</code> <code>act</code></td><td>What the body made of an answer, whether a need overrode it, and the dog starting something.</td></tr>
+      <tr><td><code>dream</code> <code>dream.refused</code> <code>dream.work-out</code></td><td>A wish for something new, kept to sleep on or turned down, and the nap in which it is worked out.</td></tr>
+      <tr><td><code>learned</code> <code>learned.rejected</code></td><td>The new thing as Claude wrote it beside what the check kept, or why it was refused.</td></tr>
+      <tr><td><code>memory</code> <code>said</code> <code>personality</code></td><td>A line it will remember, a line of talk kept, and who it has become after going over its memories.</td></tr>
+      <tr><td><code>mind</code> <code>state</code> <code>screen.*</code></td><td>The mind turned on, off or giving up; needs, arousal and strongest feeling every 30 s; every line of the side panel.</td></tr>
+    </table>
+  </div>
+  <ul>
+    <li><strong>Read it live.</strong> <code>./pet --log</code> in a second window shows the last lines and follows the file as it grows.</li>
+    <li><strong>Turn it off.</strong> <code>MY_PET_LOG=0</code> runs without it. Nothing is written until the game opens it, so the tests leave no files.</li>
+    <li><strong>It never stops the game.</strong> A line that cannot be written is dropped.</li>
+  </ul>
+  <p class="note">The journal has been tested with a stand-in for the <code>claude</code> command, not the real one. The cost shown assumes the reply carries <code>total_cost_usd</code>; the whole reply is logged either way.</p>
+</section>
+
+<section id="files">
+  <h2>What is saved</h2>
+  <p>Four JSON files in <code>~/.my-pet</code>, or wherever <code>MY_PET_HOME</code> points. The log panel on the right of the screen lasts only as long as the game is open; its lines are also kept in <a href="#journal">the journal</a>, in <code>log/</code> beside these files.</p>
+  <div class="tablewrap">
+    <table>
+      <tr><th>File</th><th>Holds</th><th>Written by</th></tr>
+      <tr><td><code>pet.json</code></td><td>The dog: name, needs, growth, training levels, what it was doing.</td><td><code>brain.save()</code>, every 30 s and on quit.</td></tr>
+      <tr><td><code>memory.json</code></td><td>Up to 40 memories, the last 8 lines said, personality, likes and dislikes.</td><td><code>Memory.save()</code>, with the dog.</td></tr>
+      <tr><td><code>learned.json</code></td><td>Abilities and places it taught itself, and how many it learned each day.</td><td><code>Store.save()</code>, when it learns.</td></tr>
+      <tr><td><code>settings.json</code></td><td>Model, thoughts an hour, new things a day, and the other choices on the settings screen.</td><td><code>Settings.save()</code>, when you change one.</td></tr>
+    </table>
+  </div>
+  <p>When you come back, <code>Pet.away()</code> moves hunger, energy and happiness on for the time the window was closed.</p>
+</section>
+
+<section id="limits">
+  <h2>Limits that keep it safe and cheap</h2>
+  <ul>
+    <li><strong>30 calls an hour.</strong> Past that, thoughts of its own, learning and reflection wait. Talking to it always goes through, and counts toward the 30.</li>
+    <li><strong>Three new things a day.</strong> And one per nap.</li>
+    <li><strong>Nothing Claude writes is run.</strong> A learned thing is data in a small language. <code>learned.check()</code> keeps only what the language allows and clamps every number.</li>
+    <li><strong>Two minutes a call.</strong> After that the call is dropped.</li>
+    <li><strong>Three failures in a row and the mind steps back.</strong> The dog lives on its habits and the top line says the mind is away. The same happens when <code>claude</code> is not installed.</li>
+    <li><strong>The body wins.</strong> A dog that is starving begs for food and one that is exhausted naps, whatever the mind answered.</li>
+  </ul>
+</section>
+
+</main>
+</body>
+</html>
