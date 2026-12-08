@@ -5,7 +5,8 @@ alongside these so everything you can change is in one place.
 
 An environment variable (MY_PET_MODEL, MY_PET_THOUGHTS_PER_HOUR, MY_PET_LEARN_PER_DAY) still wins over
 the file, so a one-off run can try something without changing what is saved. The screen shows such a
-setting as set by the variable and does not let you change it there.
+setting as set by the variable and does not let you change it there. --no-mind locks the mind off the
+same way, so a run started without it cannot turn it on and spend.
 """
 
 import json
@@ -30,9 +31,10 @@ def path(where=None):
 
 
 class Settings:
-    def __init__(self, where=None, env=None):
+    def __init__(self, where=None, env=None, forced=None):
         self.path = path(where)
         self.env = os.environ if env is None else env
+        self.forced = dict(forced or {})   # key -> (value, what set it) for this run, like --no-mind
         self.saved = {}
         try:
             with open(self.path) as f:
@@ -43,11 +45,15 @@ class Settings:
             pass
 
     def locked(self, key):
-        """The environment variable that sets this for this run, or None."""
+        """What sets this for this run (a command line flag or an environment variable), or None."""
+        if key in self.forced:
+            return self.forced[key][1]
         var = FIELDS[key][0]
         return var if var and self.env.get(var) else None
 
     def get(self, key):
+        if key in self.forced:
+            return self.forced[key][0]
         var, default, rng = FIELDS[key]
         raw = self.env.get(var) if self.locked(key) else self.saved.get(key, default)
         if rng:

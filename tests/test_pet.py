@@ -737,6 +737,53 @@ class BrainDecides(unittest.TestCase):
         self.assertTrue(thoughts)
         self.assertGreater(sum(p.canine.done.values()), 5)
 
+    def test_an_idle_thought_with_nobody_there_is_a_plain_one(self):
+        def call_times(there, focused):
+            p = self.pet(55, hunger=30, energy=90)
+            p.canine.next_idle = 0
+            m, asked = counting_mind(tempfile.mkdtemp(), {"thought": "hm", "dream": "", "grows_from": ""})
+            p.focused = focused
+            times, t = [], 0.0
+            while t < 7200:
+                t += 0.5
+                if there and t % 30 == 0:
+                    p.seen(t)                     # its person presses something now and then
+                p.tick(t, 0.5)
+                n = asked.count("narrate")
+                m.step(p, t)
+                if asked.count("narrate") > n:
+                    times.append(t)
+            return times
+        with_you = call_times(True, True)
+        for focused in (False, None):             # out of focus, or a terminal that never says
+            alone = call_times(False, focused)
+            late = [t for t in alone if t >= mind.AWAY_S]
+            self.assertIn(len(late), (1, 2))      # one an hour still goes to the mind, so it may still wish
+            self.assertGreaterEqual(len(alone) - len(late), 2)   # not cut off the moment the window loses focus
+            self.assertGreater(len(with_you), len(alone))
+
+    def test_a_call_carries_only_the_dogs_own_instructions(self):
+        d = tempfile.mkdtemp()
+        seen = os.path.join(d, "argv.json")
+        stub = os.path.join(d, "claude")
+        with open(stub, "w") as f:
+            f.write("#!/usr/bin/env python3\nimport json, sys\nsys.stdin.read()\n"
+                    f"json.dump(sys.argv[1:], open({seen!r}, 'w'))\n"
+                    "print(json.dumps({'structured_output': {'thought': 'hm'}, 'total_cost_usd': 0.004}))\n")
+        os.chmod(stub, 0o755)
+        before = (mind.SPENT.usd, mind.SPENT.calls)
+        self.assertEqual(mind.ask("You are a dog.", "what now?", mind.CHAT_SCHEMA, model="haiku", binary=stub),
+                         {"thought": "hm"})
+        with open(seen) as f:
+            argv = json.load(f)
+        self.assertEqual(argv[argv.index("--system-prompt") + 1], "You are a dog.")
+        self.assertEqual(argv[argv.index("--tools") + 1], "")
+        for flag in ("--safe-mode", "--strict-mcp-config", "--disable-slash-commands", "--max-budget-usd"):
+            self.assertIn(flag, argv)
+        self.assertNotIn("--append-system-prompt", argv)
+        self.assertAlmostEqual(mind.SPENT.usd - before[0], 0.004)
+        self.assertEqual(mind.SPENT.calls - before[1], 1)
+
     def test_a_wish_must_grow_from_what_it_has_known(self):
         home = tempfile.mkdtemp()
         p = self.pet(56)
@@ -1805,6 +1852,30 @@ class Settings(unittest.TestCase):
         self.assertIsNone(g.setting)
         g.draw()
         self.assertTrue(g.buttons)
+
+
+    def test_no_mind_locks_the_mind_off_for_the_run(self):
+        g, p, m = self.game()
+        g.prefs = settings.Settings(self.home, env={}, forced={"mind": (False, "--no-mind")})
+        m.turn(False)
+        g.open_settings(True)
+        g.setting = [k for _, k, _ in g.SETTINGS].index("mind")
+        for k in ("enter", "right", " "):
+            g.press(k)
+        self.assertEqual(m.state, "absent")
+        self.assertNotIn("mind", g.prefs.saved)               # nothing is kept for later runs either
+        g.draw()
+        self.assertTrue(any("--no-mind" in r for r in g.rows_drawn.values()))
+
+    def test_the_screen_shows_what_the_mind_has_cost(self):
+        g, p, m = self.game()
+        self.addCleanup(setattr, mind, "SPENT", mind.SPENT)
+        mind.SPENT = mind.Spent()
+        mind.SPENT.add(0.1234)
+        mind.SPENT.add(None)                                  # a failed call reports no cost
+        g.open_settings(True)
+        g.draw()
+        self.assertTrue(any("$0.12 this run" in r for r in g.rows_drawn.values()))
 
 
 class Keys(unittest.TestCase):

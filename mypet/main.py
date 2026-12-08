@@ -156,7 +156,7 @@ class Game:
                 ("Model", "model", "Which Claude model the mind asks. ← → picks one; return types any the claude command takes."),
                 ("Thoughts an hour", "thoughts_per_hour", "Most calls of its own an hour. Your chat is always answered."),
                 ("New things a day", "learn_per_day", "Most new things it may teach itself in a day."),
-                ("Mind", "mind", "Off: no Claude at all; the dog lives on its own simple habits."),
+                ("Mind", "mind", "Off: no Claude; the dog lives on its own habits. Cost: claude's list price."),
                 ("Side panel", "panel", "Its thoughts and what its mind did, on the right. l shows or hides it."))
     PANEL_MIN_COLS = 90                # narrower than this, the room keeps the whole width
     LOG_STYLE = {"thinks": ("~", THINK, ITAL), "says": ("\"", INK, ""), "you": ("›", ACCENT, ""),
@@ -451,9 +451,12 @@ class Game:
         _, key, _ = self.SETTINGS[i]
         if key is None:
             return self.pet.name, True
-        if key == "mind":                  # what the mind is doing, which --no-mind or failures can differ from
+        if key == "mind":                  # what the mind is doing, which failures can differ from
             m = self.mind
-            return ("on" if m.state == "ready" else f"off: {m.reason}" if m.reason not in ("", "turned off") else "off"), True
+            word = "on" if m.state == "ready" else f"off: {m.reason}" if m.reason not in ("", "turned off") else "off"
+            if mind.SPENT.calls:
+                word += f" · ${mind.SPENT.usd:.2f} this run"
+            return word, not self.prefs.locked(key)
         v = self.prefs.get(key)
         return ("on" if v else "off") if isinstance(v, bool) else str(v), not self.prefs.locked(key)
 
@@ -464,6 +467,7 @@ class Game:
         lines = [f" {BOLD}{fg(INK)}Settings", ""]
         for i, (label, key, _) in enumerate(self.SETTINGS):
             value, free = self.setting_value(i)
+            value = fit(value, max(8, C - 27))         # a long reason or the cost must not wrap onto the next row
             here = i == self.setting
             if here and self.editing is not None:
                 shown = f"{fg(INK)}{self.editing}{ESC}[7m {RESET}"
@@ -528,6 +532,8 @@ class Game:
                 self.change(name, 1)
 
     def change(self, key, step):
+        if self.prefs.locked(key):
+            return
         if key == "mind":
             on = self.mind.state != "ready"
             self.prefs.set("mind", on)
@@ -850,13 +856,13 @@ def main(argv=None):
         pet = brain.Pet(name[:20], plan, now=now)
         pet.tell(f"{pet.name} sniffs around their new home.")
         brain.save(pet, now)
-    prefs = settings.Settings()
+    prefs = settings.Settings(forced={"mind": (False, "--no-mind")} if a.no_mind else None)
     settings.apply(prefs)
     memory = mind.Memory(now=now)
     memory.attach(pet)                             # the dog and its mind remember into one store
     pet.learned = learned.Store()
     the_mind = mind.Mind(memory, store=pet.learned)
-    if a.no_mind or not prefs.get("mind"):
+    if not prefs.get("mind"):
         the_mind.turn(False)
     mode = "blocks" if a.blocks else graphics(os.environ)
     journal.write("start", name=pet.name, stage=pet.stage_name, days_old=pet.days_old(now), model=mind.MODEL,

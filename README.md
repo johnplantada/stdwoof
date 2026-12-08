@@ -86,12 +86,12 @@ at once and is saved in `~/.my-pet/settings.json`; the name is saved with the do
 | Model | `haiku` | `←` `→` go through haiku, sonnet and opus. A bigger model costs more a call. |
 | Thoughts an hour | 30 | Most calls of its own an hour, 0 to 120. Your chat is always answered. |
 | New things a day | 3 | Most it may teach itself in a day, 0 to 20. |
-| Mind | on | Off: no Claude. The dog lives and chooses just the same; its thoughts shrink to a few plain ones. |
+| Mind | on | Off: no Claude. The dog lives and chooses just the same; its thoughts shrink to a few plain ones. Once it has made a call, it shows what this run's calls cost at list price, as `claude` reports it. |
 | Side panel | on | The thoughts and log column on the right. |
 
 An environment variable (`MY_PET_MODEL`, `MY_PET_THOUGHTS_PER_HOUR`, `MY_PET_LEARN_PER_DAY`) wins over the
-file for that run, and the screen shows the setting as set by it. `--no-mind` turns the mind off for one
-run; turning it on in Settings brings it back.
+file for that run, and the screen shows the setting as set by it. `--no-mind` locks the mind off for one
+run in the same way: Settings shows it as set by `--no-mind` and will not turn it on.
 
 ## Growing up
 
@@ -346,8 +346,14 @@ Haiku is the dog's cortex, the part that puts things into words. A lower brain
   it naps for 15–35 minutes. Asleep it has no thoughts of its own.
 - **A hard cap.** It makes at most 30 calls of its own an hour (`MY_PET_THOUGHTS_PER_HOUR`). Your
   chat is always answered. A thought it lets go by changes nothing it does.
+- **Nobody there, no call.** An idle thought 10 minutes after your last key, click or return to the
+  window is a plain one from a list, because no one would read it. A window out of focus alone is not
+  enough, since the dog may still be in sight beside the pane you type in. One such thought an hour
+  still goes to the mind, so a dog left alone may still come to wish for something. In a test of two
+  hours left alone, calls dropped from 22 to 6, most of them in the first 10 minutes and then one an
+  hour; with someone there, it made 25.
 
-In a simulated hour with a stand-in narrator, five seeds each, measured again after the attention,
+Before that rule, in a simulated hour with a stand-in narrator, five seeds each, measured again after the attention,
 memory and greeting changes (7 December 2026; feed, pet, walk and play twice each, evenly spread):
 
 | Dog | Left alone | You feed, pet, walk and play with it 8 times |
@@ -381,18 +387,26 @@ not studies. The docstrings in `canine.py`, `brain.py` and `episodes.py` say whi
 The Topal, Rehn & Keeling, Call, McGaugh and Wilson & McNaughton citations are from memory, not from
 papers read while building this.
 
-It goes through the `claude` command and the login you already have. Each call is an ordinary
-`claude -p` run with your full setup: your settings, CLAUDE.md, hooks, tools and MCP servers load as
-they would for any other, and the dog's instructions are appended to Claude Code's system prompt. On
-top of that setup it sends the dog's own prompt: its name, what it is doing and why, and, for the tone
-call only, what you typed. All of it goes to Anthropic.
+It goes through the `claude` command and the login you already have, and nothing else of your
+setup. Each call runs `claude -p --safe-mode --tools "" --strict-mcp-config --disable-slash-commands`
+with the dog's instructions as the whole system prompt (`--system-prompt`). So your CLAUDE.md, skills,
+plugins, hooks, MCP servers and Claude Code's own tools and system prompt are left out. As a guard,
+a call is cut off once it has cost $0.25 (`--max-budget-usd`); that call is still paid for and its
+answer is lost, so the cap sits well above a normal call. What is sent is the dog's own prompt: its
+name, what it is doing and why, and, for the tone call only, what you typed. All of it goes to
+Anthropic.
 
-Measured once with the old "what next" prompt: about 9 seconds and $0.0105 at list price a call
-(about 48,000 tokens of setup, mostly read from cache after the first). The narration prompt is
-shorter but has not been measured; the setup dominates either way. At the simulated 10–30 calls an
-hour, that is roughly $0.10–0.32 an hour with the window open, and no more than about $0.32 at the
-hourly cap, plus chat. It counts against your Claude usage. That is one measured call times a
-simulation, not a real bill.
+Until 7 December 2026 each call carried your full setup instead. Measured then with opus, that was
+about 35,000 tokens a call, of which the dog's own text was 1–2%. A call cost a median $0.18 at list
+price, and 97% of that was Claude Code's own context. One real lean call (7 December 2026, haiku, a
+narration) answered in 2.3 seconds with about 2,000 input tokens and 111 output tokens, for $0.00045
+at list price. With the full setup, haiku had measured $0.0105 a call. That is one call, not an
+average, and opus has not been measured lean; the CLI's own price table puts a lean opus call at
+about $0.02–0.04.
+
+With the full setup and haiku, one call with the old "what next" prompt measured about 9 seconds and
+$0.0105 at list price (about 48,000 tokens of setup, mostly read from cache after the first). Either
+way, calls count against your Claude usage; under a subscription login the list price is not a bill.
 
 The code, not the model, decides what the dog does. Haiku's thought cannot change it, and the tone it
 hears is one of five labels; anything else counts as neutral. Training follows the plan and your
@@ -469,7 +483,7 @@ open at a time.
 | `--new` | Adopt a new puppy; the old files are kept with `.old` on the end. |
 | `--speed 20` | Run time 20 times faster, for trying things out. |
 | `--blocks` | Draw in half-blocks even in Ghostty or kitty. |
-| `--no-mind` | No Claude: the dog lives and chooses just the same, with plain thoughts. |
+| `--no-mind` | No Claude for this run, and Settings cannot turn it on: the dog lives and chooses just the same, with plain thoughts. |
 | `--plan FILE` | Use another training plan. |
 | `MY_PET_HOME` | Where the dog's files live (default `~/.my-pet`). |
 | `MY_PET_MODEL` | Which model the mind asks (default `haiku`). |
@@ -507,11 +521,12 @@ open at a time.
   comes down, speeding up and stopping without overshooting, a change of pose flowing, a sleeping dog's
   belly staying put while its chest breathes, the mouth reaching into the bowl at every stage with the
   front feet staying under it, legs bending back at their joints, and planted feet not sliding at a walk
-  or a trot (143 tests in all, about 15 seconds; at a sprint the feet still slide). How it moves has been judged only from filmstrips, not yet in a
+  or a trot (147 tests in all, about 15 seconds; at a sprint the feet still slide). How it moves has been judged only from filmstrips, not yet in a
   real window. The whole game ran in a pretend terminal, as Ghostty and as a
   plain terminal, before the attention, memory and greeting changes; it has not been run again since.
 - The mind has answered for real through `claude -p`. Those timings (2.6 to 4.1 seconds) were with
-  the setup stripped out; with your full setup one call took 8.9 seconds.
+  the setup stripped out; with your full setup one call took 8.9 seconds. The lean call it makes now
+  (`--safe-mode --tools ""`) has run for real once: 2.3 seconds, with the structured answer intact.
 - Teaching itself has run once for real through `claude -p` (6 December 2026): Haiku wrote a dig (nose
   down, rump up, paws scraping back and forth, dirt flying) in 12.6 seconds for $0.0112, and a beach
   (waves, shells, sun, clouds, birds) in 8.2 seconds for $0.0053; a chat about the mountains took 6.6

@@ -11,9 +11,9 @@ excited, soothing or neutral) and nothing about what the words mean: dogs hear i
 the words (Andics et al. 2016). What the dog does about it is decided in code from the known words and
 the tone (brain.Pet.respond). The thought about it is narrated from the known words and the tone,
 never from your sentence. With no mind, the tone is guessed from the punctuation alone. Every question runs on a thread, so the picture never waits for an
-answer. Each one is an ordinary `claude -p` run: your settings, tools,
-hooks and MCP servers load as they would for any other, and the dog's own instructions are added to
-Claude Code's system prompt rather than replacing it.
+answer. Each one is a `claude -p` run with your login and nothing else of your setup: no CLAUDE.md,
+skills, plugins, hooks, MCP servers or tools, and the dog's own instructions as the whole system
+prompt. That keeps a call to the dog's few hundred words, not Claude Code's tens of thousands.
 
 If `claude` is not found, or a call fails, the dog goes on just the same, since its choices never
 came from here (it still learns, trains, and answers what you say); only its worded thoughts shrink to a few plain ones from a list, and the screen says
@@ -21,6 +21,11 @@ why. What the dog remembers is kept in memory.json beside pet.json, as records o
 the dog makes itself and that fade (episodes.py); the mind does not choose them. It may put the newest
 one into words for the log, when a thought was told of it, but the record is the truth. Every so often, while the dog sleeps, the mind
 reads the strongest back and says who the dog has become.
+
+Nobody there, no call: an idle thought ten minutes after your last key, click or return to the window
+is a plain one from the list, since no one would read it. One such thought an hour still
+goes to the mind, so a dog left alone may still come to wish for something. What the calls of this
+run have cost, as `claude` reports it at list price, is kept in SPENT for the settings screen.
 
 When to think is not decided here but by the dog's lower brain: a thought comes when its person has
 stirred it up, or now and then when nothing has, and never sooner than its temperament allows. Now and
@@ -46,7 +51,10 @@ REFLECT_AFTER = 8                 # new memories before the mind, asleep, looks 
 STRONGEST = 12                    # memories the description of the dog is drawn from
 FEEL = 0.3                        # how strongly a memory was felt, when nothing says (old memories too)
 DREAM_CHANCE = 0.1                # share of thoughts that may carry a wish: a design choice, to keep wishes rare
-TIMEOUT = 120                     # seconds a call may take: your MCP servers start with each one
+TIMEOUT = 120                     # seconds a call may take
+MAX_CALL_USD = 0.25               # a guard: a call is cut off once it has cost this, still paid for, its answer lost
+AWAY_S = 600.0                    # seconds after your last key, click or return to the window: nobody there
+ALONE_EVERY = 3600.0              # seconds between idle thoughts that still go to the mind while nobody is there
 
 # Thoughts with no mind to word them: a few plain ones, by what it set out to do.
 PLAIN = {"beg-food": "food?", "nap": "so sleepy", "lie-down": "comfy", "sit": "…", "wander": "what's over there",
@@ -296,20 +304,46 @@ def shares_a_word(wish, grows_from):
 
 # ----------------------------------------------------------------- calling ----
 
+class Spent:
+    """What the calls of this run have cost, as `claude` reports it (list price). Calls run on threads."""
+
+    def __init__(self):
+        self.usd, self.calls, self._lock = 0.0, 0, threading.Lock()
+
+    def add(self, cost):
+        if isinstance(cost, (int, float)) and not isinstance(cost, bool) and cost >= 0:
+            with self._lock:
+                self.usd += cost
+                self.calls += 1
+
+
+SPENT = Spent()
+
+
+def command(exe, system_text, schema_text, model):
+    """The claude command for one call. Your login is all of your setup it uses: --safe-mode leaves out
+    your CLAUDE.md, skills, plugins, hooks and MCP servers, --tools "" Claude Code's tools, and
+    --system-prompt puts the dog's instructions in place of Claude Code's own."""
+    return [exe, "-p", "--model", model, "--effort", "low", "--output-format", "json",
+            "--json-schema", schema_text, "--system-prompt", system_text, "--tools", "", "--safe-mode",
+            "--strict-mcp-config", "--disable-slash-commands", "--max-budget-usd", f"{MAX_CALL_USD:.2f}",
+            "--no-session-persistence"]
+
+
 def ask(system_text, prompt, schema, model=None, binary=None):
     """One question to Claude through the claude command line tool. Returns the answer as a dict.
     Raises RuntimeError with a short reason when there is no answer."""
     exe = binary or shutil.which("claude")
     if not exe:
         raise RuntimeError("the claude command was not found")
-    argv = [exe, "-p", "--model", model or MODEL, "--effort", "low", "--output-format", "json",
-            "--json-schema", json.dumps(schema), "--append-system-prompt", system_text,
-            "--no-session-persistence"]
+    schema_text = json.dumps(schema)
+    argv = command(exe, system_text, schema_text, model or MODEL)
     t0 = time.time()
-    shown = [a if a not in (system_text, argv[9]) else "…" for a in argv]     # those two are in the request's own line
+    shown = ["…" if a is system_text or a is schema_text else a for a in argv]   # those two are in the request's own line
 
     def raw(output, error=None, stderr=""):
         cost = output.get("total_cost_usd") if isinstance(output, dict) else None
+        SPENT.add(cost)
         journal.write("claude.raw", command=shown, seconds=round(time.time() - t0, 2), cost_usd=cost, error=error,
                       output=output, stderr=stderr[-2000:])
 
@@ -346,6 +380,7 @@ class Mind:
         self.heard = None              # what the dog caught of what you said, while its tone is being heard
         self.calls = []                # when each call was made, for the hourly budget
         self._reflected = None         # the sleep it last went over its memories in
+        self.alone_at = float("-inf")  # when an idle thought last went to the mind with nobody there
         self.state, self.reason = ("ready", "") if shutil.which("claude") or asker is not ask else (
             "absent", "the claude command was not found")
         self.failures = 0
@@ -506,7 +541,7 @@ class Mind:
         journal.write("think", why=why, arousal=round(feel, 3), feeling=pet.canine.urge(pet, now),
                       events=happened, calls_this_hour=len(self.calls), mind=self.state)
         pet.events.clear()                # the dog remembered what happened itself, as records
-        if self.state != "ready":
+        if self.state != "ready" or self._alone(pet, now, why):
             self._plain_thought(pet, now)
             return
         self.calls.append(now)
@@ -516,6 +551,19 @@ class Mind:
         memory = episodes.Episodes.text(self.about) if self.about else ""
         self._ask("narrate", pet, narrator(pet), narrate_prompt(pet, now, happened, self.known, memory),
                   NARRATE_SCHEMA)
+
+    def _alone(self, pet, now, why):
+        """Whether this thought is an idle one with nobody there to read it, and so a plain one rather
+        than a call. Nobody is there AWAY_S after the last key, click or return to the window. A window
+        out of focus is not enough: the dog may still be in sight in a pane beside the one you type in.
+        One such thought every ALONE_EVERY still goes to the mind."""
+        if why != "idle" or now - pet.seen_at < AWAY_S:
+            return False
+        if now - self.alone_at < ALONE_EVERY:
+            journal.write("think.plain", why=why, reason="nobody there")
+            return True
+        self.alone_at = now
+        return False
 
     def _may_wish(self, pet, now):
         """Whether this thought may carry a wish: rarely, while it is not already working one out, and

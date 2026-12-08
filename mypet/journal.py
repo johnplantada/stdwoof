@@ -9,7 +9,9 @@ game starts. Every line has a time ("t") and a kind; the rest depends on the kin
   focus                  the window gained or lost focus, where the terminal reports it
   you.said               what you said to the dog, whole (only the tone call sees it otherwise)
   stir                   something stirred the dog's lower brain, and how much
-  think, think.skipped   the lower brain called for a thought, and why; or the hourly budget said no
+  think, think.skipped, think.plain
+                         the lower brain called for a thought, and why; or the hourly budget said no; or
+                         nobody was there, so it was a plain one and no call
   claude.request         a question to Claude, whole: system prompt, prompt, schema, model
   claude.raw             what the claude command gave back, whole, with its timing, tokens and cost
   claude.response        the answer as the game took it, or the error, and how long it took
