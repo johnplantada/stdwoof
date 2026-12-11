@@ -301,7 +301,7 @@ anything it taught itself) competes
 for the body. When the body is free, the one worth most wins:
 
 ```
-value = drive x trigger x (1 - boredom) + learned value
+value = (drive x trigger + learned value) x (1 - boredom)
 ```
 
 - **Drive** comes from its needs and feelings: hunger pulls toward the bowl, tiredness toward bed,
@@ -309,10 +309,13 @@ value = drive x trigger x (1 - boredom) + learned value
 - **Trigger** is what is there now: daylight at the window, its person having just done something,
   whether you are attending, a trick it knows, being stirred up, a new smell, a bowl that smells of food.
 - **Boredom** rises while a behaviour runs and fades (half-life 3 minutes) once it stops, so it moves
-  on. This is Blumberg's "level of interest" from his MIT dog Silas (1996).
+  on. This is Blumberg's "level of interest" from his MIT dog Silas (1996). It dulls what has paid off
+  before as well, but never a scolding: a negative learned value counts in full.
 - **Learned value** comes from learning by reward: what doing this has been followed by before, and what
   the cues around it now (a word just heard, the time of day, the place it would go) predict about what
-  it goes after. A dog scolded for something learns a negative value for it. Waiting at the door is
+  it goes after. A dog scolded for something learns a negative value for it, and something it keeps doing
+  that comes to nothing is worth a little less each time: a play bow you ignore, say, after which it
+  sits and waits a few seconds before it does anything else. Waiting at the door is
   worth little until it has learned when walks come.
 
 Hunger and tiredness pull harder and harder near the end of their range. Near starving or exhausted
