@@ -33,7 +33,7 @@ import zlib
 
 from PIL import Image
 
-from . import brain, canine, journal, learned, mind, scene, settings
+from . import brain, canine, files, journal, learned, mind, scene, settings
 
 FPS = 15
 MAX_PX_H = 260                # the picture is never drawn taller than this; the terminal scales it up
@@ -844,12 +844,16 @@ def main(argv=None):
     journal.open(home)
     path = os.path.join(home, "pet.json")
     if a.new and os.path.exists(path):
-        os.replace(path, path + ".old")
-        for other in ("memory.json", "learned.json"):
-            old = os.path.join(home, other)
-            if os.path.exists(old):
-                os.replace(old, old + ".old")
-    pet = brain.load(plan, now)
+        for name in ("pet.json", "memory.json", "learned.json"):
+            old = os.path.join(home, name)
+            for f, kept in ((old, old + ".old"), (old + ".bak", old + ".old.bak")):
+                if os.path.exists(f):
+                    os.replace(f, kept)
+    try:
+        pet = brain.load(plan, now)
+    except files.Damaged:
+        sys.exit(f"Your pet's file is damaged, and so is its backup: {path}\n"
+                 "Nothing has been changed. ./pet --new adopts a new puppy and keeps the old files.")
     if pet is None:
         print("A puppy has come to live in your terminal.")
         name = input("What will you call them? [Biscuit] ").strip() or "Biscuit"

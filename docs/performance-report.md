@@ -50,7 +50,7 @@ Gains don't add up linearly, because several fixes cut the same work. "Exact" me
 | 10 | [Frame loop runs at 14.2 fps; first frame waits](#10-the-frame-loop-drifts-to-142-fps) | exact 15 fps, picture 71 ms sooner | XS | n/a | yes |
 | 11 | [A stalled terminal freezes the game](#11-a-terminal-that-stops-reading-freezes-the-game) | robustness | S–M | n/a | yes |
 | 12 | [Window drag rebuilds every cache](#12-a-window-drag-rebuilds-every-cache) | +190 MB → +17 MB footprint per drag | S | yes | yes |
-| 13 | [Saves: no fsync, corrupt file crashes startup](#13-saves-can-lose-or-brick-the-pet) | durability | S | n/a | yes |
+| 13 | **Done.** [Saves: no fsync, corrupt file crashes startup](#13-saves-can-lose-or-brick-the-pet) | durability | S | n/a | yes |
 | 14 | [Journal grows 5–6 MB/day](#14-the-journal-grows-without-limit) | 14 days in 3–7 MB, not ~80 MB | S | n/a | yes |
 | 15 | [Time lost across Mac sleep](#15-mac-sleep-loses-time) | correctness | S | n/a | yes |
 | 16 | [Small leftovers](#16-small-leftovers) | negligible today | XS | yes | yes |
@@ -411,6 +411,12 @@ Separately, unchanged state is rewritten every 30 s with the slow pure-Python `j
 **Gain.** Durable saves for about +0.2 ms per 30 s, and about 90% fewer writes.
 
 **Effort.** Small.
+
+**Status: done, in `mypet/files.py`, with three changes from the fix above.**
+
+- On a Mac it uses `F_FULLFSYNC`, because `fsync` leaves the data in the drive's own cache. It took 4.7 ms (median) for a 12 KB file, against 0.05 ms for `fsync`.
+- A damaged file never replaces the good `.bak`; it is kept as `.damaged`. If `pet.json` and its `.bak` are both damaged, the game says so and stops.
+- `pet.json` is still written every 30 s, because it holds the time it was saved. The other files are skipped when unchanged. The drop in writes was not measured.
 
 ---
 

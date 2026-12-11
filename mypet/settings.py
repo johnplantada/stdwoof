@@ -9,10 +9,9 @@ setting as set by the variable and does not let you change it there. --no-mind l
 same way, so a run started without it cannot turn it on and spend.
 """
 
-import json
 import os
 
-from . import brain, learned, mind
+from . import brain, files, learned, mind
 
 MODELS = ("haiku", "sonnet", "opus")
 
@@ -37,11 +36,8 @@ class Settings:
         self.forced = dict(forced or {})   # key -> (value, what set it) for this run, like --no-mind
         self.saved = {}
         try:
-            with open(self.path) as f:
-                d = json.load(f)
-            if isinstance(d, dict):
-                self.saved = {k: v for k, v in d.items() if k in FIELDS}
-        except (FileNotFoundError, json.JSONDecodeError, OSError):
+            self.saved = {k: v for k, v in files.read(self.path).items() if k in FIELDS}
+        except (OSError, files.Damaged):
             pass
 
     def locked(self, key):
@@ -85,11 +81,7 @@ class Settings:
         return self.set(key, not v)
 
     def save(self):
-        os.makedirs(os.path.dirname(self.path), exist_ok=True)
-        tmp = self.path + ".tmp"
-        with open(tmp, "w") as f:
-            json.dump(self.saved, f, indent=1)
-        os.replace(tmp, self.path)
+        files.write(self.path, self.saved)
 
 
 def clean_model(text):

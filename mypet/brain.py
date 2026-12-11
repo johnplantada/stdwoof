@@ -15,14 +15,13 @@ never what you think. It remembers what happened as records that fade and are fi
 after a while it greets you, more the longer you were gone and the closer you are.
 """
 
-import json
 import math
 import os
 import random
 import time
 import tomllib
 
-from . import canine, episodes, journal, learn, nose
+from . import canine, episodes, files, journal, learn, nose
 from .physics import Ball
 
 # ------------------------------------------------------------------ growing ----
@@ -1484,17 +1483,14 @@ def home():
 
 def save(pet, now, where=None):
     path = os.path.join(where or home(), "pet.json")
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(pet.to_dict(now), f, indent=1)
-    os.replace(tmp, path)
+    files.write(path, pet.to_dict(now))
 
 
 def load(plan, now, where=None):
+    """The saved pet, or None if there is none yet. Raises files.Damaged if it cannot be read."""
     path = os.path.join(where or home(), "pet.json")
     try:
-        with open(path) as f:
-            return Pet.from_dict(json.load(f), plan, now)
+        d = files.read(path)
     except FileNotFoundError:
         return None
+    return Pet.from_dict(d, plan, now)

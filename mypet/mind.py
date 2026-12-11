@@ -43,7 +43,7 @@ import subprocess
 import threading
 import time
 
-from . import brain, canine, episodes, journal, learn, learned
+from . import brain, canine, episodes, files, journal, learn, learned
 
 MODEL = os.environ.get("MY_PET_MODEL", "haiku")
 PER_HOUR = int(os.environ.get("MY_PET_THOUGHTS_PER_HOUR", "30"))   # calls of its own an hour, at most
@@ -97,11 +97,10 @@ class Memory:
         self.events = episodes.Episodes()
         self.talk = []                 # the last few things said, as (who, words)
         try:
-            with open(self.path) as f:
-                d = json.load(f)
-        except (FileNotFoundError, json.JSONDecodeError):
+            d = files.read(self.path)
+        except (FileNotFoundError, files.Damaged):
             d = None
-        if isinstance(d, dict):
+        if d is not None:
             # an old file has "lines" of words Haiku chose to keep: they become records (episodes.py)
             self.events = episodes.Episodes.from_saved(d.get("events"), d.get("lines"), now)
             self.personality = str(d.get("personality", ""))
@@ -145,12 +144,9 @@ class Memory:
         return [self.events.text(r) for r in self.events.strongest(n, now)]
 
     def save(self):
-        os.makedirs(os.path.dirname(self.path), exist_ok=True)
-        tmp = self.path + ".tmp"
-        with open(tmp, "w") as f:
-            json.dump({"events": self.events.to_list(), "personality": self.personality, "likes": self.likes,
-                       "dislikes": self.dislikes, "since": self.since, "talk": self.talk}, f, indent=1)
-        os.replace(tmp, self.path)
+        files.write(self.path, {"events": self.events.to_list(), "personality": self.personality,
+                                "likes": self.likes, "dislikes": self.dislikes, "since": self.since,
+                                "talk": self.talk})
 
 
 # ----------------------------------------------------------------- prompts ----

@@ -11,12 +11,11 @@ The dog learns at most PER_DAY new things a day, so each one stays special and t
 What it has learned is kept in learned.json beside pet.json.
 """
 
-import json
 import os
 import re
 import time
 
-from . import brain
+from . import brain, files
 
 PER_DAY = int(os.environ.get("MY_PET_LEARN_PER_DAY", "3"))
 MOST = 40                      # things kept; the oldest go first
@@ -214,8 +213,7 @@ class Store:
         self.path = os.path.join(where or brain.home(), "learned.json")
         self.things, self.days = {}, {}
         try:
-            with open(self.path) as f:
-                d = json.load(f)
+            d = files.read(self.path)
             for raw in d.get("things", []):
                 try:
                     t = check(raw)
@@ -223,7 +221,7 @@ class Store:
                 except ValueError:
                     pass
             self.days = {str(k): int(v) for k, v in d.get("days", {}).items()}
-        except (FileNotFoundError, json.JSONDecodeError, AttributeError):
+        except (FileNotFoundError, files.Damaged, AttributeError):
             pass
 
     def left_today(self, now):
@@ -258,8 +256,4 @@ class Store:
         return [t["name"] for t in self.things.values() if t["kind"] == kind]
 
     def save(self):
-        os.makedirs(os.path.dirname(self.path), exist_ok=True)
-        tmp = self.path + ".tmp"
-        with open(tmp, "w") as f:
-            json.dump({"things": list(self.things.values()), "days": self.days}, f, indent=1)
-        os.replace(tmp, self.path)
+        files.write(self.path, {"things": list(self.things.values()), "days": self.days})

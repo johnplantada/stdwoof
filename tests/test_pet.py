@@ -7,13 +7,14 @@ import os
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 import json
 import stat
 
 from PIL import ImageChops
 
-from mypet import brain, canine, dog, episodes, journal, learn, learned, main, mind, motion, nose, physics, scene, settings
+from mypet import brain, canine, dog, episodes, files, journal, learn, learned, main, mind, motion, nose, physics, scene, settings
 
 PLAN = brain.load_plan(brain.PLAN_FILE)
 
@@ -2221,3 +2222,124 @@ class Movement(unittest.TestCase):
                 if last and last[1] and down and last[2] < stride.cycle:
                     self.assertAlmostEqual(x, last[0], delta=0.15, msg=f"slid at {going} units a second")
                 last = (x, down, stride.cycle)
+
+
+class Files(unittest.TestCase):
+    """What a power cut can do to a save: the file is there, but empty, cut short or full of zeros."""
+
+    BROKEN = (b"", b'{"name": "Bis', b"\0" * 64, b"\xff\xfe\xff", b"null")
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.home = d.name
+        self.path = os.path.join(d.name, "pet.json")
+
+    def put(self, data, path=None):
+        with open(path or self.path, "wb") as f:
+            f.write(data)
+
+    def get(self, path):
+        with open(path, "rb") as f:
+            return f.read()
+
+    def test_a_damaged_file_comes_back_from_the_last_good_one(self):
+        for broken in self.BROKEN:
+            with self.subTest(broken=broken):
+                files.write(self.path, {"n": 1})
+                files.write(self.path, {"n": 2})
+                self.put(broken)
+                self.assertEqual(files.read(self.path), {"n": 1})
+
+    def test_saving_over_a_damaged_file_keeps_the_good_backup(self):
+        files.write(self.path, {"n": 1})
+        files.write(self.path, {"n": 2})
+        self.put(b"half")
+        files.write(self.path, {"n": 3})
+        self.assertEqual(files.read(self.path), {"n": 3})
+        self.assertEqual(files.read(self.path + ".bak"), {"n": 1})
+        self.assertEqual(self.get(self.path + ".damaged"), b"half")
+
+    def test_a_missing_file_is_missing_even_with_a_backup(self):
+        files.write(self.path, {"n": 1})
+        files.write(self.path, {"n": 2})
+        os.remove(self.path)
+        with self.assertRaises(FileNotFoundError):
+            files.read(self.path)
+
+    def test_the_text_is_on_the_disk_before_it_takes_the_old_place(self):
+        files.write(self.path, {"n": 1})
+        order = []
+        to_disk, replace = files._to_disk, os.replace
+        with mock.patch.object(files, "_to_disk", lambda fd: (order.append("disk"), to_disk(fd))), \
+                mock.patch.object(files.os, "replace", lambda a, b: (order.append("replace"), replace(a, b))):
+            files.write(self.path, {"n": 2})
+            files.write(self.path, {"n": 2})               # the same again: nothing to write
+        self.assertEqual(order, ["disk", "replace"])
+
+    def test_a_cut_at_any_step_of_a_save_leaves_a_whole_file(self):
+        for step in ("_to_disk", "_keep", "os.link", "os.replace"):
+            with self.subTest(step=step):
+                files.write(self.path, {"n": 1})
+                files.write(self.path, {"n": 2})
+                with mock.patch("mypet.files." + step, side_effect=KeyboardInterrupt):
+                    with self.assertRaises(KeyboardInterrupt):
+                        files.write(self.path, {"n": 3})
+                self.assertEqual(files.read(self.path), {"n": 2})
+                files.write(self.path, {"n": 4})           # and the next save goes through
+                self.assertEqual(files.read(self.path), {"n": 4})
+                self.assertEqual(files.read(self.path + ".bak"), {"n": 2})
+
+    def test_a_disk_with_no_links_and_no_full_flush_still_saves(self):
+        with mock.patch.object(files.os, "link", side_effect=OSError), \
+                mock.patch.object(files.fcntl, "fcntl", side_effect=OSError):
+            files.write(self.path, {"n": 1})
+            files.write(self.path, {"n": 2})
+        self.assertEqual(files.read(self.path), {"n": 2})
+        self.assertEqual(files.read(self.path + ".bak"), {"n": 1})
+
+    def test_the_dog_and_all_it_knows_survive_damaged_files(self):
+        p = brain.Pet("Biscuit", PLAN, now=0, seed=3)
+        m = mind.Memory(self.home, now=0)
+        m.add("a big walk", 0, feel=0.9)
+        s = settings.Settings(self.home, env={})
+        st = learned.Store(self.home)
+        for n in (1, 2):                                   # twice, so that each has a backup
+            brain.save(p, n, self.home)
+            m.said("you", f"hello {n}")
+            m.save()
+            st.days = {"2026-12-10": n}
+            st.save()
+            s.saved["learn_per_day"] = n
+            s.save()
+        for name in ("pet.json", "memory.json", "learned.json", "settings.json"):
+            self.put(b"", os.path.join(self.home, name))
+        self.assertEqual(brain.load(PLAN, 3, self.home).name, "Biscuit")
+        self.assertEqual([r["what"] for r in mind.Memory(self.home, now=3).events.records], ["a big walk"])
+        self.assertEqual(learned.Store(self.home).days, {"2026-12-10": 1})
+        self.assertEqual(settings.Settings(self.home, env={}).get("learn_per_day"), 1)
+
+    def test_with_no_good_copy_it_says_so_and_never_makes_a_new_dog(self):
+        self.put(b"")
+        with self.assertRaises(files.Damaged):
+            brain.load(PLAN, 0, self.home)
+        with mock.patch.dict(os.environ, MY_PET_HOME=self.home, MY_PET_LOG="0"), \
+                mock.patch.object(main.sys, "stdin"), mock.patch.object(main.sys, "stdout"), \
+                mock.patch("builtins.input", side_effect=AssertionError("asked for a new name")):
+            with self.assertRaises(SystemExit) as e:
+                main.main([])
+        self.assertIn("damaged", str(e.exception))
+        self.assertEqual(self.get(self.path), b"")
+
+    def test_a_new_puppy_never_gets_the_old_dogs_backup(self):
+        brain.save(brain.Pet("Old", PLAN, now=0), 1, self.home)
+        brain.save(brain.Pet("Old", PLAN, now=0), 2, self.home)
+        with mock.patch.dict(os.environ, MY_PET_HOME=self.home, MY_PET_LOG="0"), \
+                mock.patch.object(main.sys, "stdin"), mock.patch.object(main.sys, "stdout"), \
+                mock.patch("builtins.input", return_value="New"), mock.patch.object(main, "run"), \
+                mock.patch("builtins.print"):
+            main.main(["--new", "--no-mind"])
+        self.assertEqual(files.read(self.path)["name"], "New")
+        self.assertFalse(os.path.exists(self.path + ".bak"))
+        self.assertEqual(files.read(self.path + ".old")["name"], "Old")
+        self.assertEqual(files.read(self.path + ".old.bak")["name"], "Old")

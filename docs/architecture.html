@@ -561,6 +561,7 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-num
       <tr><td><code>settings.json</code></td><td>Model, thoughts an hour, new things a day, and the other choices on the settings screen.</td><td><code>Settings.save()</code>, when you change one.</td></tr>
     </table>
   </div>
+  <p>All four are written by <code>files.write()</code>: the new text is flushed to the disk before it takes the old file's place, and the last good file stays beside it as <code>.bak</code>. <code>files.read()</code> falls back to that when a file is damaged.</p>
   <p>Older files load. Training levels become strengths, memory lines become records, and traits saved by the earlier drift version are carried into the new set. When you come back, <code>Pet.away()</code> moves needs and traits on for the time the window was closed, an hour or more away counts as a sleep for its memories, and the dog greets you.</p>
 </section>
 

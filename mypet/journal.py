@@ -35,6 +35,7 @@ game starts. Every line has a time ("t") and a kind; the rest depends on the kin
   said                   a line of talk kept
   personality            who the dog has become, after going over its memories
   drift                  a trait of the dog's has become marked: which, how far, and in what words
+  restored, damaged      a saved file could not be read, and came back from its backup, or did not
   mind                   the mind turned on or off, or giving up
   state                  every half minute: needs, arousal, strongest feeling, traits, what it is doing
   screen.*               every line of the side panel (thinks, says, news, you, mind, error)

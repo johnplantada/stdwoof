@@ -454,6 +454,8 @@ smells of; `memory.json` for its memories as records and who it is; `learned.jso
 taught itself; `settings.json` for the settings. A `memory.json` from before records keeps each old
 line as a record with those words, starting to fade from the day it is opened; a `pet.json` with no
 bond gets one grown from the meals, games and walks it has had.
+Each save is put safely on the disk before it takes the old file's place, and the last good one is kept
+beside it as `.bak`. If a power cut leaves a file damaged, the dog comes back from its `.bak`.
 `./pet --new` adopts a new puppy and keeps the old files as `.old`. Only one window can have your pet
 open at a time.
 
@@ -465,6 +467,7 @@ open at a time.
 | `mypet/nose.py` | The scent map: what the room smells of, where, how new it is to the dog. |
 | `mypet/episodes.py` | What it remembers: records of what happened, fading, firmed up in sleep. |
 | `mypet/mind.py` | The questions to Haiku (narration, the tone of what you say, who it has become), and `memory.json`. |
+| `mypet/files.py` | Writing and reading the saved files so that a power cut cannot lose them. |
 | `mypet/settings.py` | The settings file: model, limits, mind on or off. |
 | `mypet/learned.py` | The dog language: what Haiku may write, the checker, and the store. |
 | `mypet/dog.py` | The dog as a puppet: parts drawn once, turned at their joints for each pose; legs bend at the elbow and hock, and walk with planted feet that keep pace with the ground; a pose can aim its mouth at a point (the bowl, its paws). |
