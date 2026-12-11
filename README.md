@@ -35,7 +35,7 @@ signed in.
 | `1`–`9` | Ask for a trick it knows. |
 | space | Pet it. So does a click on the dog. |
 | return | Talk to it. Return again says it; esc lets it go. |
-| `i` | Who your dog has become, in its mind's words, what it likes and dislikes, its bond with you, and the words it knows with how well. So does a click on its name. |
+| `i` | Who your dog has become, in its mind's words, what it likes and dislikes, its bond with you, and the words it knows with how well. The room makes way for as many lines as that takes. So does a click on its name. |
 | `l` | Show or hide the log on the right: its thoughts and what its mind did. |
 | `m` | Turn the sound on or off. |
 | `,` | Settings: the dog's name, the model, how often it thinks, how much it learns, the mind on or off, the sound. So does a click on the model at the top right. |

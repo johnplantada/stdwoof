@@ -188,6 +188,7 @@ class Game:
         self.quit = False
         self.last_save = time.time()
         self.show_who = False
+        self.about_rows = 0            # lines it takes to tell who the dog is, while that is shown
         self.panel_drawn = {}          # the panel's rows as last written
 
     def now(self):
@@ -196,11 +197,12 @@ class Game:
     # -- layout
 
     def layout(self):
-        """Top to bottom: one line for who the dog is, the picture, one line for what is going on and one
-        for what you can do."""
+        """Top to bottom: one line for who the dog is, the picture, one line for what is going on (more when
+        it tells who the dog has become) and one for what you can do."""
         cols, rows, pw, ph = term_size(self.fd)
         self.cols, self.rows = cols, rows
-        self.band = max(4, min(40, rows - 3))
+        self.about_rows = len(self.about())
+        self.band = max(4, min(40, rows - 2 - max(1, self.about_rows)))    # the room makes way for who it is
         self.band_top = 1                      # 0-based row
         want = self.prefs.get("panel") and cols >= self.PANEL_MIN_COLS
         self.panel_w = min(56, max(30, cols * 2 // 5)) if want else 0
@@ -218,6 +220,31 @@ class Game:
         self.panel_drawn = {}
         self.said = []
         self.write(f"{ESC}[2J" + (f"\x1b_Ga=d,d=A,q=2\x1b\\" if self.mode == "kitty" else ""))
+
+    def about(self):
+        """Who the dog has become, as lines that fit the window: its mind's words, then the facts. Empty
+        while it is not shown. In a low window the end is cut, so the room keeps 8 rows or so."""
+        if not self.show_who or self.chat is not None or self.setting is not None:
+            return []
+        p = self.pet
+        facts = [f"{label} {', '.join(what)}" for label, what in (("Likes", self.memory.likes),
+                                                                  ("Dislikes", self.memory.dislikes)) if what]
+        marks = p.traits.marks()          # who how it has been lived with has made it, in plain words
+        if marks:
+            facts.append(f"Has become {' and '.join(marks)}")
+        facts += [f"Bond {p.bond:.2f}", "Knows: " + ", ".join(f"{w} {s:.2f}" for w, s in self.known_words()),
+                  p.traits.nature()]
+        if p.learned and p.learned.things:
+            does, goes = p.learned.names("ability"), p.learned.names("place")
+            facts += [f"Taught themself: {', '.join(does) or 'nothing yet'}", f"Places: {', '.join(['park'] + goes)}"]
+        wide = max(8, self.cols - 2)
+        lines = textwrap.wrap(self.memory.personality or f"{p.name} is still finding out who they are.", wide)
+        lines += textwrap.wrap("  · ".join(facts), wide)
+        most = max(1, self.rows - 10)
+        if len(lines) > most:
+            lines = lines[:most]
+            lines[-1] = fit(lines[-1] + " …", wide)
+        return lines
 
     def write(self, s):
         if isinstance(s, str):
@@ -298,10 +325,11 @@ class Game:
         if self.started is None:
             self.started = now
         self.write(f"{ESC}[?2026h")
-        if self.resized:
+        if self.resized or len(self.about()) != self.about_rows:
             self.layout()
             self.resized = False
         C = self.cols
+        about = self.about()
 
         # who the dog is, and how it is
         mood = p.mood()
@@ -349,21 +377,11 @@ class Game:
         if self.chat is not None:
             shown = self.chat[-(C - 6):]
             self.row(r, f" {fg(ACCENT)}{BOLD}›{RESET} {fg(INK)}{shown}{ESC}[7m {RESET}")
-        elif self.show_who:
-            who = self.memory.personality or f"{p.name} is still finding out who they are."
-            for label, what in (("Likes", self.memory.likes), ("Dislikes", self.memory.dislikes)):
-                if what:
-                    who += f"  · {label} {', '.join(what)}"
-            marks = p.traits.marks()      # who how it has been lived with has made it, in plain words
-            if marks:
-                who += f"  · Has become {' and '.join(marks)}"
-            who += f"  · Bond {p.bond:.2f}  · Knows: " + ", ".join(f"{w} {s:.2f}" for w, s in self.known_words())
-            who += "  · " + p.traits.nature()
-            if p.learned and p.learned.things:
-                does, goes = p.learned.names("ability"), p.learned.names("place")
-                who += (f"  · Taught themself: {', '.join(does) or 'nothing yet'}"
-                        f"  · Places: {', '.join(['park'] + goes)}")
-            self.row(r, f" {fg(THINK)}{ITAL}{fit(who, C - 2)}")
+        elif about:
+            for line in about:
+                self.row(r, f" {fg(THINK)}{ITAL}{line}")
+                r += 1
+            r -= 1                                      # the buttons go under the last of them
         else:
             train = self.training(now)
             if now - self.started < self.HINT_S:

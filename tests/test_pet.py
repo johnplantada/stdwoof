@@ -2023,7 +2023,7 @@ class Screen(unittest.TestCase):
         g.memory.personality, g.memory.likes, g.memory.dislikes = "Kind.", ["duck", "walks"], ["rain"]
         g.show_who = True
         g.draw()
-        line = g.rows_drawn[g.band_top + g.band]
+        line = self.below(g)
         self.assertIn("Likes duck, walks", line)
         self.assertIn("Dislikes rain", line)
 
@@ -2032,7 +2032,51 @@ class Screen(unittest.TestCase):
         g.click(2, 0)
         self.assertTrue(g.show_who)
         g.draw()
-        self.assertIn("Knows: Biscuit 1.00", g.rows_drawn[g.band_top + g.band])
+        self.assertIn("Knows: Biscuit 1.00", self.below(g))
+
+    def below(self, g):
+        """The words under the room, the rows in order, without their colours."""
+        import re
+        rows = [g.rows_drawn[r] for r in sorted(g.rows_drawn) if r >= g.band_top + g.band]
+        return " ".join(re.sub(r"\x1b\[[0-9;]*m", "", t).strip() for t in rows)
+
+    def test_who_it_is_takes_the_lines_it_needs_and_gives_them_back(self):
+        for mode in ("kitty", "blocks"):
+            for cols in (60, 89, 140):
+                with self.subTest(mode=mode, cols=cols):
+                    g, p = self.game(mode, cols=cols)
+                    g.memory.personality = "A gentle pup who greets every visitor at the door. " * 3
+                    g.memory.likes, g.memory.dislikes = ["duck", "slow walks"], ["rain"]
+                    g.press("i")
+                    g.draw()
+                    n = g.about_rows
+                    self.assertGreater(n, 1)
+                    self.assertEqual(g.band, 21 - n)
+                    self.assertTrue(all(main.visible(t) <= cols for r, t in g.rows_drawn.items()
+                                        if g.band_top + g.band <= r < 22))
+                    text = self.below(g)
+                    for words in ("Likes duck", "Dislikes rain", "Bond", "Knows:", p.traits.nature().split()[-1], "Feed"):
+                        self.assertIn(words, text)
+                    self.assertEqual({r for r, *_ in g.buttons}, {22})    # still the last row, and clicked there
+                    g.press("enter")                # the talk line needs only the one
+                    g.draw()
+                    self.assertEqual(g.band, 20)
+                    g.press("esc")
+                    g.draw()
+                    self.assertEqual(g.band, 21 - n)
+                    g.press("i")
+                    g.draw()
+                    self.assertEqual(g.band, 20)
+
+    def test_who_it_is_leaves_room_for_the_dog_in_a_low_window(self):
+        g, _ = self.game(cols=60)
+        g.memory.personality = "Kind and brave. " * 18
+        g.show_who = True
+        with mock.patch.object(main, "term_size", lambda fd: (60, 14, 60 * 14, 14 * 28)):
+            g.resized = True
+            g.draw()
+        self.assertEqual((g.about_rows, g.band), (4, 8))
+        self.assertIn("…", self.below(g))
 
     def test_a_try_offers_treat_and_praise_buttons(self):
         g, p = self.game()
