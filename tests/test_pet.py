@@ -14,7 +14,7 @@ import stat
 
 from PIL import ImageChops
 
-from mypet import brain, canine, dog, episodes, files, journal, learn, learned, main, mind, motion, nose, physics, scene, settings
+from mypet import brain, canine, dog, episodes, files, journal, learn, learned, main, mind, motion, nose, physics, scene, settings, sound
 
 PLAN = brain.load_plan(brain.PLAN_FILE)
 
@@ -1842,7 +1842,7 @@ class Settings(unittest.TestCase):
         for k in ["backspace"] * 6 + list("opus") + ["enter"]:
             g.press(k)
         self.assertEqual(mind.MODEL, "opus")
-        for _ in range(3):                                # back to the name, then round past the panel to the mind
+        for _ in range(4):                                # back to the name, then round past the sound and panel to the mind
             g.press("up")
         g.press("enter")
         self.assertEqual((m.state, m.reason), ("absent", "turned off"))
@@ -2343,3 +2343,144 @@ class Files(unittest.TestCase):
         self.assertFalse(os.path.exists(self.path + ".bak"))
         self.assertEqual(files.read(self.path + ".old")["name"], "Old")
         self.assertEqual(files.read(self.path + ".old.bak")["name"], "Old")
+
+
+class Sound(unittest.TestCase):
+    """What there is to hear, and playing it through a stand-in player."""
+
+    def setUp(self):
+        self.p = brain.Pet("Biscuit", PLAN, now=0, seed=3)
+        self.ears = sound.Ears()
+
+    def listen(self, t, seconds, dt=1 / 15):
+        """Live on for some seconds: [(when, sound)], and the time."""
+        out, end = [], t + seconds
+        while t < end:
+            t += dt
+            self.p.tick(t, dt)
+            out += [(t, s) for s in self.ears.hear(self.p, t)]
+        return out, t
+
+    def names(self, heard):
+        return [s for _, s in heard]
+
+    def test_every_sound_is_made_soft_and_ends_quietly(self):
+        for name, (_, peak) in sound.SOUNDS.items():
+            for stage in range(len(brain.STAGES)):
+                s = sound.make(name, stage)
+                self.assertAlmostEqual(max(map(abs, s)) / 32767, peak, places=2, msg=name)
+                self.assertLess(max(map(abs, s[-5:])) / 32767, 0.05, name)     # no click at the end
+                self.assertLess(len(s) / sound.RATE, 3.0, name)
+
+    def test_every_sound_the_ears_name_can_be_made(self):
+        named = [s for _, s in sound.SAID] + [w[0] for w in sound.WHILE.values()]
+        self.assertLessEqual(set(named), set(sound.SOUNDS))
+
+    def test_the_ball_is_heard_at_each_bounce_softer_each_time(self):
+        self.p.play(0.0)
+        heard = [s for s in self.names(self.listen(0.0, 3.0)[0]) if s.startswith("bounce")]
+        self.assertGreaterEqual(len(heard), 2)
+        order = ["bounce-hard", "bounce", "bounce-soft"]
+        self.assertEqual(heard, sorted(heard, key=order.index))
+
+    def test_a_meal_is_poured_then_eaten(self):
+        self.p.hunger = 60
+        self.p.feed(0.0)
+        heard = self.names(self.listen(0.0, 12.0)[0])
+        self.assertEqual(heard.count("pour"), 1)
+        self.assertEqual(heard.count("crunch"), 4)
+        self.assertLess(heard.index("pour"), heard.index("crunch"))
+
+    def test_speak_barks_twice_when_its_mouth_is_open(self):
+        for how, stretch in (("good", 1.0), ("slow", 1.4)):
+            self.p._perform({"name": "Speak", "move": "speak"}, how, 0.0)
+            barks = [t for t, s in self.listen(0.0, 4.0)[0] if s == "bark"]
+            self.assertEqual(len(barks), 2)
+            for t, u in zip(barks, sound.BARKS_AT):
+                self.assertAlmostEqual(t, brain.MOVES["speak"] * stretch * u, delta=0.1)
+
+    def test_a_fumbled_speak_is_puzzled_and_not_a_bark(self):
+        self.p._perform({"name": "Speak", "move": "speak"}, "fumble", 0.0)
+        heard = self.names(self.listen(0.0, 2.5)[0])
+        self.assertIn("huh", heard)
+        self.assertNotIn("bark", heard)
+
+    def test_it_snores_as_it_drops_off_and_not_all_night(self):
+        self.p.energy = 10
+        self.p.start("sleep", 0.0, None)
+        first, t = self.listen(0.0, 30.0)
+        self.assertEqual(self.names(first).count("snore"), 6)
+        self.assertNotIn("snore", self.names(self.listen(t, 60.0)[0]))
+
+    def test_a_thought_is_not_heard_and_a_sound_is_heard_once(self):
+        self.p.start("sit", 0.0, 60.0)
+        self.p.say("i want to bark", 0.0, thought=True)
+        self.assertEqual(self.ears.hear(self.p, 0.1), [])
+        self.p.say("*whine*", 0.2)
+        self.assertEqual(self.ears.hear(self.p, 0.3), ["whine"])
+        self.assertEqual(self.ears.hear(self.p, 0.4), [])
+
+    def game(self, prefs=None):
+        import io
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        m = mind.Mind(mind.Memory(d.name), asker=lambda *a: None)
+        player = mock.Mock(why="")
+        g = main.Game(self.p, m.memory, m, io.BytesIO(), None, "blocks",
+                      prefs=settings.Settings(d.name, env={}), player=player)
+        g.now = lambda: 100.0
+        return g, player
+
+    def heard_whine(self, g, player):
+        player.play.reset_mock()
+        self.p.say("*whine*", 100.0)
+        g.listen(100.0)
+        return player.play.called
+
+    def test_m_turns_it_off_and_on_and_is_kept(self):
+        g, player = self.game()
+        self.assertTrue(self.heard_whine(g, player))
+        g.press("m")
+        player.hush.assert_called()
+        self.assertFalse(self.heard_whine(g, player))
+        self.assertFalse(files.read(g.prefs.path)["sound"])
+        g.press("m")
+        self.assertTrue(self.heard_whine(g, player))
+
+    def test_it_is_quiet_while_you_are_in_another_window(self):
+        g, player = self.game()
+        g.press("focus-out")
+        player.hush.assert_called()
+        self.assertFalse(self.heard_whine(g, player))
+        player.play.reset_mock()
+        g.press("focus-in")
+        g.listen(100.0)
+        self.assertNotIn(mock.call("whine", 0), player.play.mock_calls)      # what you missed stays missed
+        self.assertTrue(self.heard_whine(g, player))
+
+    def test_the_player_plays_a_real_file_and_cleans_up(self):
+        started = []
+
+        def spawn(cmd, **_):
+            with open(cmd[-1], "rb") as f:
+                started.append((cmd, f.read(4)))
+            return mock.Mock(poll=lambda: 0)
+        pl = sound.Player(env={}, find=lambda c: "/bin/" + c if c == "aplay" else None, spawn=spawn)
+        pl.play("bounce")
+        pl.play("bounce")                                 # again at once: dropped
+        end = time.time() + 5
+        while not started and time.time() < end:
+            time.sleep(0.01)
+        pl.close()
+        self.assertFalse(pl.thread.is_alive())
+        (cmd, head), = started
+        self.assertEqual((cmd[:2], head), (["/bin/aplay", "-q"], b"RIFF"))
+        self.assertFalse(os.path.exists(cmd[-1]))
+
+    def test_with_nothing_to_play_it_the_game_is_just_quiet(self):
+        for pl in (sound.Player(env={}, find=lambda c: None), sound.Player(env={"SSH_CONNECTION": "x"})):
+            self.assertTrue(pl.why)
+            pl.play("bark")
+            pl.ready(0)
+            self.assertIsNone(pl.thread)
+            pl.close()

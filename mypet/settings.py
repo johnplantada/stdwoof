@@ -22,6 +22,7 @@ FIELDS = {
     "learn_per_day": ("MY_PET_LEARN_PER_DAY", 3, (0, 20, 1)),
     "mind": (None, True, None),
     "panel": (None, True, None),          # the thoughts and log panel on the right
+    "sound": (None, True, None),          # its voice, its bowl, its ball and the park
 }
 
 

@@ -36,7 +36,8 @@ signed in.
 | return | Talk to it. Return again says it; esc lets it go. |
 | `i` | Who your dog has become, in its mind's words, its bond with you, and the words it knows with how well. So does a click on its name. |
 | `l` | Show or hide the log on the right: its thoughts and what its mind did. |
-| `,` | Settings: the dog's name, the model, how often it thinks, how much it learns, the mind on or off. So does a click on the model at the top right. |
+| `m` | Turn the sound on or off. |
+| `,` | Settings: the dog's name, the model, how often it thinks, how much it learns, the mind on or off, the sound. So does a click on the model at the top right. |
 | `q` | Leave (so does ctrl-c). It saves, and time goes on while you are away. |
 
 The buttons on the screen can be clicked too, and so can the tricks it knows. Treat and Praise
@@ -58,6 +59,22 @@ In a window 90 columns or wider, a column on the right keeps a log, newest at th
 thought it has (`~`), what you said (`›`), what happened, and each call its mind makes (`·`): which
 model it asked, what for, how long the answer took and what it decided, and any failure (`!`). Press
 `l` to hide or show it; the choice is saved. The log lasts as long as the game is open.
+
+## Sound
+
+You hear the dog bark, whine, yawn, pant, and snore as it drops off; its tail thumping the floor when you
+pet it; kibble going into the bowl and being eaten; the ball bouncing; and birds in the
+park. A puppy's voice is high and gets deeper as it grows. A sound it makes in something it taught itself
+is heard when it is one it has (a howl, a growl, a bark).
+
+`m` turns the sound off and on, and the choice is saved. It is quiet while you are in another window, where
+the terminal reports focus, and over ssh. There are no sound files: [mypet/sound.py](mypet/sound.py) makes
+each one with arithmetic and plays it with `afplay` on a Mac, or `paplay`, `pw-play` or `aplay` on Linux.
+To hear them all:
+
+```bash
+.venv/bin/python -m mypet.sound
+```
 
 ## The journal
 
@@ -88,6 +105,7 @@ at once and is saved in `~/.my-pet/settings.json`; the name is saved with the do
 | New things a day | 3 | Most it may teach itself in a day, 0 to 20. |
 | Mind | on | Off: no Claude. The dog lives and chooses just the same; its thoughts shrink to a few plain ones. Once it has made a call, it shows what this run's calls cost at list price, as `claude` reports it. |
 | Side panel | on | The thoughts and log column on the right. |
+| Sound | on | Its voice, its bowl, its ball and the park. |
 
 An environment variable (`MY_PET_MODEL`, `MY_PET_THOUGHTS_PER_HOUR`, `MY_PET_LEARN_PER_DAY`) wins over the
 file for that run, and the screen shows the setting as set by it. `--no-mind` locks the mind off for one
@@ -468,12 +486,13 @@ open at a time.
 | `mypet/episodes.py` | What it remembers: records of what happened, fading, firmed up in sleep. |
 | `mypet/mind.py` | The questions to Haiku (narration, the tone of what you say, who it has become), and `memory.json`. |
 | `mypet/files.py` | Writing and reading the saved files so that a power cut cannot lose them. |
-| `mypet/settings.py` | The settings file: model, limits, mind on or off. |
+| `mypet/settings.py` | The settings file: model, limits, mind, side panel and sound on or off. |
 | `mypet/learned.py` | The dog language: what Haiku may write, the checker, and the store. |
 | `mypet/dog.py` | The dog as a puppet: parts drawn once, turned at their joints for each pose; legs bend at the elbow and hock, and walk with planted feet that keep pace with the ground; a pose can aim its mouth at a point (the bowl, its paws). |
 | `mypet/motion.py` | Weight between frames: a change of pose carried through on springs, ears and tail lagging, a lean into starts and stops. |
 | `mypet/physics.py` | The ball: thrown, bouncing lower each time, rolling, spinning and stopping. |
 | `mypet/scene.py` | The room, the park, and one finished picture per frame. |
+| `mypet/sound.py` | What you hear: each sound made from arithmetic, when the dog makes it, and playing it. |
 | `mypet/main.py` | The terminal: frames, keys, clicks, the talk line. |
 | `tests/` | `.venv/bin/python -m unittest discover tests` |
 | `demo/make_video.py` | Makes `demo/my-pet-demo.mp4` from the game's own code, with replayed answers, so it spends nothing. Needs ffmpeg. |
@@ -527,6 +546,8 @@ open at a time.
   or a trot (147 tests in all, about 15 seconds; at a sprint the feet still slide). How it moves has been judged only from filmstrips, not yet in a
   real window. The whole game ran in a pretend terminal, as Ghostty and as a
   plain terminal, before the attention, memory and greeting changes; it has not been run again since.
+- Tested: the sound: when each one is heard, muting, going quiet in another window, and real files going
+  to `afplay` on a Mac. Not tested: the Linux players. How good the sounds are has to be judged by ear.
 - The mind has answered for real through `claude -p`. Those timings (2.6 to 4.1 seconds) were with
   the setup stripped out; with your full setup one call took 8.9 seconds. The lean call it makes now
   (`--safe-mode --tools ""`) has run for real once: 2.3 seconds, with the structured answer intact.
