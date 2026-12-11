@@ -549,6 +549,8 @@ class Game:
             self.prefs.nudge(key, step)
             if key == "sound":
                 self.hush()
+                if self.player and self.prefs.get("sound"):
+                    self.player.play("bark", self.pet.stage)      # so you hear that it is on
         journal.write("setting", name=key, now=self.prefs.get(key))
 
     def toggle_sound(self):

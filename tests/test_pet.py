@@ -2796,6 +2796,13 @@ class Sound(unittest.TestCase):
         g.press("m")
         self.assertTrue(self.heard_whine(g, player))
 
+    def test_turning_it_on_barks_once_and_turning_it_off_is_silent(self):
+        g, player = self.game()
+        g.press("m")
+        player.play.assert_not_called()
+        g.press("m")
+        player.play.assert_called_once_with("bark", self.p.stage)
+
     def test_it_is_quiet_while_you_are_in_another_window(self):
         g, player = self.game()
         g.press("focus-out")
