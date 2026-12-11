@@ -746,7 +746,7 @@ class BrainDecides(unittest.TestCase):
         self.assertIn(p.why["drive_words"], prompt)
         self.assertNotIn("want to do next", prompt)
         self.assertNotIn("shy dog", sys_ + prompt)          # who it has become never steers a prompt
-        self.assertNotIn("shy dog", mind.system(p, m.memory))
+        self.assertNotIn("shy dog", mind.system(p))
         self.assertEqual(p.bubble[0], "dinner smell. dinner!")     # kept lowercase, as the schema asks
         self.assertTrue(p.bubble[3])
 
@@ -1991,6 +1991,42 @@ class Screen(unittest.TestCase):
         self.assertLessEqual(len(lines), 8)
         self.assertTrue(all(main.visible(x) <= 40 for x in lines))
 
+    def test_no_escape_code_from_claude_reaches_the_screen(self):
+        bad = "\x1b]52;c;cHduZWQ=\x07"            # would write the clipboard
+        for where in ("who", "news", "panel", "reason"):
+            with self.subTest(where=where):
+                g, p = self.game(cols=200)
+                m = g.mind
+                if where in ("who", "news"):
+                    m._apply("reflect", {"personality": "kind" + bad, "likes": ["duck" + bad], "dislikes": []}, p, 100.0)
+                    g.show_who = where == "who"
+                    g.started = -1000.0           # past the hints, so the news shows
+                else:
+                    def fails(*a):
+                        raise RuntimeError("boom" + bad)
+                    m.asker = fails
+                    m._run("narrate", "", "", {})
+                    m.failures = 2 if where == "reason" else 0
+                    m.thinking = True
+                    m.step(p, 100.0)
+                g.out.seek(0)
+                g.out.truncate()
+                g.resized = True
+                g.draw()
+                shown = g.out.getvalue()
+                self.assertIn(b"kind" if where in ("who", "news") else b"boom", shown)
+                self.assertNotIn(b"\x1b]52", shown)
+                self.assertNotIn(b"\x07", shown)
+
+    def test_who_it_is_tells_its_likes_and_dislikes(self):
+        g, _ = self.game(cols=200)
+        g.memory.personality, g.memory.likes, g.memory.dislikes = "Kind.", ["duck", "walks"], ["rain"]
+        g.show_who = True
+        g.draw()
+        line = g.rows_drawn[g.band_top + g.band]
+        self.assertIn("Likes duck, walks", line)
+        self.assertIn("Dislikes rain", line)
+
     def test_clicking_the_name_shows_who_it_is(self):
         g, _ = self.game()
         g.click(2, 0)
@@ -2136,6 +2172,26 @@ class Journal(unittest.TestCase):
             with open(os.path.join(d, name)) as f:
                 out += [json.loads(line) for line in f]
         return out
+
+    def test_the_log_is_yours_only(self):
+        journal.write("you.said", words="a secret")
+        d = journal.folder(self.home)
+        self.assertEqual(stat.S_IMODE(os.stat(d).st_mode), 0o700)
+        for name in os.listdir(d):
+            self.assertEqual(stat.S_IMODE(os.stat(os.path.join(d, name)).st_mode), 0o600)
+
+    def test_reading_the_log_prints_no_escape_code_from_it(self):
+        bad = "\x1b]52;c;cHduZWQ=\x07"
+        for rec in ({"kind": "claude.raw", "stderr": "one\ntwo" + bad, "command": [bad]},
+                    {"kind": "claude.request", "prompt": bad}, {"kind": "said", "words": bad, "who": bad},
+                    {"kind": "learned", "raw": {"a" + bad: [bad]}}, {"kind": bad}):
+            with self.subTest(kind=rec["kind"]):
+                text = "\n".join(journal.pretty(rec))
+                self.assertNotIn("\x1b]52", text)
+                self.assertNotIn("\x07", text)
+        out = []
+        journal._print("not json " + bad, out.append)
+        self.assertNotIn("\x1b", out[0])
 
     # Changed in the "it learns" phase: the sentence goes only to the tone call; the thought about it
     # is asked from the words the dog knows and the tone.
@@ -2475,6 +2531,29 @@ class Files(unittest.TestCase):
     def get(self, path):
         with open(path, "rb") as f:
             return f.read()
+
+    def test_saves_are_yours_only_old_ones_too(self):
+        def mode(path):
+            return stat.S_IMODE(os.stat(path).st_mode)
+        files.write(self.path, {"n": 1})
+        self.assertEqual(mode(self.path), 0o600)
+        other = os.path.join(self.home, "notes.txt")
+        for path in (self.path, self.path + ".old", other):
+            self.put(b"{}", path)
+            os.chmod(path, 0o644)
+        files.keep_private(self.home)
+        self.assertEqual([mode(self.path), mode(self.path + ".old"), mode(other)], [0o600, 0o600, 0o644])
+
+    def test_odd_values_in_learned_and_memory_do_not_stop_the_game(self):
+        beach = learned.check({"kind": "place", "name": "beach"})
+        for d in ({"things": [dict(beach, learned=None)], "days": None}, {"things": [dict(beach, learned="x")], "days": {"a": "b"}}):
+            files.write(os.path.join(self.home, "learned.json"), d)
+            self.assertEqual(learned.Store(self.home).names("place"), ["beach"])
+        files.write(os.path.join(self.home, "learned.json"), {"things": None})
+        self.assertEqual(learned.Store(self.home).things, {})
+        files.write(os.path.join(self.home, "memory.json"), {"personality": None, "likes": None, "dislikes": 3})
+        m = mind.Memory(self.home)
+        self.assertEqual((m.personality, m.likes, m.dislikes), ("", [], []))
 
     def test_a_damaged_file_comes_back_from_the_last_good_one(self):
         for broken in self.BROKEN:

@@ -115,13 +115,19 @@ class Memory:
         if d is not None:
             # an old file has "lines" of words Haiku chose to keep: they become records (episodes.py)
             self.events = episodes.Episodes.from_saved(d.get("events"), d.get("lines"), now)
-            self.personality = str(d.get("personality", ""))
-            self.likes, self.dislikes = list(d.get("likes", [])), list(d.get("dislikes", []))
+            self.describe(d)
             try:
                 self.events.since = int(d.get("since", 0))
             except (TypeError, ValueError):
                 pass
             self.talk = [tuple(x) for x in d.get("talk", []) if isinstance(x, (list, tuple)) and len(x) == 2]
+
+    def describe(self, d):
+        """Who the dog has become, from Claude's answer or a save file: words safe to put on the screen."""
+        def few(v):
+            return [w for w in (learned.words(x, 40) for x in v) if w][:3] if isinstance(v, list) else []
+        self.personality = learned.words(d.get("personality"), 300)
+        self.likes, self.dislikes = few(d.get("likes")), few(d.get("dislikes"))
 
     def attach(self, pet):
         """The dog and its mind share one store of memories. What the dog remembered before (its own
@@ -166,7 +172,7 @@ class Memory:
 daypart = learn.daypart
 
 
-def system(pet, memory):
+def system(pet):
     """For a thought about what you said. Who the dog has become is never in here: that is for you, not
     for its choices."""
     return (f"You narrate the inner state of {pet.name}, a {pet.stage_name} and {pet.canine.t.words}, in a small "
@@ -424,7 +430,7 @@ class Mind:
             ans = self.asker(system_text, prompt, schema)
             self.answers.put((kind, ans, None))
         except Exception as e:      # anything at all: the dog carries on without its mind
-            self.answers.put((kind, None, str(e)))
+            self.answers.put((kind, None, journal.plain(e) or "no answer"))   # it goes on the screen
 
     def _start(self, kind, system_text, prompt, schema):
         threading.Thread(target=self._run, args=(kind, system_text, prompt, schema), daemon=True).start()
@@ -494,7 +500,7 @@ class Mind:
         if narrate and self.state == "ready":
             self.calls.append(now)
             self.thinking = True
-            self._ask("chat", pet, system(pet, self.memory), chat_prompt(pet, now, heard["line"], tone, did),
+            self._ask("chat", pet, system(pet), chat_prompt(pet, now, heard["line"], tone, did),
                       CHAT_SCHEMA)
         else:
             self._plain_thought(pet, now)
@@ -568,7 +574,7 @@ class Mind:
             return
         self.calls.append(now)
         self.thinking = True
-        self.known = pet.experiences() if self._may_wish(pet, now) else None
+        self.known = pet.experiences() if self._may_wish(now) else None
         self.about = self.memory.events.fresh(now)
         memory = episodes.Episodes.text(self.about) if self.about else ""
         self._ask("narrate", pet, narrator(pet), narrate_prompt(pet, now, happened, self.known, memory),
@@ -587,7 +593,7 @@ class Mind:
         self.alone_at = now
         return False
 
-    def _may_wish(self, pet, now):
+    def _may_wish(self, now):
         """Whether this thought may carry a wish: rarely, while it is not already working one out, and
         only while it still may learn today."""
         return (self.store is not None and not self.wish and not self.learning
@@ -631,9 +637,7 @@ class Mind:
     def _apply(self, kind, ans, pet, now):
         ans = ans if isinstance(ans, dict) else {}
         if kind == "reflect":
-            self.memory.personality = str(ans.get("personality", ""))[:300]
-            self.memory.likes = [str(x)[:40] for x in ans.get("likes", [])][:3]
-            self.memory.dislikes = [str(x)[:40] for x in ans.get("dislikes", [])][:3]
+            self.memory.describe(ans)
             journal.write("personality", words=self.memory.personality, likes=self.memory.likes,
                           dislikes=self.memory.dislikes)
             if self.memory.personality:

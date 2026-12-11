@@ -581,7 +581,7 @@ def thing_pose(do, age, t, grown):
     return STAND, Face()
 
 
-def trick_pose(move_name, how, age, seconds, t):
+def trick_pose(move_name, how, age, t):
     """A trick done as well as the dog can do it: a fumble gives up and looks puzzled, slow is slow,
     and a trick done well ends with a happy bounce."""
     from .brain import MOVES

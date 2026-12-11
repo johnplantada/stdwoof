@@ -35,7 +35,7 @@ signed in.
 | `1`–`9` | Ask for a trick it knows. |
 | space | Pet it. So does a click on the dog. |
 | return | Talk to it. Return again says it; esc lets it go. |
-| `i` | Who your dog has become, in its mind's words, its bond with you, and the words it knows with how well. So does a click on its name. |
+| `i` | Who your dog has become, in its mind's words, what it likes and dislikes, its bond with you, and the words it knows with how well. So does a click on its name. |
 | `l` | Show or hide the log on the right: its thoughts and what its mind did. |
 | `m` | Turn the sound on or off. |
 | `,` | Settings: the dog's name, the model, how often it thinks, how much it learns, the mind on or off, the sound. So does a click on the model at the top right. |
@@ -89,7 +89,8 @@ Everything that happens is written down as it happens, one JSON object a line, i
 file a day, kept for 14 days. It holds every question to Claude whole (system prompt, prompt, schema)
 and everything the `claude` command gave back (the answer, timing, tokens and cost), every wish, dream
 and thing learned (as Claude wrote it and as it was kept), every memory, what stirred the dog and why
-it thought, what it decided and did, what you pressed, and its needs every half minute.
+it thought, what it decided and did, what you pressed, and its needs every half minute. It and the saves can be
+read by your user account only.
 
 ```bash
 ./pet --log

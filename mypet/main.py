@@ -351,6 +351,9 @@ class Game:
             self.row(r, f" {fg(ACCENT)}{BOLD}›{RESET} {fg(INK)}{shown}{ESC}[7m {RESET}")
         elif self.show_who:
             who = self.memory.personality or f"{p.name} is still finding out who they are."
+            for label, what in (("Likes", self.memory.likes), ("Dislikes", self.memory.dislikes)):
+                if what:
+                    who += f"  · {label} {', '.join(what)}"
             marks = p.traits.marks()      # who how it has been lived with has made it, in plain words
             if marks:
                 who += f"  · Has become {' and '.join(marks)}"
@@ -680,8 +683,6 @@ class Game:
             i = int(key) - 1
             if i < len(known):
                 p.show_off(known[i], now)
-        elif key == "ctrl-c":
-            self.quit = True
 
     def click(self, col, row):
         """A click at a 0-based cell."""
@@ -882,7 +883,8 @@ def main(argv=None):
     except (ValueError, OSError) as e:
         sys.exit(f"The training plan has a problem: {e}")
     home = brain.home()
-    os.makedirs(home, exist_ok=True)
+    os.makedirs(home, mode=0o700, exist_ok=True)
+    files.keep_private(home)
     lock = open(os.path.join(home, ".lock"), "w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -904,7 +906,7 @@ def main(argv=None):
                  "Nothing has been changed. ./pet --new adopts a new puppy and keeps the old files.")
     if pet is None:
         print("A puppy has come to live in your terminal.")
-        name = input("What will you call them? [Biscuit] ").strip() or "Biscuit"
+        name = journal.plain(input("What will you call them? [Biscuit] ")).strip() or "Biscuit"
         pet = brain.Pet(name[:20], plan, now=now)
         pet.tell(f"{pet.name} sniffs around their new home.")
         brain.save(pet, now)

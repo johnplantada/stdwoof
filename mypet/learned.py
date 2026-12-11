@@ -214,14 +214,14 @@ class Store:
         self.things, self.days = {}, {}
         try:
             d = files.read(self.path)
-            for raw in d.get("things", []):
+            for raw in d.get("things") or []:
                 try:
                     t = check(raw)
-                    self.things[t["name"]] = dict(t, learned=float(raw.get("learned", 0)))
+                    self.things[t["name"]] = dict(t, learned=_num(raw, "learned", 0.0, float("inf"), 0.0))
                 except ValueError:
                     pass
-            self.days = {str(k): int(v) for k, v in d.get("days", {}).items()}
-        except (FileNotFoundError, files.Damaged, AttributeError):
+            self.days = {str(k): int(v) for k, v in (d.get("days") or {}).items()}
+        except (FileNotFoundError, files.Damaged, AttributeError, TypeError, ValueError):
             pass
 
     def left_today(self, now):

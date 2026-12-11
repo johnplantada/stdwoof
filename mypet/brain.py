@@ -442,7 +442,7 @@ class Pet:
         r = rng or self.rng
         return r.choices(list(kinds), [math.exp(self.worth(k) / CHOICE_NOISE) for k in kinds])[0]
 
-    def _reinforce(self, kind, now):
+    def _reinforce(self, kind):
         """A reward came while a try was waiting for one: the trick grows stronger."""
         a, self.awaiting = self.awaiting, None
         t = self.plan.get(a["trick"])
@@ -512,7 +512,7 @@ class Pet:
         self.assoc.notice("key:r", now)
         self.nose.lay("food", self.x, LAYS["treat"], now)
         if self.awaiting:
-            self._reinforce("food", now)
+            self._reinforce("food")
         self._outcome("food", now, by="r")
         self.stir("food", now)
         self.hunger = clamp(self.hunger - 2)
@@ -528,7 +528,7 @@ class Pet:
             return False
         self.assoc.notice("key:g", now)
         if self.awaiting:
-            self._reinforce("praise", now)
+            self._reinforce("praise")
         self._outcome("praise", now, by="g")
         self.stir("praise", now)
         self.happy = clamp(self.happy + 3)
@@ -584,6 +584,7 @@ class Pet:
     def tell(self, line, to_mind=True):
         """A line of news for the screen. Unless to_mind is False it is also among what happened, which
         its mind may hear about in its next thought."""
+        line = journal.plain(line)
         self.news.append(line)
         del self.news[:-20]
         if to_mind:
@@ -592,7 +593,7 @@ class Pet:
 
     def jot(self, kind, words):
         """A line for the side panel: thinks, says, news, you, mind or error. Kept only while it runs."""
-        self.log.append((time.time(), kind, " ".join(str(words).split())))
+        self.log.append((time.time(), kind, " ".join(journal.plain(words).split())))
         journal.write("screen." + kind, words=self.log[-1][2])
         del self.log[:-200]
 
@@ -1535,7 +1536,7 @@ class Pet:
 
     @classmethod
     def from_dict(cls, d, plan, now):
-        p = cls(d["name"], plan, now=d["born"], seed=d["seed"])
+        p = cls(journal.plain(d["name"]), plan, now=d["born"], seed=d["seed"])
         p.rng = random.Random(p.seed ^ int(now))
         # an old file: the traits its seed gives, moved as far as the old four-trait drift ("nature") had them
         p.traits = canine.Traits.from_dict(d.get("traits"), p.seed, nature=d.get("nature"))

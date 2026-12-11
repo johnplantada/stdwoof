@@ -61,6 +61,12 @@ _dir = None
 _file, _day = None, None
 
 
+def plain(text, keep=""):
+    """Text with nothing in it a terminal would act on: no escape codes, nor any other control character.
+    Line breaks and tabs become spaces, but for those in keep."""
+    return "".join(c if c.isprintable() or c in keep else " " if c.isspace() else "" for c in str(text))
+
+
 def folder(home):
     return os.path.join(home, "log")
 
@@ -71,7 +77,11 @@ def open(home):
     if os.environ.get("MY_PET_LOG", "1") == "0":
         return
     _dir = folder(home)
-    os.makedirs(_dir, exist_ok=True)
+    os.makedirs(_dir, mode=0o700, exist_ok=True)
+    try:
+        os.chmod(_dir, 0o700)          # what you say to the dog is in here: for you only
+    except OSError:
+        pass
     days = sorted(f for f in os.listdir(_dir) if f.endswith(".jsonl"))
     for old in days[:-KEEP_DAYS]:
         try:
@@ -112,7 +122,8 @@ def write(kind, **data):
             if day != _day:
                 if _file:
                     _file.close()
-                _file, _day = io.open(os.path.join(_dir, day + ".jsonl"), "a", encoding="utf-8"), day
+                _file, _day = io.open(os.path.join(_dir, day + ".jsonl"), "a", encoding="utf-8",
+                                      opener=lambda p, flags: os.open(p, flags, 0o600)), day
             _file.write(line + "\n")
             _file.flush()
     except (OSError, TypeError, ValueError):
@@ -129,8 +140,18 @@ def _block(title, text):
     return [f"    {DIM}{title}{OFF}"] + ["      " + ln for ln in lines]
 
 
+def _safe(v):
+    """A value from the journal with no control characters in its words, however deep they are."""
+    if isinstance(v, str):
+        return plain(v, keep="\n")
+    if isinstance(v, dict):
+        return {_safe(k): _safe(x) for k, x in v.items()}
+    return [_safe(x) for x in v] if isinstance(v, list) else v
+
+
 def pretty(rec):
     """A journal line as a few lines for a person to read."""
+    rec = _safe(rec)
     kind = rec.get("kind", "?")
     rest = {k: v for k, v in rec.items() if k not in ("t", "kind")}
     head = f"{DIM}{rec.get('t', '')[11:]}{OFF} {BOLD}{kind}{OFF}"
@@ -203,4 +224,4 @@ def _print(line, out):
         for ln in pretty(json.loads(line)):
             out(ln)
     except (ValueError, TypeError):
-        out(line.rstrip())
+        out(plain(line.rstrip()))

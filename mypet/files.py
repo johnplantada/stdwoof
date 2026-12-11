@@ -59,13 +59,22 @@ def write(path, d):
     except Damaged:
         aside = path + ".damaged"          # never over a good .bak
     tmp = path + ".tmp"
-    with open(tmp, "wb") as f:
+    with open(tmp, "wb", opener=lambda p, flags: os.open(p, flags, 0o600)) as f:
         f.write(data)
         f.flush()
         _to_disk(f.fileno())
     if aside:
         _keep(path, aside)
     os.replace(tmp, path)
+
+
+def keep_private(home):
+    """Make the saves already in home, and their backups, readable by you only. Files are written that way
+    now, but older ones were not. Only the game's own files are touched: home may hold others."""
+    for name in os.listdir(home):
+        if name.startswith(("pet.json", "memory.json", "learned.json", "settings.json")):
+            with contextlib.suppress(OSError):
+                os.chmod(os.path.join(home, name), 0o600)
 
 
 def _to_disk(fd):
@@ -88,3 +97,5 @@ def _keep(path, aside):
         os.link(path, aside)
     except OSError:                        # a disk with no hard links
         shutil.copyfile(path, aside)
+        with contextlib.suppress(OSError):
+            os.chmod(aside, 0o600)

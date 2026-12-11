@@ -583,11 +583,6 @@ PARK = {"sky": {"top": "#6cace6", "bottom": "#d2eaf6"}, "ground": "#7cb264", "pa
 WHITE_ = (255, 255, 255)
 
 
-def park_strip(w, h, layer):
-    """One band of the park, three screens wide, for scrolling: sky, hills or trees."""
-    return place_strip(json.dumps(PARK, sort_keys=True), w, h, {"hills": "far", "trees": "near"}.get(layer, layer))
-
-
 def _ridge(d, W, h, k, base, tall, wide, colour, shift=0.0):
     """A line of hills across a strip, lit along its top; returns how high it is at each x."""
     def top(x):
@@ -1095,7 +1090,7 @@ def _frame(pet, now, t, w, h, moving, hud=False, bubble=None, guest=None):
     q = k * s
     how = pet.act.data.get("how")
     if pet.act.name == "trick":
-        pose, face = dog.trick_pose(pet.act.data["move"], how, pet.act.age(now), pet.act.seconds, t)
+        pose, face = dog.trick_pose(pet.act.data["move"], how, pet.act.age(now), t)
     elif pet.act.name == "do":
         pose, face = dog.learned_pose(pet.act.data["thing"], pet.act.age(now), t)
     else:
