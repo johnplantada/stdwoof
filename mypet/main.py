@@ -158,7 +158,7 @@ class Game:
                 ("New things a day", "learn_per_day", "Most new things it may teach itself in a day."),
                 ("Mind", "mind", "Off: no Claude; the dog lives on its own habits. Cost: claude's list price."),
                 ("Side panel", "panel", "Its thoughts and what its mind did, on the right. l shows or hides it."),
-                ("Sound", "sound", "Its voice, its bowl, its ball and the park. m turns it on or off."))
+                ("Sound", "sound", "Its voice, its bowl, its toys and the park. m turns it on or off."))
     PANEL_MIN_COLS = 90                # narrower than this, the room keeps the whole width
     LOG_STYLE = {"thinks": ("~", THINK, ITAL), "says": ("\"", INK, ""), "you": ("›", ACCENT, ""),
                  "news": (" ", INK, ""), "mind": ("·", DIM, ""), "error": ("!", WARN, "")}

@@ -65,7 +65,8 @@ model it asked, what for, how long the answer took and what it decided, and any 
 
 You hear the dog bark, whine, yawn, pant, and snore as it drops off; its tail thumping the floor when you
 pet it; kibble going into the bowl and being eaten; the ball bouncing; and birds in the
-park. A puppy's voice is high and gets deeper as it grows. A sound it makes in something it taught itself
+park. You hear it with the things in the room too: the duck squeaking, teeth on the bone, water being
+lapped, digging, the blanket and the box rustling, the lamp's click and a tossed toy landing. A puppy's voice is high and gets deeper as it grows. A sound it makes in something it taught itself
 is heard when it is one it has (a howl, a growl, a bark).
 
 `m` turns the sound off and on, and the choice is saved. It is quiet while you are in another window, where
@@ -106,7 +107,7 @@ at once and is saved in `~/.my-pet/settings.json`; the name is saved with the do
 | New things a day | 3 | Most it may teach itself in a day, 0 to 20. |
 | Mind | on | Off: no Claude. The dog lives and chooses just the same; its thoughts shrink to a few plain ones. Once it has made a call, it shows what this run's calls cost at list price, as `claude` reports it. |
 | Side panel | on | The thoughts and log column on the right. |
-| Sound | on | Its voice, its bowl, its ball and the park. |
+| Sound | on | Its voice, its bowl, its toys and the park. |
 
 An environment variable (`MY_PET_MODEL`, `MY_PET_THOUGHTS_PER_HOUR`, `MY_PET_LEARN_PER_DAY`) wins over the
 file for that run, and the screen shows the setting as set by it. `--no-mind` locks the mind off for one
@@ -575,7 +576,7 @@ open at a time.
   comes down, speeding up and stopping without overshooting, a change of pose flowing, a sleeping dog's
   belly staying put while its chest breathes, the mouth reaching into the bowl at every stage with the
   front feet staying under it, legs bending back at their joints, and planted feet not sliding at a walk
-  or a trot (181 tests in all, about 17 seconds; at a sprint the feet still slide). How it moves has been judged only from filmstrips, not yet in a
+  or a trot (185 tests in all, about 17 seconds; at a sprint the feet still slide). How it moves has been judged only from filmstrips, not yet in a
   real window. The whole game ran in a pretend terminal, as Ghostty and as a
   plain terminal, before the attention, memory and greeting changes; it has not been run again since.
 - The things in the room (10 December 2026) are tested with a stand-in, and have run with real Haiku: 25

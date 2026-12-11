@@ -544,20 +544,21 @@ def pose_for(act, age, t, moving, how="good", ball=False, grown=0.5, stride=None
 
 
 def thing_pose(do, age, t, grown):
-    """What the dog looks like doing something with a thing in the room (see things.py)."""
+    """What the dog looks like doing something with a thing in the room (see things.py). Biting, lapping and
+    digging go by age, not t, so that their sounds (sound.WHILE) fall on them."""
     if do == "shake":                         # head whipping from side to side, braced on its feet
         return wag(dict(STAND, body=-4, ff=8, nf=8, head=2 + 22 * math.sin(t * 20)), t, 1.6), Face("happy")
     if do == "toss":                          # down, then a flick up
         k = ease((age - 0.8) / 0.4)
         return wag(dict(STAND, head=lerp(-26, 34, k), body=lerp(-6, 6, k)), t, 1.6), Face("open")
     if do == "squeak":                        # pouncing on it with its mouth, again and again
-        bite = max(0.0, math.sin(t * 9))
+        bite = max(0.0, math.sin(age * 9))
         return wag(dict(STAND, aim=1.0, head=8 * (1 - bite)), t, 1.8), Face("happy", "shut" if bite > 0.4 else "open")
     if do == "drink":
-        lap = math.sin(t * 11)
+        lap = math.sin(age * 13)
         return wag(dict(STAND, aim=1.0, head=3 * lap), t, 0.4), Face(blink(t), "open" if lap > 0 else "shut")
     if do == "chew":                          # lying down with it between its paws
-        k, gnaw = ease(age / 0.6), math.sin(t * 8)
+        k, gnaw = ease(age / 0.6), math.sin(age * 8)
         p = blend(STAND, dict(DOWN, ear=3 * gnaw, breath=breathing(t), **chin_on_paws(grown)), k)
         p["head"] = lerp(STAND["head"], 4 * gnaw, k)      # on top of where its mouth is aimed
         return wag(p, t, 0.5), Face("happy" if t % 5 < 3 else "open", "open" if gnaw > 0.2 else "shut")
@@ -575,7 +576,7 @@ def thing_pose(do, age, t, grown):
         p = blend(STAND, dict(BEG, body=60, head=14 - 10 * max(0.0, math.sin(age * 8))), k)
         return wag(p, t, 1.2), Face("open", "open" if k < 0.9 else "shut")
     if do == "dig":                           # front paws scraping, rump up
-        s = math.sin(t * 16)
+        s = math.sin(age * 16)
         return wag(dict(BOW, ff=80 + 16 * s, nf=80 - 16 * s, ffl=0.8, nfl=0.8, head=-22), t, 1.8), Face("open")
     return STAND, Face()
 

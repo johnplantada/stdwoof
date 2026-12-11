@@ -1,4 +1,4 @@
-"""What you hear: the dog's voice, its bowl, its ball and the park.
+"""What you hear: the dog's voice, its bowl, its toys and the park.
 
 There are no sound files. Each sound is made here with a little arithmetic the first time it is wanted
 (a bark is a buzz that slides up and down in pitch through a throat, a crunch is bursts of noise) and
@@ -174,6 +174,41 @@ def _bounce(p):
     return lay((0, 1, ping(0.14, 210, 95, 4)), (0, 0.5, noise(0.02, PUFF, 500, 3000)))
 
 
+def _squeak(p):
+    """The duck: in as it is bitten, out as it is let go. It is the same duck however big the dog is."""
+    return lay((0, 1, voice(0.13, ((0, 900), (0.5, 1750), (1, 1500)), PUFF, ((1800, 900, 1.0),), breath=0.1)),
+               (0.17, 0.5, voice(0.12, ((0, 1500), (1, 1050)), PUFF, ((1500, 800, 0.8),), breath=0.2, seed=2)))
+
+
+def _gnaw(p):
+    """Teeth on bone: a dull knock, and a scrape after it."""
+    return lay((0, 1, ping(0.05, 900, 600, 6)), (0.02, 0.9, noise(0.13, PUFF, 500, 2200)),
+               (0.2, 0.5, noise(0.14, SWELL, 700, 2600, 2)))
+
+
+def _dig(p):
+    """One paw and then the other through the soil."""
+    return lay(*((i * math.pi / 16, 1 - 0.15 * (i % 2), noise(0.13, PUFF, 250, 1700, i)) for i in range(4)))
+
+
+def _rustle(p):
+    return lay(*((at, level, noise(0.3, SWELL, 1200, 4200, i)) for i, (at, level) in enumerate(((0, 0.7), (0.22, 1), (0.5, 0.5)))))
+
+
+def _box(p):
+    """Claws and a shoulder against cardboard."""
+    return lay((0, 0.8, ping(0.08, 170, 120, 5)), (0.02, 1, noise(0.25, PUFF, 200, 1300)), (0.26, 0.6, noise(0.2, SWELL, 300, 1600, 2)))
+
+
+def _click(p):
+    return lay((0, 1, ping(0.03, 2300, 1700, 8)), (0.05, 0.6, ping(0.03, 1500, 1200, 8)))
+
+
+def _thud(p):
+    """Something soft dropped on the floor."""
+    return lay((0, 1, ping(0.12, 130, 70, 6)), (0, 0.6, noise(0.07, PUFF, 150, 900)))
+
+
 def _thump(p):
     """Its tail against the floor."""
     return lay(*((at, level, ping(0.1, 230, 130, 6)) for at, level in ((0, 1), (0.19, 0.8), (0.38, 0.9), (0.57, 0.6))))
@@ -197,6 +232,8 @@ SOUNDS = {
     "snore": (_snore, 0.2), "pant": (_pant, 0.2), "sniff": (_sniff, 0.14), "crunch": (_crunch, 0.25),
     "lap": (_lap, 0.15), "pour": (_pour, 0.22), "bounce-hard": (_bounce, 0.4), "bounce": (_bounce, 0.24),
     "bounce-soft": (_bounce, 0.1), "thump": (_thump, 0.4), "birds": (_birds, 0.12),
+    "squeak": (_squeak, 0.2), "gnaw": (_gnaw, 0.2), "dig": (_dig, 0.2), "rustle": (_rustle, 0.12),
+    "box": (_box, 0.2), "click": (_click, 0.2), "thud": (_thud, 0.35), "thud-soft": (_thud, 0.15),
 }
 
 
@@ -319,6 +356,15 @@ WHILE = {
     "sniff": ("sniff", 0.2, 2.2, 3.0),
     "sleep": ("snore", 3.0, 5.0, 30.0),
     "walk": ("birds", 1.0, 5.0, 14.0),
+    # with the things in the room (things.py), in step with dog.thing_pose. Shaking the rope starts with a
+    # growl from its bubble.
+    "use-squeak": ("squeak", 0.1, 2 * math.pi / 9, 3.0),
+    "use-chew": ("gnaw", 0.8, 2 * math.pi / 8, 8.6),
+    "use-drink": ("lap", 0.1, 4 * math.pi / 13, 3.2),
+    "use-shake": ("growl", 1.5, 9.0, 3.0),
+    "use-snuggle": ("rustle", 0.2, 0.9, 1.8),
+    "use-hide": ("box", 0.1, 2.8, 8.0),
+    "use-dig": ("dig", 0.1, math.pi / 4, 3.2),
 }
 
 
@@ -337,6 +383,8 @@ class Ears:
         self.act = self.bubble = self.ball = None
         self.age = 0.0                        # how far into the act it was last time
         self.bounces = 0
+        self.flying, self.falls = None, 0     # the toy in the air, and how often it has come down
+        self.lamp = False                     # how the dog left the lamp. False: not looked yet
 
     def hear(self, p, now):
         """The sounds that began since the last call."""
@@ -358,8 +406,9 @@ class Ears:
                 out.append("bark")
         elif p.act.name == "go-eat" and fresh and p.act.data.get("fill") is not None:
             out.append("pour")
-        elif p.act.name in WHILE:
-            name, first, every, until = WHILE[p.act.name]
+        doing = f"use-{p.act.data['step']['do']}" if p.act.name == "use" else p.act.name
+        if doing in WHILE:
+            name, first, every, until = WHILE[doing]
             if age >= first and age < until and (was < first or (age - first) // every > (was - first) // every):
                 out.append(name)
 
@@ -369,6 +418,20 @@ class Ears:
         if ball is not None and ball.bounces > self.bounces:
             self.bounces = ball.bounces
             out.append("bounce-hard" if ball.squash > 0.9 else "bounce" if ball.squash > 0.45 else "bounce-soft")
+
+        flying = p.house.flying               # a toy it tossed: the duck squeaks as it lands, and bounces
+        if flying is not self.flying:
+            self.flying, self.falls = flying, 0
+        if flying and flying[1].bounces > self.falls:
+            if flying[0] == "duck":
+                out.append("bounce-soft" if self.falls else "squeak")
+            else:
+                out.append("thud-soft" if self.falls else "thud")
+            self.falls = flying[1].bounces
+        if p.house.lamp != self.lamp:         # it pulled the cord
+            if self.lamp is not False:
+                out.append("click")
+            self.lamp = p.house.lamp
         return [s for s in out if s]
 
 

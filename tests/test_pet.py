@@ -2608,6 +2608,44 @@ class Sound(unittest.TestCase):
         self.assertEqual(self.ears.hear(self.p, 0.3), ["whine"])
         self.assertEqual(self.ears.hear(self.p, 0.4), [])
 
+    def use(self, thing, do):
+        """Everything heard while it does one thing with a thing in the room, as (how far into it, sound)."""
+        self.setUp()
+        self.p.hunger, self.p.energy = 20, 95
+        self.ears.hear(self.p, 0.0)
+        self.p.x = self.p.house.x(thing) - brain.REACH
+        self.p.direct([step_(thing, do)], 0.0)
+        t, began, out = 0.0, None, []
+        while t < 40 and (began is None or self.p.act.name == "use" or self.p.house.flying):
+            t += 1 / 15
+            self.p.tick(t, 1 / 15)
+            if began is None and self.p.act.name == "use":
+                began = t
+            out += [(t - (began or t), s) for s in self.ears.hear(self.p, t)]
+        self.assertIsNotNone(began)
+        return out
+
+    def test_each_thing_in_the_room_is_heard(self):
+        for thing, do, name, times in (("duck", "squeak", "squeak", 5), ("bone", "chew", "gnaw", 10),
+                                       ("water", "drink", "lap", 4), ("rope", "shake", "growl", 2),
+                                       ("blanket", "snuggle", "rustle", 2), ("box", "hide", "box", 3),
+                                       ("plant", "dig", "dig", 4), ("lamp", "tug", "click", 1)):
+            self.assertEqual(self.names(self.use(thing, do)), [name] * times, (thing, do))
+
+    def test_a_tossed_toy_is_heard_as_it_lands(self):
+        duck, rope = (self.names(self.use(t, "toss")) for t in ("duck", "rope"))
+        self.assertEqual((duck[0], set(duck[1:])), ("squeak", {"bounce-soft"}))
+        self.assertEqual((rope[0], set(rope[1:])), ("thud", {"thud-soft"}))
+
+    def test_the_duck_squeaks_as_it_is_bitten(self):
+        for at, _ in self.use("duck", "squeak")[:4]:
+            mouths = [dog.thing_pose("squeak", at + d, 0.0, True)[1].mouth for d in (0.0, 0.07, 0.14)]
+            self.assertIn("shut", mouths, at)
+
+    def test_a_lamp_left_lit_yesterday_does_not_click(self):
+        self.p.house.lamp = (True, "day")
+        self.assertEqual(self.ears.hear(self.p, 0.1), [])
+
     def game(self, prefs=None):
         import io
         d = tempfile.TemporaryDirectory()
