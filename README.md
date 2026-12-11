@@ -1,4 +1,4 @@
-# my-pet
+# stdwoof
 
 A Bernese mountain dog puppy that lives in your terminal, in pixel art. It walks around its room, eats, sleeps, plays fetch, goes for
 walks, grows up, and learns tricks through a training plan. What it does is decided in code, by a
