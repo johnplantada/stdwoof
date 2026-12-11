@@ -33,7 +33,7 @@ import zlib
 
 from PIL import Image
 
-from . import brain, canine, files, journal, learned, mind, scene, settings
+from . import brain, canine, files, journal, learned, mind, scene, settings, sound
 
 FPS = 15
 MAX_PX_H = 260                # the picture is never drawn taller than this; the terminal scales it up
@@ -157,14 +157,17 @@ class Game:
                 ("Thoughts an hour", "thoughts_per_hour", "Most calls of its own an hour. Your chat is always answered."),
                 ("New things a day", "learn_per_day", "Most new things it may teach itself in a day."),
                 ("Mind", "mind", "Off: no Claude; the dog lives on its own habits. Cost: claude's list price."),
-                ("Side panel", "panel", "Its thoughts and what its mind did, on the right. l shows or hides it."))
+                ("Side panel", "panel", "Its thoughts and what its mind did, on the right. l shows or hides it."),
+                ("Sound", "sound", "Its voice, its bowl, its ball and the park. m turns it on or off."))
     PANEL_MIN_COLS = 90                # narrower than this, the room keeps the whole width
     LOG_STYLE = {"thinks": ("~", THINK, ITAL), "says": ("\"", INK, ""), "you": ("›", ACCENT, ""),
                  "news": (" ", INK, ""), "mind": ("·", DIM, ""), "error": ("!", WARN, "")}
 
-    def __init__(self, pet, memory, the_mind, out, fd, mode, speed=1.0, prefs=None):
+    def __init__(self, pet, memory, the_mind, out, fd, mode, speed=1.0, prefs=None, player=None):
         self.pet, self.memory, self.mind = pet, memory, the_mind
         self.prefs = prefs if prefs is not None else settings.Settings()
+        self.player = player           # sound.Player, or None for a game nobody hears
+        self.ears = sound.Ears()
         self.setting = None            # which setting is chosen, while the settings screen is open
         self.editing = None            # the words being typed into a setting
         self.setting_rows = []         # (row, which setting)
@@ -359,7 +362,7 @@ class Game:
         else:
             train = self.training(now)
             if now - self.started < self.HINT_S:
-                news = "space pets · return talks · l log · , settings · i about · q quits"
+                news = "space pets · return talks · l log · m sound · , settings · i about · q quits"
             else:
                 news = p.news[-1] if p.news else ""
             room = C - visible(train) - 4
@@ -457,6 +460,8 @@ class Game:
             if mind.SPENT.calls:
                 word += f" · ${mind.SPENT.usd:.2f} this run"
             return word, not self.prefs.locked(key)
+        if key == "sound" and self.player and self.player.why:
+            return f"off: {self.player.why}", False
         v = self.prefs.get(key)
         return ("on" if v else "off") if isinstance(v, bool) else str(v), not self.prefs.locked(key)
 
@@ -475,7 +480,7 @@ class Game:
                 shown = (f"{fg(DIM)}‹ {fg(ACCENT)}{BOLD}{value}{RESET} {fg(DIM)}›" if here and key
                          else f"{fg(ACCENT if here else INK)}{BOLD if here else ''}{value}")
             else:
-                shown = f"{fg(INK)}{value}  {fg(DIM)}set by {self.prefs.locked(key)}"
+                shown = f"{fg(INK)}{value}" + (f"  {fg(DIM)}set by {self.prefs.locked(key)}" if self.prefs.locked(key) else "")
             mark = f"{fg(ACCENT)}›" if here else " "
             self.setting_rows.append((top + len(lines), i))
             lines.append(f" {mark} {fg(INK if here else DIM)}{label:<18}{RESET}{shown}")
@@ -540,7 +545,28 @@ class Game:
             self.mind.turn(on)
         else:
             self.prefs.nudge(key, step)
+            if key == "sound":
+                self.hush()
         journal.write("setting", name=key, now=self.prefs.get(key))
+
+    def toggle_sound(self):
+        if self.player and self.player.why:
+            self.pet.tell(f"No sound: {self.player.why}.", to_mind=False)
+            return
+        self.change("sound", 1)
+        self.pet.tell("Sound on." if self.prefs.get("sound") else "Sound off.", to_mind=False)
+
+    def hush(self):
+        if self.player:
+            self.player.hush()
+
+    def listen(self, now):
+        """Play what there is to hear. It is quiet while you are in another window; the ears keep up all
+        the same, so coming back does not bring the sounds you missed."""
+        heard = self.ears.hear(self.pet, now)
+        if self.player and self.prefs.get("sound") and self.pet.focused is not False:
+            for name in heard:
+                self.player.play(name, self.pet.stage)
 
     def keep_typed(self, key, text):
         p = self.pet
@@ -592,6 +618,8 @@ class Game:
         if key in ("focus-in", "focus-out"):           # the window gained or lost focus
             journal.write("focus", on=key == "focus-in")
             p.window_focus(key == "focus-in", now)
+            if key == "focus-out":
+                self.hush()
             return
         p.seen(now)                                     # any key at all: you are there
         if self.setting is not None:
@@ -635,6 +663,8 @@ class Game:
             self.show_who = not self.show_who
         elif key == "l":
             self.toggle_panel()
+        elif key == "m":
+            self.toggle_sound()
         elif key == ",":
             self.open_settings(True)
         elif key == "left":
@@ -689,6 +719,7 @@ class Game:
     def step(self, dt):
         now = self.now()
         self.pet.tick(now, dt * self.speed)
+        self.listen(now)
         self.mind.step(self.pet, now)
         if time.time() - self.last_save > 30:
             self.save()
@@ -770,7 +801,9 @@ def run(pet, memory, the_mind, speed, mode, prefs=None):
     fd = sys.stdin.fileno()
     out = sys.stdout.buffer
     old = termios.tcgetattr(fd)
-    game = Game(pet, memory, the_mind, out, fd, mode, speed, prefs)
+    game = Game(pet, memory, the_mind, out, fd, mode, speed, prefs, sound.Player())
+    if prefs is None or prefs.get("sound"):
+        game.player.ready(pet.stage)
     signal.signal(signal.SIGWINCH, lambda *_: setattr(game, "resized", True))
     for sig in (signal.SIGTERM, signal.SIGHUP):   # SIGHUP: the terminal window was closed
         signal.signal(sig, lambda *_: setattr(game, "quit", True))
@@ -805,6 +838,7 @@ def run(pet, memory, the_mind, speed, mode, prefs=None):
                 game.draw()
     finally:
         game.save()                        # first, so a closed window cannot stop it
+        game.player.close()
         try:
             out.write((f"\x1b_Ga=d,d=A,q=2\x1b\\" if mode == "kitty" else "").encode())
             out.write(f"{ESC}[?1004l{ESC}[?1006l{ESC}[?1000l{ESC}[?25h{ESC}[?1049l".encode())

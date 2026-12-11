@@ -100,7 +100,7 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-num
 
 <section id="parts">
   <h2>The parts</h2>
-  <p>Twelve Python files in <code>mypet/</code>. The screen drives everything. The body never draws and never calls Claude. Below the body sit five parts that work without words: they choose, learn, smell and remember. The mind is the only part that talks to Claude, on a background thread so the picture never waits, and nothing it gets back chooses what the dog does.</p>
+  <p>The Python files in <code>mypet/</code>. The screen drives everything. The body never draws and never calls Claude. Below the body sit five parts that work without words: they choose, learn, smell and remember. The mind is the only part that talks to Claude, on a background thread so the picture never waits, and nothing it gets back chooses what the dog does.</p>
   <figure>
     <svg viewBox="0 0 890 430" role="img" aria-label="The screen loop in main.py passes what you did to the body and what you said to the mind, and asks the scene for a picture. The body asks the parts below words what to do, what it has learned, what it smells and what it remembers. The mind asks Claude only for a tone or a thought, and shows the thought.">
       <defs><marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
@@ -109,7 +109,7 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-num
       <text class="tm" x="90" y="62" text-anchor="middle">keys, clicks, words</text>
       <rect class="box" x="230" y="20" width="440" height="56" rx="8"/>
       <text class="th" x="450" y="44" text-anchor="middle">Screen and loop</text>
-      <text class="tm mono" x="450" y="62" text-anchor="middle">main.py · settings.py</text>
+      <text class="tm mono" x="450" y="62" text-anchor="middle">main.py · settings.py · sound.py</text>
       <rect class="out" x="740" y="20" width="130" height="56" rx="8"/>
       <text class="th" x="805" y="44" text-anchor="middle">Terminal</text>
       <text class="tm" x="805" y="62" text-anchor="middle">Ghostty or kitty</text>
@@ -202,7 +202,8 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-num
       <tr><td><code>scene.py</code></td><td>The room, the park and learned places, the light, the meters and the bubble.</td><td>Change the dog's state.</td></tr>
       <tr><td><code>dog.py</code></td><td>The dog as a puppet: poses for every act and trick, and the picture of a pose.</td><td>Know anything about the room.</td></tr>
       <tr><td><code>journal.py</code></td><td>Writing down everything that happens, one line each, and reading it back with <code>./pet --log</code>. Every other part calls it.</td><td>Change anything. The dog never reads it, and a failed write is dropped without a word.</td></tr>
-      <tr><td><code>settings.py</code></td><td>Model, thoughts an hour, new things a day, mind on or off.</td><td></td></tr>
+      <tr><td><code>settings.py</code></td><td>Model, thoughts an hour, new things a day, mind, side panel and sound on or off.</td><td></td></tr>
+      <tr><td><code>sound.py</code></td><td>What you hear: it watches the dog each frame, makes each sound from arithmetic, and plays it on a thread of its own.</td><td>Change the dog's state, or hold up the picture.</td></tr>
     </table>
   </div>
 </section>
