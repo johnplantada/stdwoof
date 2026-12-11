@@ -11,7 +11,8 @@ noticed just before it moves its value for that outcome by a share of the surpri
 
 So the cues present share what they predict (a loud cue overshadows a faint one), and a cue that
 already predicts the outcome fully learns nothing more. A cue that comes and is not followed by
-anything loses a little of what it predicted (extinction).
+anything loses a little of what it predicted (extinction), and so does something the dog did and then
+did again with nothing in between.
 
 The words the dog knows are read from the same table: a word is known once it predicts something
 strongly enough. A dog can only hold so many words (its vocabulary capacity, a trait); its own
@@ -135,6 +136,8 @@ class Associations:
         if not self._room_for(cue):
             return False
         self.v.setdefault(cue, {})
+        if kind(cue) == "did" and cue in self.fresh and cue not in self.paid:
+            self._unlearn(cue)                 # done again before WINDOW was up: last time came to nothing
         self.fresh[cue] = now
         self.paid.discard(cue)
         return True
@@ -191,10 +194,14 @@ class Associations:
             if c in self.paid:
                 self.paid.discard(c)
             else:
-                row = self.v.get(c, {})
-                rate = SALIENCE.get(kind(c), 0.1) * EXTINCTION
-                for o in row:
-                    row[o] = round(row[o] * (1 - rate), 4)
+                self._unlearn(c)
+
+    def _unlearn(self, cue):
+        """Nothing came after this cue: it predicts everything a little less."""
+        row = self.v.get(cue, {})
+        rate = SALIENCE.get(kind(cue), 0.1) * EXTINCTION
+        for o in row:
+            row[o] = round(row[o] * (1 - rate), 4)
 
     # -- keeping
 

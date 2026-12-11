@@ -1384,6 +1384,10 @@ class Pet:
         if not self.moving():
             self.start("watch", now, 9.0)
 
+    def _invite(self, now):
+        if self.act.done(now):                # no one played: it sits and waits to see if you will
+            self.start("sit", now, self.rng.uniform(4, 8))     # seconds: a design choice
+
     def _go_door(self, now):
         if not self.moving():
             self.face = 1

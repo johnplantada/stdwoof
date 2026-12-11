@@ -636,14 +636,43 @@ class BrainDecides(unittest.TestCase):
         c = p.canine
         c.bored["sniff"] = (0.4, 0)
         v = c.values(p, 0, brain.WANTS)["sniff"]
-        self.assertAlmostEqual(v["value"], v["drive"] * v["trigger"] * (1 - v["boredom"]) + v["learned"], places=2)
+        self.assertAlmostEqual(v["value"], (v["drive"] * v["trigger"] + v["learned"]) * (1 - v["boredom"]), places=2)
         self.assertAlmostEqual(v["boredom"], 0.4)
+        for learned, counts in ((0.5, 0.3), (-0.5, -0.5)):     # boredom dulls what paid off, never a scolding
+            c.learned_value = lambda b, pet, now: learned
+            v = c.values(p, 0, brain.WANTS)["sniff"]
+            self.assertAlmostEqual(v["value"], v["drive"] * v["trigger"] * 0.6 + counts, places=2)
         self.assertEqual(set(c.values(p, 0, brain.WANTS)), set(brain.WANTS))    # every behaviour has a drive
 
     def test_the_learned_value_hook_can_tip_the_choice(self):
         p = self.pet(51)
         p.canine.learned_value = lambda b, pet, now: 5.0 if b == "sit" else 0.0
         self.assertEqual(p.canine.choose(p, 0, brain.WANTS)[0], "sit")
+
+    def test_a_dog_whose_play_has_paid_off_does_not_bow_for_ever(self):
+        for seed in range(5):
+            p = self.pet(70 + seed, hunger=5, energy=76, happy=100)
+            p.traits.playful = 0.8
+            p.assoc.v["did:invite-play"] = {"play": 0.28, "food": 0.14, "walk": 0.13}
+            p.assoc.v["scent:ball"] = {"play": 0.7}
+            p.smell_at = lambda *a: 0.0
+            p.canine.awake_since, p.canine.bout = 0, 1e9
+            acts, last, t = [], None, 0.0
+            while t < 600:
+                t += 0.1
+                p.assoc.fresh["scent:ball"] = t           # the ball's smell is always there
+                p.canine.last_you = t                     # and so is its person, not playing
+                p.tick(t, 0.1)
+                if p.act is not last:
+                    last = p.act
+                    acts.append((last.name, t))
+            names = [n for n, _ in acts]
+            self.assertIn("invite", names)
+            for i, n in enumerate(names[:-1]):
+                if n == "invite":
+                    self.assertEqual(names[i + 1], "sit")      # it waits to see if you will play
+            self.assertLess(3.0 * names.count("invite"), 600 / 3)      # it was nearly all of it
+            self.assertLess(p.assoc.v["did:invite-play"]["play"], 0.28)    # and learns it is not working
 
     def test_boredom_rises_while_it_runs_and_fades_after(self):
         c = canine.Canine(canine.BERNESE, 0)
@@ -1011,6 +1040,21 @@ class ItLearns(unittest.TestCase):
         self.assertLessEqual(len(p.assoc.words()), 5)
         for word in ("sit", "walk", "ball"):
             self.assertIn(word, p.assoc.known())
+
+    def test_doing_something_again_and_again_for_nothing_unlearns_it(self):
+        a = learn.Associations(20)
+        a.v["did:invite-play"], a.v["word:sit"] = {"play": 0.5}, {"food": 0.5}
+        for t in range(0, 30, 3):                                  # always sooner than WINDOW
+            a.notice("did:invite-play", t)
+            a.notice("word:sit", t)
+            a.expire(t)
+        rate = learn.SALIENCE["did"] * learn.EXTINCTION
+        self.assertAlmostEqual(a.v["did:invite-play"]["play"], 0.5 * (1 - rate) ** 9, places=2)
+        self.assertEqual(a.v["word:sit"]["food"], 0.5)             # saying a word twice is not a lesson
+        a.outcome("play", 28)
+        paid = a.v["did:invite-play"]["play"]
+        a.notice("did:invite-play", 30)
+        self.assertEqual(a.v["did:invite-play"]["play"], paid)     # it was played with: nothing unlearned
 
     def test_words_a_dog_can_ever_learn_follow_its_trait(self):
         caps = [brain.Pet("Biscuit", PLAN, now=0, seed=s).assoc.capacity for s in range(200)]
@@ -1423,7 +1467,7 @@ class EventMemory(unittest.TestCase):
         m.turn(False)
         p.feed(0)
         p.play(5)
-        live(p, m, 5, 30)
+        live(p, m, 5, 120)                                  # time enough to find the smell of its dinner
         self.assertGreaterEqual(len(m.memory.events.records), 2)
 
 

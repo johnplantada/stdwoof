@@ -251,7 +251,7 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-num
 <section id="choose">
   <h2>How it chooses</h2>
   <p>Each thing the dog can do of its own accord competes for the body, and the one worth most right now wins (<code>Canine.choose</code>). This follows Blumberg's virtual dog Silas (MIT, 1996) and the AIBO behaviour engine.</p>
-  <pre>worth(act) = drive × trigger × (1 − boredom) + learned value</pre>
+  <pre>worth(act) = (drive × trigger + learned value) × (1 − boredom)</pre>
   <div class="tablewrap">
     <table>
       <tr><th>Part</th><th>Where it comes from</th></tr>

@@ -29,11 +29,12 @@ How it maps onto research. Each value is a design choice, loosely based on the w
   beagles trained once a week needed fewer sessions than beagles trained daily (Meyer & Ladewig 2008).
 - Action selection. Behaviour comes from drives and what is around competing, after Blumberg's
   dog Silas (MIT, 1996) and the AIBO behaviour engine. Each behaviour is worth
-      drive x trigger x (1 - boredom) + learned value
+      (drive x trigger + learned value) x (1 - boredom)
   The drive comes from needs and feelings, the trigger from what is there now, and boredom (Blumberg's
   "level of interest") rises while a behaviour runs and fades once it stops, so the dog moves on.
   The learned value comes from learning by reward (learn.py): what the behaviour, and what is around
-  it now, have been followed by before (learned_value).
+  it now, have been followed by before (learned_value). Boredom dulls that too, or a dog whose games
+  have paid off would never tire of asking for one; only a scolding is never dulled.
 - Smell leads seeking. Smell is a dog's main sense (Horowitz & Franks 2020), so sniffing is drawn by
   the newest scent in the room (nose.py), and a bowl that smells of food draws a hungry dog more.
 - Needs that cannot wait. Hunger and tiredness pull harder and harder near the end of their range,
@@ -603,7 +604,9 @@ class Canine:
             drive, drive_words, trigger, trigger_words = d[b]
             bored = self.boredom(b, now)
             learned = self.learned_value(b, pet, now)
-            out[b] = {"value": drive * trigger * (1 - bored) + learned, "drive": round(drive, 3),
+            interest = 1 - bored
+            worth = drive * trigger * interest + (learned * interest if learned > 0 else learned)
+            out[b] = {"value": worth, "drive": round(drive, 3),
                       "drive_words": drive_words, "trigger": round(trigger, 3), "trigger_words": trigger_words,
                       "boredom": round(bored, 3), "learned": learned}
         return out
