@@ -16,13 +16,14 @@ from functools import lru_cache
 
 from PIL import Image, ImageChops, ImageDraw
 
-from . import brain, dog, learned, motion
+from . import brain, dog, learned, motion, things
+from .things import phase
 
 GROUND = 88            # where feet stand, in units from the top
 FLOOR = 60             # where the wall meets the floor
 MARGIN = 10            # units kept clear at each side of the room
 ART_K = 2.0            # pixels a unit the scene is drawn at, before it is scaled up
-LAMP_X = 0.47          # the floor lamp, as a share of the width
+LAMP_X = things.LAMP_X # the floor lamp, as a share of the width
 
 HUD_W, HUD_H = 36, 26   # how much of the top corner the meters take, in units (about)
 
@@ -37,10 +38,6 @@ def sky(hour):
     if 5 <= hour < 7 or 17 <= hour < 20:
         return (96, 104, 170), (246, 174, 124), False
     return (14, 20, 48), (40, 48, 92), True
-
-
-def phase(hour):
-    return "day" if 7 <= hour < 17 else "dusk" if 5 <= hour < 7 or 17 <= hour < 20 else "night"
 
 
 # The room's colours. Everything in it is drawn from these, in flat steps: no smooth shading.
@@ -176,8 +173,8 @@ def _lamp_shade(w, k):
 
 
 @lru_cache(maxsize=4)
-def room(w, h, hour):
-    """The room with nothing moving in it."""
+def room(w, h, hour, lit=None):
+    """The room with nothing moving in it. lit is whether the lamp is on; None is as the hour has it."""
     k = h / 100
     when = phase(hour)
     im = Image.new("RGB", (w, h), WALL)
@@ -300,7 +297,7 @@ def room(w, h, hour):
                   fill=DARK_WOOD)
     x = sx - 9 * k
     for wide, tall, colour in ((2.4, 7.5, RUG), (2.0, 8.5, BED), (2.8, 6.5, CURTAIN_FOLD), (2.2, 7.8, (214, 170, 96))):
-        d.rectangle([x, sy - tall * k, x + wide * k - 1, sy - 1], fill=colour)
+        d.rectangle([x, sy - tall * k, max(x, x + wide * k - 1), sy - 1], fill=colour)
         d.line([(x, sy - tall * k), (x, sy - 1)], fill=tuple(min(255, v + 30) for v in colour))
         d.line([(x + 1, sy - tall * k * 0.7), (x + wide * k - 2, sy - tall * k * 0.7)], fill=TRIM)
         x += wide * k
@@ -316,17 +313,15 @@ def room(w, h, hour):
     d.ellipse([lx - 5.5 * k, (FLOOR + 0.6) * k, lx + 5.5 * k, (FLOOR + 3.4) * k], fill=IRON)
     d.arc([lx - 5.5 * k, (FLOOR + 0.6) * k, lx + 5.5 * k, (FLOOR + 3.4) * k], 180, 330, fill=IRON_LIT)
     shade = _lamp_shade(w, k)
-    lit = when != "day"
+    lit = when != "day" if lit is None else lit
     d.polygon(shade, fill=(255, 232, 164) if lit else (232, 212, 176))
     d.polygon([(lx - 1.6 * k, 12 * k), (lx + 1.6 * k, 12 * k), (lx + 2.8 * k, 23 * k), (lx - 2.8 * k, 23 * k)],
               fill=(255, 246, 208) if lit else (242, 226, 196))
     d.line([shade[0], shade[1]], fill=DARK_WOOD_LIT)
     d.line([shade[3], shade[2]], fill=DARK_WOOD_LIT)
-    d.line([(lx + 3 * k, 23 * k), (lx + 3 * k, 27 * k)], fill=IRON_LIT)                     # its pull cord
-    d.point((lx + 3 * k, 27 * k + 1), fill=IRON)
 
     # a plant in a pot, at the far end of the room
-    gx = 0.9 * w
+    gx = things.PLANT_X * w
     _shadow(d, gx + k, (FLOOR + 6) * k, 8 * k, 1.8 * k)
     root = (FLOOR - 6) * k
     for ang, ln, wide, tone in ((-150, 15, 3.4, 0), (-25, 16, 3.4, 0), (-100, 22, 3.8, 0), (-125, 19, 4.2, 1),
@@ -338,16 +333,6 @@ def room(w, h, hour):
                (gx + 2 * k, (FLOOR + 6) * k)], fill=POT_SHADE)
     d.rectangle([gx - 6.8 * k, (FLOOR - 7) * k, gx + 6.8 * k, (FLOOR - 4.4) * k], fill=POT_LIT)
     d.line([(gx - 6.8 * k, (FLOOR - 4.4) * k), (gx + 6.8 * k, (FLOOR - 4.4) * k)], fill=POT_SHADE)
-
-    # a rope toy on the floor
-    rx = 0.47 * w
-    _shadow(d, rx - 0.6 * k, (GROUND + 6.6) * k, 9 * k, 1.1 * k, 60)
-    for i in range(7):
-        c = (222, 96, 80) if i % 2 else (240, 230, 210)
-        d.ellipse([rx + (i * 2.2 - 7) * k, (GROUND + 4) * k, rx + (i * 2.2 - 4.4) * k, (GROUND + 6.4) * k], fill=c)
-    for ex in (-8.6, 8.2):
-        d.line([(rx + ex * k, (GROUND + 5.2) * k), (rx + (ex + (-1.6 if ex < 0 else 1.6)) * k, (GROUND + 7) * k)],
-               fill=(240, 230, 210), width=max(1, round(0.6 * k)))
 
     # the bed: a soft cushion inside a padded rim, higher at the back
     bx = _x(brain.BED_X, w, k)
@@ -405,6 +390,184 @@ def _bowl_front(d, w, k, nudge=0.0):
     d.rectangle([bx - 3 * k, (GROUND - 2.4) * k, bx + 3 * k, (GROUND - 1.2) * k], fill=(244, 240, 228))   # a bone on it
     for ex in (-3, 3):
         d.ellipse([bx + ex * k - k, (GROUND - 2.9) * k, bx + ex * k + k, (GROUND - 0.7) * k], fill=(244, 240, 228))
+
+
+# The things in the room the dog can do something with (things.py). Toys lie a little nearer than its feet.
+
+ROPE, ROPE_PALE, DUCK, DUCK_SHADE, BILL = (222, 96, 80), (240, 230, 210), (246, 206, 72), (214, 164, 48), (232, 130, 52)
+BONE, BONE_SHADE = (244, 236, 216), (206, 190, 164)
+BLANKET, BLANKET_LIT, BLANKET_LINE = (92, 132, 116), (122, 162, 142), (226, 214, 180)
+CARD, CARD_LIT, CARD_SHADE, CARD_IN = (196, 150, 98), (218, 176, 122), (160, 116, 72), (112, 78, 48)
+BOX_HALF, BOX_H = 18, 15       # half the box's width and how high its front is, in units
+
+
+def _toy(d, name, x, y, k, face=1, squash=0.0):
+    """A toy with the bottom of it at (x, y) pixels. squash is how far it is squeezed flat, 0 to 1."""
+    if name == "rope":
+        for i in range(7):
+            cx = x + (i - 3) * 2.2 * k
+            d.ellipse([cx - 1.3 * k, y - 2.4 * k, cx + 1.3 * k, y], fill=ROPE if i % 2 else ROPE_PALE)
+        for side in (-1, 1):
+            d.line([(x + side * 7.8 * k, y - 1.2 * k), (x + side * 9.6 * k, y + 0.4 * k)], fill=ROPE_PALE,
+                   width=max(1, round(0.6 * k)))
+    elif name == "bone":
+        d.rectangle([x - 4 * k, y - 2.6 * k, x + 4 * k, y - 0.8 * k], fill=BONE)
+        for side in (-1, 1):
+            for cy in (-2.6, -0.8):
+                d.ellipse([x + (side * 4.4 - 1.3) * k, y + (cy - 1.2) * k, x + (side * 4.4 + 1.3) * k, y + (cy + 1.0) * k],
+                          fill=BONE)
+        d.line([(x - 4 * k, y - 0.8 * k), (x + 4 * k, y - 0.8 * k)], fill=BONE_SHADE)
+    elif name == "duck":
+        tall = 1 - 0.4 * squash
+        wide = 1 + 0.2 * squash
+
+        def at(ux, uy):
+            return x + face * ux * wide * k, y - uy * tall * k
+
+        def oval(ux, uy, r, r2, fill):
+            cx, cy = at(ux, uy)
+            d.ellipse([cx - r * wide * k, cy - r2 * tall * k, cx + r * wide * k, cy + r2 * tall * k], fill=fill)
+        d.polygon([at(-5.6, 4.6), at(-2.6, 3.8), at(-3, 1)], fill=DUCK)                # its tail
+        oval(0, 2.3, 4.2, 2.3, DUCK)
+        oval(-0.6, 2.2, 2.2, 1.1, DUCK_SHADE)                                          # a wing
+        oval(2.4, 5.6, 2.3, 2.2, DUCK)
+        d.polygon([at(4.2, 6.2), at(6.8, 5.2), at(4.2, 4.4)], fill=BILL)
+        ex, ey = at(3.1, 6.3)
+        d.rectangle([ex - 0.3 * k, ey - 0.3 * k, ex + 0.3 * k, ey + 0.3 * k], fill=DARK)
+    elif name == "blanket":
+        d.ellipse([x - 15 * k, y - 4.4 * k, x + 15 * k, y], fill=BLANKET)
+        d.ellipse([x - 12 * k, y - 5.2 * k, x + 8 * k, y - 1.4 * k], fill=BLANKET_LIT)
+        for i in (-8, -2, 4):
+            d.line([(x + i * k, y - 4.6 * k), (x + (i + 3) * k, y - 0.9 * k)], fill=BLANKET_LINE)
+        d.arc([x - 13 * k, y - 4.2 * k, x + 13 * k, y - 0.7 * k], 15, 165, fill=BLANKET_LINE)
+
+
+def _tucked_in(d, x, k, s, face, up):
+    """The blanket over the back half of a dog snuggled into it. up is how far it has come over, 0 to 1."""
+    if up <= 0:
+        return
+    floor, mid, half = (GROUND + 3.6) * k, x - face * 8 * s * k, 17 * s * k
+    tall = (4 + 20 * s * up) * k
+
+    def fold(part):                       # the line of the blanket over its back, part of the way up
+        return [(mid + half * math.sin(a) * (1 + 0.16 * (1 - math.cos(a))), floor - tall * part * math.cos(a) ** 0.5)
+                for a in (math.radians(v) for v in range(-90, 91, 10))]
+    d.polygon(fold(1.0), fill=BLANKET)
+    d.line(fold(1.0)[2:-2], fill=BLANKET_LIT, width=max(1, round(0.8 * k)))
+    for part in (0.36, 0.24):             # two stripes along its hem
+        d.line(fold(part)[3:-3], fill=BLANKET_LINE)
+
+
+def _hung_blanket(d, x, y, k, face):
+    """The blanket in the dog's mouth: a fold hanging down and trailing back along the floor."""
+    floor = (GROUND + 3) * k
+    d.polygon([(x - 1.5 * k, y), (x + 1.5 * k, y), (x + 3.4 * k, floor), (x - face * 16 * k, floor),
+               (x - face * 11 * k, floor - 2.4 * k), (x - face * 3 * k, floor - 5 * k)], fill=BLANKET)
+    d.line([(x, y + k), (x + face * 0.6 * k, floor - k)], fill=BLANKET_LIT, width=max(1, round(0.8 * k)))
+    d.line([(x - face * 13 * k, floor - k), (x + 2 * k, floor - k)], fill=BLANKET_LINE)
+
+
+def _toys(d, pet, w, k, near):
+    """The toys where they lie: behind the dog (near False) the blanket, what is in the bed and what peeks out
+    of the box; in front of it, the rest. The one in its mouth is drawn with it (_in_mouth)."""
+    house = pet.house
+    busy = _using(pet)
+    for i, name in enumerate(("blanket", "bone", "rope", "duck")):
+        if name == pet.holding or name == busy:
+            continue
+        x = _x(house.x(name), w, k)
+        if name in house.boxed:
+            if not near:
+                _toy(d, name, _x(things.BOX_X, w, k) + (i - 2) * 8 * k, (GROUND - BOX_H + 3) * k, k)
+            continue
+        in_bed = abs(x - _x(brain.BED_X, w, k)) < 22 * k
+        if near == (in_bed or name == "blanket"):
+            continue
+        up = house.flying[1].y if house.flying and house.flying[0] == name else 0.0
+        y = (GROUND - 2 if in_bed else GROUND + 3 if name == "blanket" else GROUND + 5) * k
+        if not in_bed:
+            _shadow(d, x, y, (14 if name == "blanket" else 6) * k / (1 + up / 20), 0.9 * k, 60)
+        _toy(d, name, x, y - up * k, k)
+
+
+def _using(pet):
+    """The toy it has its mouth on while that toy stays on the floor, or None."""
+    step = pet.act.data.get("step") if pet.act.name == "use" else None
+    return step["thing"] if step and step["do"] in ("squeak", "chew") else None
+
+
+def _in_mouth(d, pet, mouth, k, t):
+    """The toy it carries, or has its mouth on, drawn over it."""
+    name = pet.holding or _using(pet)
+    if not name:
+        return
+    x, y = mouth
+    if name == "blanket":
+        _hung_blanket(d, x, y, k, pet.face)
+        return
+    squash = 0.0
+    if _using(pet):                       # it stays on the floor, under the mouth
+        y = max(y + 1.5 * k, GROUND * k)
+        squash = max(0.0, math.sin(t * 9)) if name == "duck" else 0.0
+    else:
+        y += {"duck": 4.0, "rope": 1.2, "bone": 1.7}[name] * k
+    _toy(d, name, x, y, k, pet.face, squash)
+
+
+def _box(d, w, k):
+    """The cardboard box: its dark inside and its back flap. Its front goes on later (_box_front)."""
+    x, top, floor = _x(things.BOX_X, w, k), (GROUND - BOX_H) * k, (GROUND + 3) * k
+    _shadow(d, x + k, floor, (BOX_HALF + 3) * k, 1.6 * k, 60)
+    d.polygon([(x - (BOX_HALF - 2) * k, top - 4 * k), (x + (BOX_HALF - 2) * k, top - 4 * k), (x + BOX_HALF * k, top),
+               (x + BOX_HALF * k, top + 3 * k), (x - BOX_HALF * k, top + 3 * k), (x - BOX_HALF * k, top)], fill=CARD_IN)
+    for side in (-1, 1):                  # a flap folded out at each side
+        d.polygon([(x + side * BOX_HALF * k, top), (x + side * (BOX_HALF - 2) * k, top - 4 * k),
+                   (x + side * (BOX_HALF + 3) * k, top + 0.5 * k), (x + side * (BOX_HALF + 5) * k, top + 4.5 * k)],
+                  fill=CARD_LIT if side < 0 else CARD_SHADE)
+
+
+def _box_front(d, w, k):
+    x, top, floor = _x(things.BOX_X, w, k), (GROUND - BOX_H) * k, (GROUND + 3) * k
+    d.rectangle([x - BOX_HALF * k, top, x + BOX_HALF * k, floor], fill=CARD)
+    d.line([(x - BOX_HALF * k, top), (x + BOX_HALF * k, top)], fill=CARD_LIT, width=max(1, round(0.6 * k)))
+    d.rectangle([x - BOX_HALF * k, floor - 1.2 * k, x + BOX_HALF * k, floor], fill=CARD_SHADE)
+    d.rectangle([x - 1.6 * k, top, x + 1.6 * k, top + 6 * k], fill=CARD_LIT)                    # a strip of tape
+    for i in (0, 1):                      # this way up
+        ax, ay = x + (9 + i * 4) * k, top + 5 * k
+        d.line([(ax, ay), (ax, ay + 5 * k)], fill=CARD_SHADE)
+        d.line([(ax - 1.2 * k, ay + 1.4 * k), (ax, ay), (ax + 1.2 * k, ay + 1.4 * k)], fill=CARD_SHADE)
+
+
+WATER = (150, 206, 232)
+
+
+def _water(d, w, k, t, lapping):
+    """The water bowl, with a ring running across it while the dog drinks."""
+    x = _x(things.WATER_X, w, k)
+    _shadow(d, x + 0.6 * k, (GROUND + 0.6) * k, 7.4 * k, 1.4 * k, 64)
+    d.ellipse([x - 6 * k, (GROUND - 5) * k, x + 6 * k, (GROUND - 2.4) * k], fill=WATER)
+    if lapping:
+        r = (t * 2 % 1.0) * 5 * k
+        d.arc([x - r, (GROUND - 4.6) * k, x + r, (GROUND - 2.8) * k], 180, 360, fill=WHITE_)
+
+
+def _water_front(d, w, k):
+    x = _x(things.WATER_X, w, k)
+    d.polygon([(x - 6.6 * k, (GROUND - 3.6) * k), (x + 6.6 * k, (GROUND - 3.6) * k), (x + 5.4 * k, (GROUND + 0.8) * k),
+               (x - 5.4 * k, (GROUND + 0.8) * k)], fill=(196, 202, 208))
+    d.rectangle([x - 5.6 * k, (GROUND - 0.4) * k, x + 5.6 * k, (GROUND + 0.8) * k], fill=(150, 156, 168))
+    d.rectangle([x - 6.6 * k, (GROUND - 4.2) * k, x + 6.6 * k, (GROUND - 3.2) * k], fill=(232, 236, 240))
+
+
+CORD_Y = 50            # how far down the lamp's cord hangs, in units: where a dog on its hind legs can reach
+
+
+def _cord(d, w, k, to=None):
+    """The lamp's pull cord and its knob: hanging, or drawn to the dog's mouth while it tugs."""
+    x = LAMP_X * w + 3 * k
+    x1, y1 = to or (x, CORD_Y * k)
+    d.line([(x, 23 * k), (x1, y1)], fill=IRON_LIT)
+    d.ellipse([x1 - k, y1 - 0.6 * k, x1 + k, y1 + 1.4 * k], fill=RUG)
 
 
 # The park, as a place like the ones the dog teaches itself (see learned.py): the same few kinds of thing.
@@ -804,7 +967,8 @@ def head(pet, w, h):
     k, s = h / 100, dog_size(pet)
     px, _ = where(pet, w, h)
     face = 1 if pet.act.name in brain.OUT else pet.face
-    if pet.asleep() or pet.act.name in ("lie", "sleep"):
+    step = pet.act.data.get("step") if pet.act.name == "use" else None
+    if pet.asleep() or pet.act.name in ("lie", "sleep") or (step and step["do"] in ("chew", "snuggle")):
         return px + 16 * k * s * face, (GROUND - 18 * s) * k
     return px + 16 * k * s * face, (GROUND - 34 * s) * k
 
@@ -878,14 +1042,26 @@ def _frame(pet, now, t, w, h, moving, hud=False, bubble=None):
             if cyc:
                 _cycle(im, _scrolled(cyc[0], w, go * speed), cyc[1], t, cyc[2])
     else:
-        im = room(w, h, hour).copy()
+        lit = pet.house.lit(now)
+        im = room(w, h, hour, lit).copy()
         cyc = window_cycle(w, h, hour)
         if cyc:
             _cycle(im, *cyc[:2], t, cyc[2])
     d = ImageDraw.Draw(im, "RGBA")
     at_bowl = not walking and pet.act.name in ("eat", "sneak")
     nudge = 0.0
+    step = pet.act.data.get("step") if not walking else None      # what it does with a thing in the room
+    use = step["do"] if step and pet.act.name == "use" else None
     if not walking:
+        if use != "tug":
+            _cord(d, w, k)
+        _box(d, w, k)
+        _toys(d, pet, w, k, near=False)
+        if use != "hide":
+            _box_front(d, w, k)
+        _water(d, w, k, t, use == "drink")
+        if use != "drink":
+            _water_front(d, w, k)
         eating = pet.act.name in ("go-eat", "eat")
         full = 1.0 if pet.act.name == "go-eat" else max(0.0, 1 - pet.act.age(now) / pet.act.seconds) if eating else 0.0
         nudge = 0.35 * k * max(0.0, math.sin(t * 13)) if at_bowl else 0.0      # it rocks as the dog laps
@@ -903,11 +1079,16 @@ def _frame(pet, now, t, w, h, moving, hud=False, bubble=None):
     else:
         carrying = pet.act.name == "fetch" and pet.act.data.get("stage") == "bring"
         speed = 26 / s if walking else abs(getattr(pet, "v", 0.0)) * (w - 2 * MARGIN * k) / q
-        pose, face = dog.pose_for(pet.act.name, pet.act.age(now), t, _pace(pet, moving, walking), ball=carrying,
+        pose, face = dog.pose_for("use-" + use if use else pet.act.name, pet.act.age(now), t, _pace(pet, moving, walking), ball=carrying,
                                   grown=pet.grown(), stride=_stride(pet), going=speed)
     px, _ = where(pet, w, h)
     if at_bowl and pose["aim"] > 0:       # the mouth goes into the bowl, below its rim
         pose = dict(pose, ax=(_x(brain.BOWL_X, w, k) - px) * pet.face / q, ay=-2.2 / s)
+    if use in ("squeak", "drink") or pet.act.name == "pick":      # its mouth to the toy, or the water
+        thing = step["thing"]
+        ahead = (_x(pet.house.x(thing), w, k) - px) * pet.face / q
+        up = -2.6 if use == "drink" else 2 - BOX_H if thing in pet.house.boxed else -1.5
+        pose = dict(pose, ax=max(12.0, ahead), ay=up / s)         # in a narrow room, what is under it is ahead
     pose = _moved(pet, pose, t, moving, walking, w, k, q)
     layer, (ox, oy) = dog.draw(pose, face, q, pet.grown(), pet.seed % len(dog.COATS))
     step = (dog.LAYER_W / 2 - ox) * q     # how far it has stepped forward to reach something
@@ -930,7 +1111,30 @@ def _frame(pet, now, t, w, h, moving, hud=False, bubble=None):
                 (i / 12 for i in range(13))]
         d.line(line, fill=(196, 62, 52, 255), width=max(1, round(0.6 * k)))
 
+    if use == "hide":                     # only what is above the box's rim, or inside it, is seen
+        x0, x1 = (round(_x(things.BOX_X, w, k) + side * BOX_HALF * k) for side in (-1, 1))
+        rim, floor = round((GROUND - BOX_H) * k), round((GROUND + 3) * k)
+        seen = Image.new("L", layer.size, 0)
+        sd = ImageDraw.Draw(seen)
+        sd.rectangle([0, 0, layer.width, rim - ly], fill=255)
+        sd.rectangle([x0 - lx, 0, x1 - lx, floor - ly - 2], fill=255)
+        layer.putalpha(ImageChops.multiply(layer.getchannel("A"), seen))
     im.paste(layer, (lx, ly), layer)
+    if not walking:
+        mx, my = dog.mouth_at(pose, pet.grown())
+        mouth = (px + pet.face * mx * q, GROUND * k + my * q)
+        _in_mouth(d, pet, mouth, k, t)
+        if use == "tug":                  # the cord goes to its mouth once it is up there
+            _cord(d, w, k, mouth if 0.5 < pet.act.age(now) < 1.9 else None)
+        elif use == "hide":
+            _box_front(d, w, k)
+        elif use == "drink":
+            _water_front(d, w, k)
+        elif use == "dig":
+            _effect(d, "dirt", px, GROUND * k, pet.act.age(now), k * s, t, pet.face)
+        elif use == "snuggle":
+            _tucked_in(d, px, k, s, pet.face, dog.ease((pet.act.age(now) - 1.8) / 0.8))
+        _toys(d, pet, w, k, near=True)
     if at_bowl:                           # the bowl's near side hides the muzzle
         _bowl_front(d, w, k, nudge)
         if pet.act.name == "eat":
@@ -961,7 +1165,7 @@ def _frame(pet, now, t, w, h, moving, hud=False, bubble=None):
     if place and place["extras"]:
         _weather(d, place["extras"], w, h, k, t)
 
-    light = None if walking else _light(w, h, hour)
+    light = None if walking else _light(w, h, hour, lit)
     if light:
         im = ImageChops.multiply(im, light)
     if hud:
@@ -972,9 +1176,9 @@ def _frame(pet, now, t, w, h, moving, hud=False, bubble=None):
 
 
 @lru_cache(maxsize=2)
-def _light(w, h, hour):
+def _light(w, h, hour, lit=True):
     """What the hour's light does to the room, as a picture to multiply it by: nothing by day; at dusk
-    and at night the room dims, and the lamp lights the wall round it and a pool of floor, in steps."""
+    and at night the room dims, and the lamp, if it is lit, lights the wall round it and a pool of floor."""
     when = phase(hour)
     if when == "day":
         return None
@@ -987,12 +1191,15 @@ def _light(w, h, hour):
     lx = LAMP_X * w
     seam = max(2, round(1.5 * k))       # each pool of light steps down to the next through a dither
     wall = Image.new("RGB", (w, h), im.getpixel((0, 0)))
+    if not lit:
+        steps = ()
     for (rx, ry), c in zip(((34, 27), (24, 19), (14, 11)), steps):           # on the wall
         _dithered_ellipse(wall, [lx - rx * k, (20 - ry) * k, lx + rx * k, (20 + ry) * k], c, seam)
     for (rx, ry), c in zip(((52, 13), (37, 9), (22, 5.5)), steps):           # on the floor
         _dithered_ellipse(im, [lx - rx * k, (72 - ry) * k, lx + rx * k, (72 + ry) * k], c, seam)
     im.paste(wall.crop((0, 0, w, round(FLOOR * k))), (0, 0))
-    d.polygon(_lamp_shade(w, k), fill=(255, 255, 255))
+    if lit:
+        d.polygon(_lamp_shade(w, k), fill=(255, 255, 255))
     box = _window_box(w, k)
     d.rectangle(box, fill=(232, 236, 255) if night else (255, 246, 240))
     return im

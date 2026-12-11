@@ -17,6 +17,7 @@ game starts. Every line has a time ("t") and a kind; the rest depends on the kin
   claude.response        the answer as the game took it, or the error, and how long it took
   decide                 what the lower brain chose and why (value, drive, trigger, boredom), or what
                          the body made of what you said
+  direct, direct.refused what its mind sent it to do with the things in the room, or why it was not sent
   narrated               the thought the mind put the dog's chosen act into
   heard                  what the dog caught of what you said: its name and the words it knows
   outcome                something good or bad happened, and the cues that learned they predict it

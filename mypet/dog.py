@@ -476,7 +476,7 @@ def pose_for(act, age, t, moving, how="good", ball=False, grown=0.5, stride=None
     if act == "trick" and how:
         return None, f
     if act in ("wander", "go-eat", "go-bed", "sniff-bowl", "fetch", "go-watch", "go-beg", "cuddle", "zoomies",
-               "go-do", "go-door", "go-sniff", "go-sneak", "go-greet") and moving:
+               "go-do", "go-door", "go-sniff", "go-sneak", "go-greet", "go-thing", "go-put") and moving:
         fast = act in ("fetch", "zoomies", "go-greet")
         p = gait(STAND, t, 15 if fast else 9, 38 if fast else 24, pace, stride, going, Look(grown).leg)
         if act in ("sniff-bowl", "go-sniff", "go-sneak"):
@@ -532,11 +532,52 @@ def pose_for(act, age, t, moving, how="good", ball=False, grown=0.5, stride=None
         else:
             p = dict(STAND, head=6)
         return wag(p, t, 2.6, 60), Face("happy", "open")
+    if act == "pick":                         # down to a toy on the floor (the scene says where)
+        return wag(dict(STAND, aim=1.0), t, 1.0), Face(blink(t), "open" if age < 0.5 else "shut")
+    if act.startswith("use-"):
+        return thing_pose(act[4:], age, t, grown)
     if act == "sad":
         p = dict(DOWN, head=-18, ear=-12, tail=100)
         return p, Face("open")
     p = dict(STAND, breath=breathing(t))
     return wag(p, t, 0.7), Face(blink(t), "open" if (t % 7) < 2 else "shut", ball=ball)
+
+
+def thing_pose(do, age, t, grown):
+    """What the dog looks like doing something with a thing in the room (see things.py)."""
+    if do == "shake":                         # head whipping from side to side, braced on its feet
+        return wag(dict(STAND, body=-4, ff=8, nf=8, head=2 + 22 * math.sin(t * 20)), t, 1.6), Face("happy")
+    if do == "toss":                          # down, then a flick up
+        k = ease((age - 0.8) / 0.4)
+        return wag(dict(STAND, head=lerp(-26, 34, k), body=lerp(-6, 6, k)), t, 1.6), Face("open")
+    if do == "squeak":                        # pouncing on it with its mouth, again and again
+        bite = max(0.0, math.sin(t * 9))
+        return wag(dict(STAND, aim=1.0, head=8 * (1 - bite)), t, 1.8), Face("happy", "shut" if bite > 0.4 else "open")
+    if do == "drink":
+        lap = math.sin(t * 11)
+        return wag(dict(STAND, aim=1.0, head=3 * lap), t, 0.4), Face(blink(t), "open" if lap > 0 else "shut")
+    if do == "chew":                          # lying down with it between its paws
+        k, gnaw = ease(age / 0.6), math.sin(t * 8)
+        p = blend(STAND, dict(DOWN, ear=3 * gnaw, breath=breathing(t), **chin_on_paws(grown)), k)
+        p["head"] = lerp(STAND["head"], 4 * gnaw, k)      # on top of where its mouth is aimed
+        return wag(p, t, 0.5), Face("happy" if t % 5 < 3 else "open", "open" if gnaw > 0.2 else "shut")
+    if do == "snuggle":                       # round once, then down with its chin on its paws
+        if age < 1.8:
+            return dict(gait(STAND, t, 9, 20), sx=math.cos(2 * math.pi * ease(age / 1.8)), head=-12), Face()
+        p = dict(DOWN, ear=10, tail=100, breath=breathing(t, 1.6), **chin_on_paws(grown))
+        return p, Face("closed" if t % 6 < 4.5 else "open")
+    if do == "hide":                          # down out of sight in the box, then up to look, and down again
+        up = env((age % 2.8) / 2.8, 0.2, 0.75) if age > 0.8 else 0.0
+        p = blend(dict(DOWN, rest=16.0), SIT, up)         # lower than the floor: the scene shows only what is in the box
+        return wag(p, t, 1.0), Face("happy" if up > 0.7 else "open", "open" if up > 0.7 else "shut")
+    if do == "tug":                           # up on its hind legs, pulling down
+        k = env(age / 2.4, 0.3, 0.85)
+        p = blend(STAND, dict(BEG, body=60, head=14 - 10 * max(0.0, math.sin(age * 8))), k)
+        return wag(p, t, 1.2), Face("open", "open" if k < 0.9 else "shut")
+    if do == "dig":                           # front paws scraping, rump up
+        s = math.sin(t * 16)
+        return wag(dict(BOW, ff=80 + 16 * s, nf=80 - 16 * s, ffl=0.8, nfl=0.8, head=-22), t, 1.8), Face("open")
+    return STAND, Face()
 
 
 def trick_pose(move_name, how, age, seconds, t):

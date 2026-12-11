@@ -2,7 +2,8 @@
 what it does next.
 
 This module decides. Each thing the dog can do of its own accord competes for the body, and the one
-worth most right now wins (choose). Claude Haiku only narrates: once the choice is made, it may be
+worth most right now wins (choose). Claude Haiku narrates, and directs only what the dog does
+with the things in the room (things.py): once the choice is made, it may be
 asked to put the dog's state into a few words, at the moments this module says it is time to think.
 Nothing here calls Claude, so the whole dog works with the mind switched off.
 

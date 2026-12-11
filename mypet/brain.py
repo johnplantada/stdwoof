@@ -21,7 +21,7 @@ import random
 import time
 import tomllib
 
-from . import canine, episodes, files, journal, learn, nose
+from . import canine, episodes, files, journal, learn, nose, things
 from .physics import Ball
 
 # ------------------------------------------------------------------ growing ----
@@ -133,11 +133,15 @@ DOOR_X = 0.85                          # by your chair, where a walk starts and 
 # How fast it goes, doing each thing that takes it somewhere, in shares of the room's width a second.
 SPEED = {"fetch": 0.40, "go-eat": 0.2, "sniff-bowl": 0.2, "go-bed": 0.15, "wander": 0.07, "go-watch": 0.1,
          "go-beg": 0.18, "cuddle": 0.2, "zoomies": 0.6, "go-do": 0.2, "go-door": 0.25, "go-sniff": 0.15,
-         "go-sneak": 0.12, "go-greet": 0.5}
+         "go-sneak": 0.12, "go-greet": 0.5, "go-thing": 0.2, "go-put": 0.16}
 MOUTH = 0.035                          # how far in front of the dog its mouth is, in shares of the width
 GET_GOING = 0.25                       # seconds to get up to speed, or to stop from it
 # What the dog is doing when it is busy with something its person started: anything else waits.
 BUSY = {"trick", "eat", "go-eat", "fetch", "walk", "go-bed", "stretch", "sniff-bowl", "sleep", "do", "go-do", "visit"}
+# What it does with the things in the room, at its mind's direction (things.py). Not busy: you come first.
+THING_ACTS = ("go-thing", "pick", "use", "go-put")
+ERRAND_S = 60.0                        # seconds a direction waits for the dog to be free, before it is let go
+REACH = 0.055                          # how far from a toy or bowl it stands to get its mouth to it
 OUT = ("walk", "visit")                # away from the room: out for a walk, or at a place it taught itself
 # Where a learned ability can start: a share of the room's width.
 SPOTS = {"bowl": BOWL_X + 0.06, "bed": BED_X, "window": WINDOW_X, "you": YOU_X - 0.1, "middle": 0.5,
@@ -237,6 +241,9 @@ class Pet:
         self.seen_at = now             # when its person last pressed or typed anything
         self.focused = None            # whether the window has focus: None when the terminal does not say
         self.bond = BOND_START         # its bond with you, 0-1
+        self.house = things.House()    # the things in the room, and where they are
+        self.holding = None            # the toy in its mouth
+        self.errand, self.errand_at = [], now   # steps its mind has sent it on, still to do, and since when
         self._opened = set(self.open_tricks())
         self.refocus()
 
@@ -561,6 +568,8 @@ class Pet:
     # -------------------------------------------------------------- doing ----
 
     def start(self, name, now, seconds, **data):
+        if name not in THING_ACTS:
+            self.holding = None               # whatever was in its mouth is left where it is
         self.act = Act(name, now, seconds, **data)
         if journal.on():
             shown = {k: (v.get("name") if k == "thing" and isinstance(v, dict) else v) for k, v in data.items()}
@@ -596,6 +605,7 @@ class Pet:
         What it had chosen to do is over, and the next thought is about what its person did."""
         self.canine.stir(kind, now, self.stage)
         self.canine.begin(None, now)
+        self.errand = []
         self.why = {"does": kind, "by": "its person", "drive_words": "", "trigger_words": f"its person ({kind})",
                     "boredom": 0.0}
         self.drifted()
@@ -696,6 +706,7 @@ class Pet:
         out += [k for k, stat in (("eat", "meals"), ("fetch", "plays"), ("park", "walks"))
                 if self.stats.get(stat)]
         out += [f"the smell of {k}" for k in self.nose.met if k not in {b[0] for b in BACKGROUND}]
+        out += [f"the {t}" for t in self.house.used]
         if self.learned:
             out += list(self.learned.things)
         return out
@@ -1007,6 +1018,144 @@ class Pet:
             self.x = 0.85
             self.start("happy", now, 1.4)
 
+    # -- the things in the room, at its mind's direction (things.py)
+
+    def why_not_direct(self):
+        """Why its mind cannot send it to do anything now, in words, or None if it can."""
+        if self.act.name in ("sleep", "go-bed"):
+            return "asleep"
+        if self.hunger > 80:
+            return "too hungry"
+        if self.energy < 15:
+            return "too tired"
+        return None
+
+    def direct(self, steps, now):
+        """Its mind sends it to do something with the things in the room. It goes at once if it is free,
+        or within ERRAND_S once it is. Returns the steps it took on."""
+        steps, why = things.check(steps), self.why_not_direct()
+        steps = [s for s in steps if s["thing"] not in self.house.bored_of()]
+        if not steps or why:
+            journal.write("direct.refused", reason=why or "nothing it can do, or is not bored of")
+            return []
+        journal.write("direct", steps=[things.words(s) for s in steps])
+        self.errand, self.errand_at = steps, now
+        if self.act.name not in BUSY | {"listen", "greet", "go-greet"} | set(OUT):
+            self._next_step(now)
+        return steps
+
+    def _next_step(self, now):
+        """Off to do the next step, if there is one it can still do. Returns whether there was."""
+        if now - self.errand_at > ERRAND_S or self.why_not_direct():
+            self.errand = []
+        if not self.errand:
+            return False
+        step, self.errand, self.errand_at = self.errand[0], self.errand[1:], now
+        self.canine.begin(None, now)
+        self.why = {"does": things.words(step), "by": "its mind", "drive_words": "", "trigger_words": "",
+                    "boredom": 0.0}
+        self._go_to(step, now)
+        return True
+
+    def _go_to(self, step, now):
+        thing, x = step["thing"], self.house.x(step["thing"])
+        if step["do"] in ("hide", "snuggle"):
+            spot = x                          # in it, or on it
+        elif thing in ("water", "plant", "lamp"):
+            spot = x - REACH                  # always from the left, so it faces them
+        else:
+            spot = self._beside(x)
+        self.to = spot
+        self.start("go-thing", now, None, step=step)
+
+    def _beside(self, x):
+        """Where to stand to reach x with its mouth: the nearer side that is inside the room."""
+        left, right = x - REACH, x + REACH
+        if left < 0.05:
+            return right
+        if right > 0.92:
+            return left
+        return left if abs(left - self.x) <= abs(right - self.x) else right
+
+    def _mouth_x(self):
+        return self.x + MOUTH * self.face
+
+    def _go_thing(self, now):
+        if self.moving():
+            return
+        step = self.act.data["step"]
+        thing, do = step["thing"], step["do"]
+        x = self.house.x(thing)
+        if thing in things.HOME and abs(x - self.x) > 2 * REACH:
+            self._go_to(step, now)            # it was still rolling: after it
+            return
+        self.to = None
+        if do not in ("hide", "snuggle"):
+            self.face = 1 if x > self.x else -1
+        self.holding = None
+        self.assoc.notice("did:" + things.words(step, past=True), now)    # so a reward for it is a lesson
+        if do == "carry":
+            self.start("pick", now, 0.9, step=step)
+            return
+        if thing in things.HOME and do != "snuggle":
+            self.house.move(thing, self._mouth_x())
+            self.holding = thing if do in ("shake", "toss") else None
+        self.start("use", now, things.THINGS[thing][do], step=step)
+        self.tell(f"{self.name} {things.words(step)}.")
+        if do in things.SOUNDS:
+            self.say(things.SOUNDS[do], now, 2.0)
+
+    def _pick(self, now):
+        if self.act.done(now):
+            step = self.act.data["step"]
+            self.holding = step["thing"]
+            self.house.move(self.holding, self._mouth_x())
+            to = step["to"]
+            self.to = {"bed": BED_X, "box": self._beside(things.BOX_X), "bowl": SPOTS["bowl"], "window": WINDOW_X,
+                       "person": SPOTS["you"]}[to]
+            self.start("go-put", now, None, step=step)
+
+    def _go_put(self, now):
+        if self.moving():
+            return
+        step = self.act.data["step"]
+        if step["to"] == "box":
+            self.face = 1 if things.BOX_X > self.x else -1
+            self.house.boxed.add(step["thing"])
+        elif step["to"] == "bed":
+            self.house.move(step["thing"], BED_X)
+        else:
+            self.house.move(step["thing"], self._mouth_x())
+        self.holding = None
+        self.tell(f"{self.name} {things.words(step)}.")
+        self._did(step, now)
+        self.start("happy", now, 1.2)
+
+    def _use(self, now):
+        if not self.act.done(now):
+            return
+        step = self.act.data["step"]
+        if step["do"] == "toss":
+            self.house.toss(step["thing"], self._mouth_x(), self.face)
+        elif step["do"] == "tug":
+            self.house.switch(now)
+        self._did(step, now)
+        self.start("idle", now, 0.6)
+
+    def _did(self, step, now):
+        """A step is done: a little happier, and it remembers it. Its own doing, so it stirs nothing and is
+        no outcome to learn from; only its person's reward for it is."""
+        self.happy = clamp(self.happy + things.HAPPY[step["do"]])
+        self.house.did(step)
+        self.episodes.record(things.words(step, past=True), now, learn.place(self.x), "itself", feel=0.25)
+
+    def rewarded_things(self):
+        """What it did with the things in the room that its person rewarded, in words, for its mind."""
+        every = [{"thing": t, "do": do, "to": to} for t, dos in things.THINGS.items() for do in dos
+                 for to in (things.TO if do == "carry" else ("",))]
+        worth = {w: sum(self.assoc.v.get("did:" + w, {}).values()) for w in (things.words(s, past=True) for s in every)}
+        return sorted((w for w in worth if worth[w] >= 0.1), key=lambda w: -worth[w])[:3]
+
     def asleep(self):
         return self.act.name == "sleep"
 
@@ -1155,7 +1304,10 @@ class Pet:
             self.later = None
         if isinstance(self.ball, Ball) and not self.ball.resting():
             self.ball.step(dt)
+        self.house.step(dt)
         self._steer(dt, SPEED.get(self.act.name, 0))
+        if self.holding:
+            self.house.move(self.holding, self._mouth_x())
         getattr(self, "_" + self.act.name.replace("-", "_"), self._plain)(now)
 
     def _steer(self, dt, speed):
@@ -1343,8 +1495,11 @@ class Pet:
         hour = time.localtime(now).tm_hour
         night = hour >= 22 or hour < 6
         if night and self.energy < 70:     # the one rule kept: night is for sleeping, the dog's day set by yours
+            self.errand = []
             self.canine.begin(None, now)
             self.sleep(now)
+            return
+        if self._next_step(now):           # what its mind has sent it to do
             return
         if self.canine.drowsy(now):
             self.canine.begin(None, now)
@@ -1371,7 +1526,8 @@ class Pet:
                 "training": self.training, "rest_until": self.rest_until, "focus": self.focus,
                 "stats": self.stats, "last_seen": now, "asleep": self.asleep(), "traits": self.traits.to_dict(),
                 "done": self.canine.done, "learn": self.assoc.to_dict(),
-                "nose": self.nose.to_dict(now), "bond": round(self.bond, 4)}
+                "nose": self.nose.to_dict(now), "bond": round(self.bond, 4),
+                "house": self.house.to_dict()}
 
     @classmethod
     def from_dict(cls, d, plan, now):
@@ -1401,6 +1557,7 @@ class Pet:
             p.assoc.fresh.clear()
         p.nose = nose.ScentMap.from_dict(d.get("nose"), BACKGROUND)   # an old file: only the room's own smells
         p.bond = bond_of(d)
+        p.house = things.House.from_dict(d.get("house"))              # an old file: everything where it began
         p.rest_until = float(d.get("rest_until", 0))
         p.focus = d.get("focus")
         p._opened = set(p.open_tricks())

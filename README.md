@@ -4,7 +4,8 @@ A Bernese mountain dog puppy that lives in your terminal, in pixel art. It walks
 walks, grows up, and learns tricks through a training plan. What it does is decided in code, by a
 small dog brain of drives, triggers, boredom and what it has learned by reward. It understands only
 the words it has learned, and the tone of your voice. It notices whether you are paying attention,
-remembers what happened (and forgets, slowly), and greets you when you come back. Claude Haiku narrates: it puts the dog's state
+remembers what happened (and forgets, slowly), and greets you when you come back. Claude Haiku directs what it does with the
+things in its room (a squeaky duck, a bone, a rope, a blanket, a cardboard box and more), and narrates: it puts the dog's state
 into little thought bubbles, hears the tone of what you say to it, and describes who the dog has become. Now and
 then the dog longs for something new that grows out of what it already knows, and teaches itself: a
 new thing to do, or a new place to go. And how you live with it slowly changes what kind of dog it is.
@@ -230,7 +231,8 @@ you harder.
 
 ## The mind
 
-The dog's choices are made in code ([mypet/canine.py](mypet/canine.py)), not by Claude. Now and then
+The dog's choices are made in code ([mypet/canine.py](mypet/canine.py)), not by Claude, but for one part
+of its life: what it does with the things in the room (see below). Now and then
 the game asks Claude Haiku to put what the dog is doing, and why, into a thought of at most 8 words.
 When you talk to it, Haiku hears the tone, and words a thought from what the dog caught (see What you
 say). While the dog sleeps, its mind looks at the dog's traits, its bond with you and its strongest
@@ -240,8 +242,37 @@ back into any prompt, so it cannot steer the dog.
 The thoughts in English are the game's conceit, not dog science. A dog does not think in sentences;
 the bubble is a narration of its state (what it chose, the drive behind it, what is around), written
 by a language model. With the mind off, or `claude` missing, the whole dog still works: it chooses,
-learns, smells, remembers, greets you and answers what you say. Only the worded thoughts go, replaced by
-a few plain ones from a list.
+learns, smells, remembers, greets you and answers what you say. The worded thoughts go, replaced by
+a few plain ones from a list, and it leaves the things in the room alone.
+
+### The things in the room
+
+| Thing | What the dog can do with it |
+|---|---|
+| Rope | shake, toss, carry |
+| Squeaky duck | squeak, toss, carry |
+| Bone | chew, carry |
+| Blanket | snuggle into, carry |
+| Cardboard box | hide in it; toys can be put in it |
+| Water bowl | drink |
+| Lamp | tug its cord, which turns it on or off until the next part of the day |
+| Plant | dig in its pot |
+
+A toy can be carried to the bed, the box, the food bowl, the window or you, and stays where it is left, in
+`pet.json` too. Claude directs this: with a thought it may send up to three steps, such as carrying the
+bone to bed and then chewing it there. They ride on the thought call, so they make no calls of their own.
+The code ([mypet/things.py](mypet/things.py)) keeps a tight hold:
+
+- **A fixed list.** Claude picks from the things and acts above. Any other step is dropped.
+- **You come first.** Anything you do with the dog ends what it was sent to do, and it drops what it
+  carries. While it is busy with you, a direction waits up to a minute, then is let go.
+- **Needs come first.** Asleep, very hungry or worn out, it is not sent anywhere.
+- **Boredom.** What it used in its last six steps is not offered again. Asked only to vary them, Haiku
+  went back to the duck every time.
+
+Praise or a treat within 15 seconds is a lesson, as for anything it does, and Claude is told what was rewarded.
+It remembers what it did, and a wish may grow from a thing it has used. Each direction is in the journal
+(`direct`, `direct.refused`).
 
 ### How it chooses
 
@@ -408,10 +439,10 @@ With the full setup and haiku, one call with the old "what next" prompt measured
 $0.0105 at list price (about 48,000 tokens of setup, mostly read from cache after the first). Either
 way, calls count against your Claude usage; under a subscription login the list price is not a bill.
 
-The code, not the model, decides what the dog does. Haiku's thought cannot change it, and the tone it
+The code, not the model, decides what the dog does, but for the things in the room. Haiku's thought cannot change it, and the tone it
 hears is one of five labels; anything else counts as neutral. Training follows the plan and your
 rewards. If `claude` is missing or fails three times in a row, the dog goes on choosing and living
-just the same; only its thoughts shrink to a few plain ones, and the top right of the screen says why.
+just the same; its thoughts shrink to a few plain ones, it leaves the things in the room alone, and the top right of the screen says why.
 `./pet --no-mind` turns the mind off.
 
 ## Teaching itself
@@ -449,8 +480,8 @@ itself.
 ## Files
 
 Your dog lives in `~/.my-pet/` (`MY_PET_HOME` moves it): `pet.json` for its body, training, traits,
-its bond with you, what it has learned by reward (the words it knows among it) and what the room
-smells of; `memory.json` for its memories as records and who it is; `learned.json` for what it has
+its bond with you, what it has learned by reward (the words it knows among it), what the room
+smells of and where the things in it are; `memory.json` for its memories as records and who it is; `learned.json` for what it has
 taught itself; `settings.json` for the settings. A `memory.json` from before records keeps each old
 line as a record with those words, starting to fade from the day it is opened; a `pet.json` with no
 bond gets one grown from the meals, games and walks it has had.
@@ -464,6 +495,7 @@ open at a time.
 | `mypet/brain.py` | Needs, what the dog does, training, saving. Draws nothing. |
 | `mypet/canine.py` | The lower brain: what it does next, its traits and how they drift, when to think, how stirred up it is, its feelings, its naps. |
 | `mypet/learn.py` | Learning by reward: what predicts what, and so the words it knows. |
+| `mypet/things.py` | The things in the room: what can be done with each, what Claude may ask for, where they are. |
 | `mypet/nose.py` | The scent map: what the room smells of, where, how new it is to the dog. |
 | `mypet/episodes.py` | What it remembers: records of what happened, fading, firmed up in sleep. |
 | `mypet/mind.py` | The questions to Haiku (narration, the tone of what you say, who it has become), and `memory.json`. |
@@ -524,9 +556,14 @@ open at a time.
   comes down, speeding up and stopping without overshooting, a change of pose flowing, a sleeping dog's
   belly staying put while its chest breathes, the mouth reaching into the bowl at every stage with the
   front feet staying under it, legs bending back at their joints, and planted feet not sliding at a walk
-  or a trot (147 tests in all, about 15 seconds; at a sprint the feet still slide). How it moves has been judged only from filmstrips, not yet in a
+  or a trot (169 tests in all, about 17 seconds; at a sprint the feet still slide). How it moves has been judged only from filmstrips, not yet in a
   real window. The whole game ran in a pretend terminal, as Ghostty and as a
   plain terminal, before the attention, memory and greeting changes; it has not been run again since.
+- The things in the room (10 December 2026) are tested with a stand-in, and have run with real Haiku: 25
+  calls, 2 to 5 seconds and about $0.0006 each at list price. In the last seven, with the rules as they are
+  now, it directed the dog six times, to seven of the eight things. The whole game also ran for 75 seconds in a
+  pretend terminal with real Haiku, which sent the dog to bring its duck and squeak it. How the acts look
+  has been judged from still pictures, not yet in a real window.
 - The mind has answered for real through `claude -p`. Those timings (2.6 to 4.1 seconds) were with
   the setup stripped out; with your full setup one call took 8.9 seconds. The lean call it makes now
   (`--safe-mode --tools ""`) has run for real once: 2.3 seconds, with the structured answer intact.

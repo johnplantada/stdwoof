@@ -1,6 +1,8 @@
 """The pet's mind: Claude Haiku, through the claude command line tool and its existing login.
 
-The mind does not decide what the dog does: its lower brain (canine.py) does that, in code. The mind
+The dog's lower brain (canine.py) decides what it does by itself, in code. The mind directs one part of
+its life: with a thought it may send the dog to do something with the things in the room, a few steps from a
+fixed list (things.py), which code checks and which wait for sleep, pressing needs and you. Otherwise the mind
 puts the dog's state into a few words (a thought), hears the tone of what you say to it, and, while the
 dog sleeps, describes who it has become from its traits and strongest memories. That description is for
 you; it never steers a choice.
@@ -15,9 +17,9 @@ answer. Each one is a `claude -p` run with your login and nothing else of your s
 skills, plugins, hooks, MCP servers or tools, and the dog's own instructions as the whole system
 prompt. That keeps a call to the dog's few hundred words, not Claude Code's tens of thousands.
 
-If `claude` is not found, or a call fails, the dog goes on just the same, since its choices never
-came from here (it still learns, trains, and answers what you say); only its worded thoughts shrink to a few plain ones from a list, and the screen says
-why. What the dog remembers is kept in memory.json beside pet.json, as records of what happened that
+If `claude` is not found, or a call fails, the dog goes on living by its lower brain (it still learns,
+trains, and answers what you say); its worded thoughts shrink to a few plain ones from a list, it leaves the
+things in the room alone, and the screen says why. What the dog remembers is kept in memory.json beside pet.json, as records of what happened that
 the dog makes itself and that fade (episodes.py); the mind does not choose them. It may put the newest
 one into words for the log, when a thought was told of it, but the record is the truth. Every so often, while the dog sleeps, the mind
 reads the strongest back and says who the dog has become.
@@ -43,7 +45,7 @@ import subprocess
 import threading
 import time
 
-from . import brain, canine, episodes, files, journal, learn, learned
+from . import brain, canine, episodes, files, journal, learn, learned, things
 
 MODEL = os.environ.get("MY_PET_MODEL", "haiku")
 PER_HOUR = int(os.environ.get("MY_PET_THOUGHTS_PER_HOUR", "30"))   # calls of its own an hour, at most
@@ -64,13 +66,23 @@ PLAIN = {"beg-food": "food?", "nap": "so sleepy", "lie-down": "comfy", "sit": "�
          "feed": "food?", "comfort": "my person", "scolded": "uh oh", "puzzled": "?", "praise": "good me",
          "sneak-food": "bowl… quiet…", "greet": "you're back!"}
 
-NARRATE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["thought", "dream", "grows_from"],
+NARRATE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["thought", "does", "dream", "grows_from"],
                   "properties": {
                       "thought": {"type": "string", "description": "The dog's state as a thought: at most 8 words, lowercase."},
+                      "does": things.schema(),
                       "dream": {"type": "string", "description": "Usually empty. Only when the prompt allows it: a new thing "
                                                                "to do or place to go, a few words, like 'dig in the rug'."},
                       "grows_from": {"type": "string", "description": "If there is a dream: the thing it has known that "
                                                                     "the dream grows out of, exactly as listed. Else empty."}}}
+
+
+def narrate_schema(pet):
+    """NARRATE_SCHEMA with only the things the dog is not bored of to pick from. Left out of the prompt
+    alone, Haiku still picked them from the schema."""
+    if not pet.house.lately:
+        return NARRATE_SCHEMA
+    return dict(NARRATE_SCHEMA, properties=dict(NARRATE_SCHEMA["properties"], does=things.schema(pet.house.offered())))
+
 
 TONE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["tone"],
                "properties": {"tone": {"type": "string", "enum": list(brain.TONES),
@@ -192,15 +204,22 @@ def doing(pet):
             "go-sniff": f"following its nose to a smell of {pet.act.data.get('kind', 'something')}",
             "go-sneak": "creeping to its bowl", "sneak": "licking its bowl", "go-greet": "running to its person",
             "greet": "greeting its person",
+            "go-thing": "trotting to something in the room", "pick": "picking up a toy",
+            "use": "busy with something in the room", "go-put": "carrying a toy in its mouth",
             "visit": f"at the {pet.act.data.get('thing', {}).get('name', 'park')}"}.get(pet.act.name, "standing about")
 
 
 def narrator(pet):
-    """The narrator's instructions: it words the dog's state, and never chooses for it."""
+    """The narrator's instructions: it words the dog's state, and directs what it does with the things in
+    the room. Everything else the dog does is chosen in code."""
     return (f"You narrate the inner state of {pet.name}, a {pet.stage_name} and {pet.canine.t.words}, in a small "
-            f"game. {pet.name} has already chosen what to do; you never choose for it and cannot change it. Put its "
-            f"state into a thought: at most 8 words, lowercase, simple and in the moment, led by smells, food, play, "
-            f"rest and its person. No human reasoning, no plans, no human words it would not know.")
+            f"game. Put its state into a thought: at most 8 words, lowercase, simple and in the moment, led by smells, "
+            f"food, play, rest and its person. No human reasoning, no plans, no human words it would not know. "
+            f"{pet.name} chose what it is doing now by itself, and you cannot change that. But you direct what it does "
+            f"next with the things in the room, in does, as a real dog in this mood would, from the list you are "
+            f"given: one step, or two or three that belong together, like carrying a toy somewhere and then lying "
+            f"down with it. Leave does empty when it would rather rest or be with its person. When you do send it, "
+            f"let the thought lead there.")
 
 
 def reasons(pet, now):
@@ -209,6 +228,8 @@ def reasons(pet, now):
     if why.get("by") == "what it heard":
         bits = [f"it heard its person say \"{why.get('heard', '')}\" in a {why.get('tone', 'neutral')} voice, "
                 f"and {why.get('does', '')}"]
+    elif why.get("by") == "its mind":
+        bits = [f"it felt like it: it {why.get('does', '')}"]
     elif why.get("by") == "its person":
         bits = [f"its person just started this ({why.get('does', '')})"]
     elif why:
@@ -236,6 +257,10 @@ def narrate_prompt(pet, now, happened, known=None, memory=""):
         lines.append(f"Just now: {' '.join(happened)}")
     if memory:
         lines.append(f"It has just {memory}.")
+    cannot = pet.why_not_direct()
+    lines.append(f"It is {cannot} to do anything with the things in the room: leave does empty." if cannot
+                 else f"Most of all it wants {pet.canine.URGE_WORDS[pet.canine.urge(pet, now)]}. "
+                 + pet.house.describe(pet.rewarded_things(), pet.rng))
     if known:
         lines.append(f"Rarely, and only if it truly fits: a new thing to do or a new place to go may grow out of one "
                      f"of these, which {pet.name} has known: {', '.join(known)}. Then put it in dream, using a word "
@@ -429,6 +454,7 @@ class Mind:
             v = str(ans.get(key, "") or "").strip()
             if v:
                 bits.append(f"{key} {v}")
+        bits += [things.words(s) for s in things.check(ans.get("does"))]
         if kind == "learn":
             bits.append(f"{ans.get('kind', '')} {ans.get('name', '')}".strip())
         pet.jot("mind", f"{kind} answered in {took:.1f}s" + (": " + ", ".join(bits) if bits else ""))
@@ -546,7 +572,7 @@ class Mind:
         self.about = self.memory.events.fresh(now)
         memory = episodes.Episodes.text(self.about) if self.about else ""
         self._ask("narrate", pet, narrator(pet), narrate_prompt(pet, now, happened, self.known, memory),
-                  NARRATE_SCHEMA)
+                  narrate_schema(pet))
 
     def _alone(self, pet, now, why):
         """Whether this thought is an idle one with nobody there to read it, and so a plain one rather
@@ -623,6 +649,8 @@ class Mind:
             if thought:
                 pet.say(thought, now, 4.5, thought=True)
                 self.memory.events.word(about, thought)    # a caption for the memory it was told of; the record stays the truth
+            if ans.get("does"):
+                pet.direct(ans["does"], now)
             self._wish(ans, pet, now)
             return
         if thought:                       # a thought about what it heard: it may follow the sound it made

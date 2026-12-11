@@ -14,7 +14,7 @@ import stat
 
 from PIL import ImageChops
 
-from mypet import brain, canine, dog, episodes, files, journal, learn, learned, main, mind, motion, nose, physics, scene, settings
+from mypet import brain, canine, dog, episodes, files, journal, learn, learned, main, mind, motion, nose, physics, scene, settings, things
 
 PLAN = brain.load_plan(brain.PLAN_FILE)
 
@@ -1607,6 +1607,194 @@ class DesignTable(unittest.TestCase):
                 was = p.asleep()
             self.assertTrue(0.35 <= asleep / 86400 <= 0.6, (seed, asleep / 86400))
             self.assertGreaterEqual(bouts, 6)
+
+
+def step_(thing, do, to=""):
+    return {"thing": thing, "do": do, "to": to}
+
+
+class Things(unittest.TestCase):
+    """The things in the room, and its mind directing what the dog does with them (things.py)."""
+
+    NOON = time.mktime((2026, 12, 10, 12, 0, 0, 0, 0, -1))
+
+    def pet(self, seed=400):
+        p = brain.Pet("Biscuit", PLAN, now=self.NOON, seed=seed)
+        p.hunger, p.energy = 20, 95
+        return p
+
+    def finish(self, p, t, limit=90.0):
+        """Tick until nothing its mind sent it to do is left; returns the time."""
+        end = t + limit
+        while (p.errand or p.act.name in brain.THING_ACTS) and t < end:
+            t += 0.1
+            p.tick(t, 0.1)
+        self.assertLess(t, end)
+        return t
+
+    def test_only_steps_on_the_list_are_kept(self):
+        self.assertEqual(things.check([step_("duck", "squeak", "bed"), step_("duck", "hide"), step_("cat", "carry", "bed"),
+                                       step_("rope", "carry"), step_("blanket", "carry", "box"), "dig", None,
+                                       step_("Bone", "CARRY", "box"), step_("box", "hide"), step_("water", "drink")]),
+                         [step_("duck", "squeak"), step_("bone", "carry", "box"), step_("box", "hide")])
+        for junk in (None, "squeak the duck", {}, [1, [], {"thing": ["duck"], "do": "squeak"}]):
+            self.assertEqual(things.check(junk), [])
+
+    def test_every_act_is_done_from_anywhere_in_the_room(self):
+        for thing, dos in things.THINGS.items():
+            for do in dos:
+                for to in (things.TO if do == "carry" else ("",)):
+                    if not things.check([step_(thing, do, to)]):
+                        continue
+                    for x in (0.05, 0.5, 0.95):
+                        p = self.pet()
+                        p.x = x
+                        self.assertTrue(p.direct([step_(thing, do, to)], self.NOON))
+                        self.finish(p, self.NOON)
+                        self.assertEqual(p.house.used, {thing: 1})
+                        self.assertIsNone(p.holding)
+                        self.assertIn(things.words(step_(thing, do, to), past=True), p.episodes.recent()[-1])
+
+    def test_steps_are_done_in_order_and_toys_stay_where_they_are_put(self):
+        p = self.pet()
+        p.direct([step_("duck", "carry", "box"), step_("bone", "carry", "bed"), step_("box", "hide")], self.NOON)
+        t = self.finish(p, self.NOON)
+        self.assertEqual([things.words(s, past=True) for s in p.house.lately], ["carried the duck to the box", "carried the bone to the bed", "hid in the box"])
+        self.assertEqual(p.house.boxed, {"duck"})
+        self.assertEqual(p.house.x("bone"), brain.BED_X)
+        self.assertNotIn("duck:", p.house.describe())       # bored of it for now, so it is not offered, nor done
+        self.assertEqual(p.direct([step_("duck", "squeak")], t), [])
+        offered = mind.narrate_schema(p)["properties"]["does"]["items"]["properties"]
+        self.assertEqual(offered["thing"]["enum"], ["rope", "blanket", "water", "lamp", "plant"])
+        self.assertNotIn("squeak", offered["do"]["enum"])
+        p.house.lately = []
+        self.assertIn("duck (in the box)", p.house.describe())
+        kept = brain.Pet.from_dict(json.loads(json.dumps(p.to_dict(t))), PLAN, t)
+        self.assertEqual(kept.house.to_dict(), p.house.to_dict())
+        kept.act = brain.Act("idle", t, 1.0)
+        kept.direct([step_("duck", "squeak")], t)           # and it can take it out again
+        self.finish(kept, t)
+        self.assertEqual(kept.house.boxed, set())
+
+    def test_old_and_odd_files_get_a_tidy_room(self):
+        p = self.pet()
+        d = p.to_dict(self.NOON)
+        del d["house"]
+        self.assertEqual(brain.Pet.from_dict(d, PLAN, self.NOON).house.at, things.HOME)
+        odd = things.House.from_dict({"at": {"duck": "x", "cat": 1, "rope": 9, "bone": float("nan")}, "boxed": [["duck"], 3],
+                                      "lamp": [1], "used": {"duck": "many"}, "lately": 4})
+        self.assertEqual(odd.at, dict(things.HOME, rope=things.EDGE[1]))
+        self.assertEqual((odd.boxed, odd.lamp, odd.used, odd.lately), (set(), None, {}, []))
+
+    def test_you_come_first(self):
+        p = self.pet()
+        p.direct([step_("duck", "carry", "bed"), step_("box", "hide")], self.NOON)
+        t = self.NOON
+        while p.act.name != "go-put":
+            t += 0.1
+            p.tick(t, 0.1)
+        self.assertEqual(p.holding, "duck")
+        p.play(t)                                           # you throw the ball: it drops the duck and goes
+        self.assertEqual((p.act.name, p.holding, p.errand), ("fetch", None, []))
+        p.direct([step_("rope", "shake")], t)               # sent while it is busy: it waits
+        self.assertEqual(p.act.name, "fetch")
+        while p.act.name in ("fetch", "happy"):
+            t += 0.1
+            p.tick(t, 0.1)
+        self.assertEqual((p.act.name, p.act.data["step"]["thing"]), ("go-thing", "rope"))
+
+    def test_needs_and_sleep_come_first(self):
+        for change in ({"hunger": 90}, {"energy": 10}, {"act": brain.Act("sleep", self.NOON, None)}):
+            p = self.pet()
+            for k, v in change.items():
+                setattr(p, k, v)
+            was = p.act
+            self.assertEqual(p.direct([step_("duck", "squeak")], self.NOON), [])
+            self.assertIs(p.act, was)
+            self.assertIn("leave does empty", mind.narrate_prompt(p, self.NOON, []))
+
+    def test_a_direction_is_let_go_if_it_waits_too_long(self):
+        p = self.pet()
+        p.act = brain.Act("walk", self.NOON, 200.0)
+        p.direct([step_("duck", "squeak")], self.NOON)
+        p.act = brain.Act("idle", self.NOON, 0.1)
+        p.choose(self.NOON + brain.ERRAND_S + 1)
+        self.assertNotIn(p.act.name, brain.THING_ACTS)
+        self.assertEqual(p.errand, [])
+
+    def test_a_tossed_toy_flies_and_lands_in_the_room(self):
+        for x in (0.1, 0.9):
+            p = self.pet()
+            p.house.move("duck", x)
+            p.direct([step_("duck", "toss")], self.NOON)
+            t = self.finish(p, self.NOON)
+            self.assertIsNotNone(p.house.flying)
+            went = set()
+            for _ in range(100):
+                t += 0.1
+                p.tick(t, 0.1)
+                went.add(p.house.x("duck"))
+            self.assertIsNone(p.house.flying)
+            self.assertGreater(max(went) - min(went), 0.03)
+            self.assertTrue(things.EDGE[0] <= p.house.x("duck") <= things.EDGE[1])
+
+    def test_the_lamp_goes_out_and_comes_back_the_next_evening(self):
+        night = self.NOON + 9 * 3600
+        p = self.pet()
+        self.assertFalse(p.house.lit(self.NOON))
+        self.assertTrue(p.house.lit(night))
+        before = scene.frame(p, night, 1.0, 720, 260, False)
+        p.house.switch(night)
+        self.assertFalse(p.house.lit(night))
+        self.assertIsNotNone(ImageChops.difference(before, scene.frame(p, night, 1.0, 720, 260, False)).getbbox())
+        self.assertFalse(p.house.lit(night + 12 * 3600 + 3600))         # day again: off by itself
+        self.assertTrue(p.house.lit(night - 3 * 3600 + 24 * 3600))      # the next dusk: on by itself
+
+    def test_the_mind_directs_the_dog_in_the_call_it_already_makes(self):
+        p = self.pet()
+        seen = []
+        m = mind.Mind(mind.Memory(tempfile.mkdtemp()), asker=lambda s, prompt, schema: seen.append(prompt) or {
+            "thought": "duck. my duck.", "does": [step_("duck", "squeak"), step_("duck", "fly")], "dream": "", "grows_from": ""})
+        m._start = lambda *a: m._run(*a)
+        p.canine.next_idle = self.NOON
+        t = live(p, m, self.NOON, 60, dt=0.1, until=lambda: p.act.name == "use")
+        self.assertEqual(p.act.data["step"], step_("duck", "squeak"))
+        self.assertEqual(p.why["by"], "its mind")
+        self.assertIn("it squeaks the duck", mind.reasons(p, t))
+        self.assertEqual(len(seen), 1)
+        self.assertIn("duck: squeak, toss, carry", seen[0])
+        self.assertIn("Biscuit squeaks the duck.", p.news)
+
+    def test_with_no_mind_nothing_in_the_room_is_touched(self):
+        p = self.pet()
+        m = mind.Mind(mind.Memory(tempfile.mkdtemp()), asker=lambda *a: self.fail("no call without a mind"))
+        m.turn(False)
+        live(p, m, self.NOON, 600)
+        self.assertEqual(p.house.used, {})
+
+    def test_praise_for_it_is_told_to_its_mind(self):
+        p = self.pet()
+        p.direct([step_("rope", "carry", "person")], self.NOON)
+        t = self.finish(p, self.NOON)
+        self.assertEqual(p.rewarded_things(), [])
+        p.praise(t)
+        self.assertEqual(p.rewarded_things(), ["carried the rope to its person"])
+        self.assertIn("rewarded before when it carried the rope to its person", mind.narrate_prompt(p, t, []))
+
+    def test_everything_draws_at_any_size(self):
+        for w, h in ((720, 260), (260, 260), (96, 40)):
+            for growth in (0, 120):
+                for thing, dos in things.THINGS.items():
+                    for do in dos:
+                        for to in (("bed", "box") if do == "carry" else ("",)):
+                            p = self.pet()
+                            p.growth = growth
+                            p.direct([step_(thing, do, to)], self.NOON)
+                            t = self.NOON
+                            while p.act.name in brain.THING_ACTS:
+                                t += 0.5
+                                p.tick(t, 0.5)
+                                self.assertEqual(scene.frame(p, t, t, w, h, p.moving()).size, (w, h))
 
 
 class Drawing(unittest.TestCase):

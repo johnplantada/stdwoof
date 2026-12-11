@@ -397,11 +397,11 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-num
 
 <section id="calls">
   <h2>The five calls</h2>
-  <p>Every call is a separate run of <code>claude -p --model haiku --effort low</code> with a JSON schema for the answer. Each starts fresh: no conversation is carried from one call to the next. None of them chooses what the dog does.</p>
+  <p>Every call is a separate run of <code>claude -p --model haiku --effort low</code> with a JSON schema for the answer. Each starts fresh: no conversation is carried from one call to the next. Only the thought call directs the dog, and only with the things in the room.</p>
   <div class="tablewrap">
     <table>
       <tr><th>Call</th><th>When</th><th>What comes back</th><th>What it changes</th></tr>
-      <tr><td><strong>A thought</strong><br><code>narrate</code></td><td>The list above reaches the bottom.</td><td>A thought of up to 8 words; rarely a wish and what it grows from.</td><td>The thought bubble, and a caption on the newest memory if it was told of one. A wish is checked in code before it is kept.</td></tr>
+      <tr><td><strong>A thought</strong><br><code>narrate</code></td><td>The list above reaches the bottom.</td><td>A thought of up to 8 words; up to three steps to do with the things in the room; rarely a wish and what it grows from.</td><td><code>pet.direct()</code> keeps the steps on its list and does them when the dog is free. The thought bubble, and a caption on the newest memory if it was told of one. A wish is checked in code before it is kept.</td></tr>
       <tr><td><strong>The tone</strong><br><code>tone</code></td><td>You press return and say something.</td><td>One of friendly, stern, excited, soothing or neutral.</td><td><code>pet.respond()</code> acts on the known words and this tone, in code.</td></tr>
       <tr><td><strong>A thought about it</strong><br><code>chat</code></td><td>Straight after the tone.</td><td>A thought of up to 10 words.</td><td>The bubble only. It is told what the dog caught and did, never your sentence.</td></tr>
       <tr><td><strong>How to</strong><br><code>learn</code></td><td>In the nap after a grounded wish. One per nap, three a day.</td><td>An ability (a few poses over time, a sound, an effect) or a place (sky, ground, far, near, extras).</td><td><code>learned.check()</code> cleans it, and it is kept. The dog wakes soon and does it once; after that it competes like any other act.</td></tr>
@@ -417,7 +417,8 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-num
   <div class="tablewrap">
     <table>
       <tr><th>In the prompt</th><th class="c">Thought</th><th class="c">Tone</th><th class="c">About what you said</th><th class="c">Who it has become</th></tr>
-      <tr><td>Breed and temperament, and that it narrates and never chooses</td><td class="c yes">yes</td><td class="c no">no</td><td class="c yes">yes</td><td class="c no">breed</td></tr>
+      <tr><td>The things in the room it is not bored of, what it did with them lately, and what was rewarded</td><td class="c yes">yes</td><td class="c no">no</td><td class="c no">no</td><td class="c no">no</td></tr>
+      <tr><td>Breed and temperament, and what it may and may not choose</td><td class="c yes">yes</td><td class="c no">no</td><td class="c yes">yes</td><td class="c no">breed</td></tr>
       <tr><td>Time of day, what it is doing, how stirred up it is</td><td class="c yes">yes</td><td class="c no">no</td><td class="c yes">yes</td><td class="c no">no</td></tr>
       <tr><td>Why: the top drive, the trigger, what it is bored of</td><td class="c yes">yes</td><td class="c no">no</td><td class="c no">no</td><td class="c no">no</td></tr>
       <tr><td>The last three things that happened</td><td class="c yes">if stirred</td><td class="c no">no</td><td class="c no">no</td><td class="c no">no</td></tr>
@@ -532,6 +533,7 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-num
       <tr><td><code>key</code> <code>click</code> <code>setting</code> <code>focus</code> <code>you.said</code></td><td>What you pressed, clicked, changed and said, and the window gaining or losing focus. Typing in the chat box is kept as the finished line, not key by key.</td></tr>
       <tr><td><code>stir</code> <code>decide</code> <code>act</code></td><td>What stirred the dog and by how much; the act that won and why (drive, trigger, boredom, learned value), or what it made of words; the dog starting something.</td></tr>
       <tr><td><code>heard</code> <code>outcome</code> <code>try</code> <code>reinforced</code> <code>unrewarded</code></td><td>The words it caught; an outcome and the cues that learned from it; a training try; a try rewarded or left without reward.</td></tr>
+      <tr><td><code>direct</code> <code>direct.refused</code></td><td>What its mind sent it to do with the things in the room, or why it was not sent.</td></tr>
       <tr><td><code>sniffed</code> <code>greet</code> <code>drift</code></td><td>A scent investigated; a greeting and how strong; a trait that moved past a mark.</td></tr>
       <tr><td><code>memory</code> <code>memory.consolidated</code> <code>memory.worded</code></td><td>A record made; records firmed up in sleep; a caption put on one.</td></tr>
       <tr><td><code>think</code> <code>think.skipped</code> <code>narrated</code></td><td>Why a thought was called for; one dropped because the hour's 30 calls were used; a plain thought with the mind off.</td></tr>
@@ -555,7 +557,7 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-num
   <div class="tablewrap">
     <table>
       <tr><th>File</th><th>Holds</th><th>Written by</th></tr>
-      <tr><td><code>pet.json</code></td><td>The dog: name, needs, growth (and how much of today's 18 it has used), trick strengths and tries, its traits, what it has chosen to do before, the learning table, the scent map, the bond, what it was doing.</td><td><code>brain.save()</code>, every 30 s and on quit.</td></tr>
+      <tr><td><code>pet.json</code></td><td>The dog: name, needs, growth (and how much of today's 18 it has used), trick strengths and tries, its traits, what it has chosen to do before, the learning table, the scent map, where the things in the room are, the bond, what it was doing.</td><td><code>brain.save()</code>, every 30 s and on quit.</td></tr>
       <tr><td><code>memory.json</code></td><td>Up to 200 memory records, the last 8 lines said, and who it has become, with likes and dislikes.</td><td><code>Memory.save()</code>, with the dog.</td></tr>
       <tr><td><code>learned.json</code></td><td>Abilities and places it taught itself, and how many it learned each day.</td><td><code>Store.save()</code>, when it learns.</td></tr>
       <tr><td><code>settings.json</code></td><td>Model, thoughts an hour, new things a day, and the other choices on the settings screen.</td><td><code>Settings.save()</code>, when you change one.</td></tr>
@@ -568,7 +570,7 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-num
 <section id="limits">
   <h2>Limits that keep it safe and cheap</h2>
   <ul>
-    <li><strong>Claude never chooses.</strong> Every act, every meaning of a word and every memory is decided in code. With the mind off, or after three failed calls in a row, the dog lives exactly the same; only its worded thoughts shrink to a short list, and the top line says why.</li>
+    <li><strong>Claude directs one thing only.</strong> It may send the dog to do something with the things in the room, from a fixed list that <code>things.check()</code> enforces; you, sleep and pressing needs come first. Every other act, every meaning of a word and every memory is decided in code. With the mind off, or after three failed calls in a row, the dog lives on the same; it leaves those things alone, its worded thoughts shrink to a short list, and the top line says why.</li>
     <li><strong>30 calls an hour.</strong> Past that, thoughts of its own, learning and reflection wait. Talking to it always goes through, and counts toward the 30.</li>
     <li><strong>Three new things a day.</strong> And one per nap, and only from a wish that grows from something it has known.</li>
     <li><strong>Nothing Claude writes is run.</strong> A learned thing is data in a small language. <code>learned.check()</code> keeps only what the language allows and clamps every number.</li>
