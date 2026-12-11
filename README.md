@@ -10,15 +10,20 @@ come back. How you live with it slowly changes what kind of dog it is.
 
 ## Start
 
+| You need | |
+|---|---|
+| [Python](https://www.python.org/downloads/) 3.11 or newer | **Required.** On a Mac: `brew install python`. The one that comes with a Mac is too old. |
+| [Ghostty](https://ghostty.org) | **Best way to see it.** Free, for macOS and Linux: there the dog is a real picture, as above. kitty works too; other terminals draw it in coloured half-blocks. |
+| [Claude Code](https://claude.com/claude-code), signed in | **Optional.** It puts the dog's thoughts into words. Without it the dog still lives, chooses and learns. |
+
+Then, in Ghostty:
+
 ```bash
-./pet
+git clone https://github.com/johnplantada/stdwoof.git && cd stdwoof && ./pet
 ```
 
-The first run sets up a Python environment in `.venv` and asks what to call your puppy.
-
-You need Python 3.11 or newer and a macOS or Linux terminal. Ghostty and kitty show the dog as a real picture;
-anywhere else it is drawn in coloured half-blocks. The thoughts come from Claude, through the `claude` command
-signed in. Without it, or with `./pet --no-mind`, the dog still lives, chooses and learns.
+The first run sets up a Python environment in `.venv`, tells you whether Claude is there, and asks what to call your
+puppy. After that it is just `./pet`.
 
 ## Keys
 

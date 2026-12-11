@@ -83,7 +83,7 @@ cost and how long they took is in [Testing](testing.md#what-a-call-costs).
 
 The code, not the model, decides what the dog does, but for the things in the room. Haiku's thought cannot change it, and the tone it
 hears is one of five labels; anything else counts as neutral. Training follows the plan and your
-rewards. If `claude` is missing or fails three times in a row, the dog goes on choosing and living
+rewards. If `claude` is missing, signed out or fails three times in a row, the dog goes on choosing and living
 just the same; its thoughts shrink to a few plain ones, it leaves the things in the room alone, and the top right of the screen says why.
 `./pet --no-mind` turns the mind off.
 

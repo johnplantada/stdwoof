@@ -3,7 +3,7 @@
 What has been tested, what has been measured, and what nobody has tried yet. Each entry is true as of
 its date.
 
-**In short:** 201 tests pass in about 18 seconds (11 December 2026). They use a stand-in for Claude and
+**In short:** 210 tests pass in about 18 seconds (11 December 2026). They use a stand-in for Claude and
 simulated time. The mind, the things in the room and teaching itself have each also run with real Haiku. Nobody
 has lived with the dog for a day yet, and how it moves has not been judged in a real window.
 
@@ -39,6 +39,7 @@ for learning, is a design choice, not a measurement.
 | Area | What is tested |
 |---|---|
 | Daily life | The training plan, the dog's day, keys and clicks, every pose drawn at every stage, and growing up taking days however much it plays. |
+| The first run | What is said about Claude when it is there, missing, signed out or off, Ghostty suggested only where it would help, ctrl-c at the name keeping the old dog, and the launcher when Python is too old or missing or the setup broke off. |
 | The screen | Where the bubble goes, the meters, clicks, and the stars and sea cycling their colours. |
 | Choosing | The value formula, boredom, needs winning without a special rule, moving between behaviours when left alone, and living without a mind. |
 | When it thinks | No chain of thoughts from its own doings, the cooldown, habituation, a puppy against a grown dog, the hourly cap, napping, and going over memories asleep. |

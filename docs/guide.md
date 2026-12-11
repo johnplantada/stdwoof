@@ -30,9 +30,17 @@ Every key and click, typing included, tells the dog you are there (see [Your att
 terminal reports focus (Ghostty, kitty and most others do), switching to another window tells it you
 have looked away.
 
+## The first run
+
+Before you name your puppy, the game says whether Claude can be asked, and what is sent to Anthropic if so. It
+finds out with `claude auth status`, which makes no call to a model. In a terminal that cannot show pictures
+it also points you to [Ghostty](https://ghostty.org). Ctrl-c at the name leaves without adopting; with `--new`,
+your old dog stays.
+
 ## The screen
 
-One line at the top says who the dog is, and whether its mind is there. The room takes the rest, but for
+One line at the top says who the dog is, and whether its mind is there. If you are signed out of Claude, Mind in
+Settings says how to sign in, and turning it on looks again. The room takes the rest, but for
 two lines at the bottom: what just happened and the trick in training, then the buttons and the tricks
 it knows. What the dog says or thinks appears in a bubble over its head, in the terminal's own letters.
 How full, happy and rested it is shows as a bowl, a ball and a bolt in the room's top corner. In half
