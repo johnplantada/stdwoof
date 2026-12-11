@@ -10,20 +10,20 @@ come back. How you live with it slowly changes what kind of dog it is.
 
 ## Start
 
-| You need | |
-|---|---|
-| [Python](https://www.python.org/downloads/) 3.11 or newer | **Required.** On a Mac: `brew install python`. The one that comes with a Mac is too old. |
-| [Ghostty](https://ghostty.org) | **Best way to see it.** Free, for macOS and Linux: there the dog is a real picture, as above. kitty works too; other terminals draw it in coloured half-blocks. |
-| [Claude Code](https://claude.com/claude-code), signed in | **Optional.** It puts the dog's thoughts into words. Without it the dog still lives, chooses and learns. |
-
-Then, in Ghostty:
-
 ```bash
 git clone https://github.com/johnplantada/stdwoof.git && cd stdwoof && ./pet
 ```
 
-The first run sets up a Python environment in `.venv`, tells you whether Claude is there, and asks what to call your
-puppy. After that it is just `./pet`.
+The first time, `./pet` looks for what it needs and offers to install what is missing. It shows each command, and
+runs it only if you say yes. Then it asks what to call your puppy.
+
+| It looks for | |
+|---|---|
+| Python 3.11 or newer | Required. The one that comes with a Mac is too old. |
+| [Ghostty](https://ghostty.org) | The best way to see it: there the dog is a real picture, as above. It is free, for macOS and Linux. kitty works too; other terminals draw it in coloured half-blocks. |
+| [Claude Code](https://claude.com/claude-code), signed in | Optional. It puts the dog's thoughts into words. Without it the dog still lives, chooses and learns. |
+
+`./setup --check` only looks. `./setup` asks again about anything you said no to.
 
 ## Keys
 

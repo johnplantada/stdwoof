@@ -32,6 +32,11 @@ have looked away.
 
 ## The first run
 
+`./pet` starts with [setup](../setup), which looks for Python, Ghostty and Claude Code and offers to install what is
+missing: with Homebrew where it is there, and otherwise with uv for Python, Claude Code's own installer, and
+Ghostty's download page. With nobody to ask it installs nothing and says what to run. It makes the Python environment in
+`.venv`, and if that breaks off, the next `./pet` does it again.
+
 Before you name your puppy, the game says whether Claude can be asked, and what is sent to Anthropic if so. It
 finds out with `claude auth status`, which makes no call to a model. In a terminal that cannot show pictures
 it also points you to [Ghostty](https://ghostty.org). Ctrl-c at the name leaves without adopting; with `--new`,

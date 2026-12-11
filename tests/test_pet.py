@@ -2783,41 +2783,6 @@ class FirstRun(unittest.TestCase):
         self.assertIn("ghostty.org", main.about_ghostty(lambda n: None, lambda f: False))
         self.assertIn("You have Ghostty", main.about_ghostty(lambda n: None, lambda f: f == "/Applications/Ghostty.app"))
 
-    def launch(self, **programs):
-        """Run a copy of ./pet with only these programs (name -> shell script) and the few it needs."""
-        bin_ = os.path.join(self.home, "bin")
-        os.makedirs(bin_, exist_ok=True)
-        for tool in ("dirname", "uname"):
-            if not os.path.exists(os.path.join(bin_, tool)):
-                os.symlink(shutil.which(tool), os.path.join(bin_, tool))
-        for name, script in programs.items():
-            with open(os.path.join(bin_, name), "w") as f:
-                f.write("#!/bin/sh\n" + script)
-            os.chmod(f.name, 0o755)
-        pet = shutil.copy(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pet"), self.home)
-        return subprocess.run(["/bin/sh", pet], capture_output=True, text=True, env={"PATH": bin_})
-
-    def test_the_launcher_says_how_to_get_python(self):
-        r = self.launch()                                         # none at all
-        self.assertEqual(r.returncode, 1)
-        self.assertIn("Python 3.11 or newer", r.stderr)
-        self.assertIn("python.org/downloads", r.stderr)
-        r = self.launch(python3="exit 1", brew="")                # too old, with Homebrew there
-        self.assertEqual(r.returncode, 1)
-        self.assertIn("brew install python", r.stderr)
-        self.assertFalse(os.path.exists(os.path.join(self.home, ".venv")))
-
-    def test_the_launcher_sets_up_again_after_a_setup_that_broke_off(self):
-        py = os.path.join(self.home, ".venv", "bin", "python")
-        os.makedirs(os.path.dirname(py))
-        with open(py, "w") as f:                                  # new enough, but Pillow never arrived
-            f.write('#!/bin/sh\ncase "$2" in *PIL*) exit 1;; esac\n')
-        os.chmod(py, 0o755)
-        r = self.launch(**{"python3": "exit 1", "python3.12": 'case "$1" in -m) exit 1;; esac'})
-        self.assertIn("Setting up", r.stdout)                     # with the newer one further down the list
-        self.assertIn("did not finish", r.stderr)
-        self.assertEqual(r.returncode, 1)
-
     def test_leaving_at_the_name_is_quiet_and_keeps_the_old_dog(self):
         for leave in (KeyboardInterrupt, EOFError):
             said, ran = self.start(name=leave)
@@ -2827,6 +2792,120 @@ class FirstRun(unittest.TestCase):
         brain.save(brain.Pet("Old", PLAN, now=0), 1, self.home)
         self.assertFalse(self.start("--new", name=KeyboardInterrupt)[1])
         self.assertEqual(files.read(os.path.join(self.home, "pet.json"))["name"], "Old")
+
+
+class Setup(unittest.TestCase):
+    """./setup, with pretend programs in place of everything it could install."""
+
+    PYTHON = 'case "$2" in *platform*) echo 3.13.1;; esac\n[ "$1" != -m ]'      # new enough; making a venv fails
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.home, self.bin = d.name, os.path.join(d.name, "bin")
+        os.makedirs(self.bin)
+        self.did = os.path.join(self.home, "did")                 # what the pretend programs were asked
+        for tool in ("dirname", "sh", "cat", "chmod"):
+            os.symlink(shutil.which(tool), os.path.join(self.bin, tool))
+        self.program("uname", "echo Darwin")
+        for name in ("pet", "setup"):
+            shutil.copy(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), name), self.home)
+
+    def program(self, name, script=""):
+        path = os.path.join(self.bin, name)
+        with open(path, "w") as f:
+            f.write(f'#!/bin/sh\necho "{name} $*" >> "{self.did}"\n{script}\n')
+        os.chmod(path, 0o755)
+
+    def run_it(self, *argv, answers=None, name="setup", **env):
+        """Run it, with someone at the terminal giving these answers, or with nobody there."""
+        import pty
+        me, its = pty.openpty() if answers is not None else (None, subprocess.DEVNULL)
+        try:
+            if answers is not None:
+                os.write(me, "".join(a + "\n" for a in answers).encode())
+            r = subprocess.run([os.path.join(self.home, name), *argv], stdin=its, capture_output=True, text=True,
+                               timeout=20, env={"PATH": self.bin, "HOME": self.home, "TERM": "xterm-256color",
+                                                "APPLICATIONS": self.home, **env})
+        finally:
+            for fd in (me, its):
+                if answers is not None:
+                    os.close(fd)
+        did = open(self.did).read().splitlines() if os.path.exists(self.did) else []
+        return r, [d for d in did if not d.startswith(("uname", "python"))]
+
+    def brew(self):
+        """A pretend brew, after which what it was asked for is there."""
+        script = "".join(f"""case "$*" in *"{what}") printf '%s' '#!/bin/sh\n{body}' > "{self.bin}/{prog}"
+            chmod +x "{self.bin}/{prog}";; esac\n""" for what, prog, body in (
+            ("install python", "python3", self.PYTHON.replace("'", "'\\''")), ("ghostty", "ghostty", ""),
+            ("claude-code", "claude", "")))
+        self.program("brew", script)
+
+    def test_it_installs_what_is_agreed_to(self):
+        self.brew()
+        r, did = self.run_it(answers=["y", "", "y"])              # return is yes for Ghostty
+        self.assertEqual(did, ["brew install python", "brew install --cask ghostty", "brew install --cask claude-code"])
+        self.assertIn("✓ Python (3.13.1)", r.stdout)
+        self.assertIn("✓ Ghostty", r.stdout)
+        self.assertIn("✓ Claude Code", r.stdout)
+
+    def test_no_installs_nothing(self):
+        self.brew()
+        r, did = self.run_it(answers=["n", "n", ""])              # return is no for Claude, which is optional
+        self.assertEqual(did, [])
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("can't come without Python", r.stderr)
+
+    def test_with_nobody_to_ask_or_only_looking_it_installs_nothing(self):
+        self.brew()
+        for argv, answers in ((), None), (("--check",), ["y", "y", "y"]):
+            r, did = self.run_it(*argv, answers=answers)
+            self.assertEqual((did, r.returncode), ([], 1))
+            self.assertIn("brew install python", r.stdout)        # but says how
+        self.assertFalse(os.path.exists(os.path.join(self.home, ".venv")))
+
+    def test_without_homebrew(self):
+        self.program("curl")                                      # fetches nothing: the install comes to nothing
+        self.program("open")
+        self.program("bash")
+        r, did = self.run_it(answers=["y", "y", "y"])
+        self.assertTrue(did[0].startswith("curl -LsSf https://astral.sh/uv/install.sh"))
+        self.assertIn("open https://ghostty.org/download", did)
+        self.assertTrue(any("claude.ai/install.sh" in d for d in did))
+        self.assertIn("That did not work", r.stdout)
+        self.assertEqual(r.returncode, 1)
+
+    def test_signed_out_of_claude_offers_to_sign_in(self):
+        self.program("python3", self.PYTHON)
+        self.program("claude", """[ "$2" = status ] && echo '{ "loggedIn": false, "apiProvider": "firstParty" }'""")
+        _, did = self.run_it(answers=["y"], TERM_PROGRAM="ghostty")
+        self.assertIn("claude auth login", did)
+        os.remove(self.did)
+        r, did = self.run_it("--no-mind", answers=[], TERM_PROGRAM="ghostty")     # not asked about what is not wanted
+        self.assertEqual(did, [])
+        self.assertNotIn("Claude", r.stdout)
+
+    def test_a_newer_python_further_down_the_path_will_do(self):
+        self.program("python3", "exit 1")
+        self.program("python3.12", self.PYTHON)
+        r, did = self.run_it("--check", "--blocks", "--no-mind")
+        self.assertEqual((did, r.returncode), ([], 0))
+        self.assertIn("✓ Python", r.stdout)
+
+    def test_pet_runs_it_when_there_is_no_place_for_the_dog_or_a_half_made_one(self):
+        self.program("python3", self.PYTHON)
+        for half in (False, True):
+            if half:
+                py = os.path.join(self.home, ".venv", "bin", "python")
+                os.makedirs(os.path.dirname(py))
+                with open(py, "w") as f:                          # new enough, but Pillow never arrived
+                    f.write('#!/bin/sh\ncase "$2" in *PIL*) exit 1;; esac\n')
+                os.chmod(py, 0o755)
+            r, _ = self.run_it("--blocks", "--no-mind", name="pet")
+            self.assertIn("What your puppy needs", r.stdout)
+            self.assertIn("did not finish", r.stderr)
+            self.assertEqual(r.returncode, 1)
 
 
 class Chippy(unittest.TestCase):

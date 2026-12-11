@@ -1,36 +1,9 @@
 #!/bin/sh
-# Start your pet. The first time, it makes a small Python environment with Pillow in it.
+# Start your pet. The first time, ./setup looks for what it needs and offers to install what is missing.
 here="$(cd "$(dirname "$0")" && pwd)"
-venv="$here/.venv"
-
-new_enough() { "$1" -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; }
-has_pillow() { "$1" -c 'import PIL' 2>/dev/null; }
-
-# The first Python on the PATH that is new enough, or nothing.
-find_python() {
-  for p in python3 python3.14 python3.13 python3.12 python3.11; do
-    at="$(command -v "$p")" || continue
-    # on a Mac without Apple's developer tools this one only opens a window offering to install them
-    [ "$at" = /usr/bin/python3 ] && [ "$(uname)" = Darwin ] && ! xcode-select -p >/dev/null 2>&1 && continue
-    new_enough "$at" && echo "$at" && return
-  done
-}
-
-if ! { [ -x "$venv/bin/python" ] && new_enough "$venv/bin/python" && has_pillow "$venv/bin/python"; }; then
-  python="$(find_python)"
-  if [ -z "$python" ]; then
-    echo "Your puppy needs Python 3.11 or newer, and there isn't one here yet." >&2
-    if command -v brew >/dev/null; then echo "To get it:  brew install python" >&2
-    elif [ "$(uname)" = Darwin ]; then echo "Get it at python.org/downloads (the Mac's own is too old)." >&2
-    else echo "Install python3 with your package manager, or see python.org/downloads." >&2
-    fi
-    echo "Then open a new terminal window and run ./pet again." >&2
-    exit 1
-  fi
-  echo "Setting up (once): a Python environment with Pillow in $venv"
-  if ! { "$python" -m venv --clear "$venv" && "$venv/bin/pip" install -q --disable-pip-version-check pillow; }; then
-    echo "The setup did not finish; see above. It needs the internet, this once. ./pet tries again." >&2
-    exit 1
-  fi
+python="$here/.venv/bin/python"
+PATH="$PATH:${HOME:-}/.local/bin"              # where Claude Code may have put itself
+if ! "$python" -c 'import sys, PIL; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then
+  FROM_PET=1 "$here/setup" "$@" || exit 1
 fi
-cd "$here" && exec "$venv/bin/python" -m mypet "$@"
+cd "$here" && exec "$python" -m mypet "$@"
