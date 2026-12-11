@@ -22,6 +22,7 @@ import fcntl
 import math
 import os
 import select
+import shutil
 import signal
 import struct
 import sys
@@ -229,9 +230,11 @@ class Game:
         p = self.pet
         facts = [f"{label} {', '.join(what)}" for label, what in (("Likes", self.memory.likes),
                                                                   ("Dislikes", self.memory.dislikes)) if what]
-        marks = p.traits.marks()          # who how it has been lived with has made it, in plain words
+        marks, born = p.traits.marks(born=False), p.traits.marks(born=True)   # made so by its life, or always so
         if marks:
-            facts.append(f"Has become {' and '.join(marks)}")
+            facts.append(f"Has become {', '.join(marks)}")
+        if born:
+            facts.append(f"Born {', '.join(born)}")
         facts += [f"Bond {p.bond:.2f}", "Knows: " + ", ".join(f"{w} {s:.2f}" for w, s in self.known_words()),
                   p.traits.nature()]
         if p.learned and p.learned.things:
@@ -337,7 +340,10 @@ class Game:
         left = f" {BOLD}{fg(ACCENT)}{p.name}{RESET}{fg(DIM)} · {p.stage_name} · day {p.days_old(now)} · {mood}"
         m = self.mind
         if m.state != "ready":
-            state = f"{fg(WARN)}no mind: {fit(m.reason, 30)}"
+            state = (f"{fg(DIM)}mind off" if m.reason == "turned off" else
+                     f"{fg(DIM)}{m.reason}" if m.reason == mind.NOT_FOUND else
+                     f"{fg(WARN)}{m.reason}" if m.reason == mind.SIGNED_OUT else
+                     f"{fg(WARN)}no mind: {fit(m.reason, 30)}")
         elif m.listening or m.thinking:
             state = f"{fg(THINK)}● {fg(DIM)}thinking"
         else:
@@ -514,6 +520,8 @@ class Game:
         _, key, about = self.SETTINGS[self.setting]
         if key and self.prefs.locked(key):
             about = f"Set by {self.prefs.locked(key)} for this run. Run without it to change it here."
+        elif key == "mind" and self.mind.state != "ready":
+            about = mind.FIX.get(self.mind.reason, about)
         self.row(r, f" {fg(DIM)}{fit(about, C - 2)}")
         if self.editing is not None:
             hint = "return keeps it · esc lets it go"
@@ -880,6 +888,36 @@ def run(pet, memory, the_mind, speed, mode, prefs=None, soon=False):
             pass                           # no terminal left to put back
 
 
+# What a new person is told about Claude before they name their dog, by what mind.trouble() said.
+ABOUT_CLAUDE = {
+    "": "Claude puts its thoughts into words, through your own login. For that, what it is\n"
+        "doing and what you type to it are sent to Anthropic. ./pet --no-mind turns this off.",
+    mind.SIGNED_OUT: "Claude can put its thoughts into words, but you are signed out. To add them, run\n"
+                     "claude auth login, then ./pet. Your puppy is fine without, and nothing is sent.",
+    mind.NOT_FOUND: "Claude Code can put its thoughts into words, but it isn't installed. Your puppy is\n"
+                    "fine without, and nothing is sent. To add it later: claude.com/claude-code",
+    "turned off": "Claude is off, so its thoughts are simple ones, and nothing is sent.",
+}
+
+
+def about_ghostty(find=shutil.which, exists=os.path.exists):
+    """What a new person in a terminal that cannot show pictures is told, before they name their dog."""
+    have = find("ghostty") or any(exists(os.path.join(d, "Ghostty.app"))
+                                  for d in ("/Applications", os.path.expanduser("~/Applications")))
+    return ("This terminal can only draw your puppy in coloured blocks. Ghostty shows a real picture.\n"
+            + ("You have Ghostty: ctrl-c here, then run ./pet in it." if have else
+               "It is free, at ghostty.org. Your puppy will be there too if you switch later."))
+
+
+def put_away(home):
+    """Keep the last dog's files as .old, for a new puppy."""
+    for name in ("pet.json", "memory.json", "learned.json"):
+        old = os.path.join(home, name)
+        for f, kept in ((old, old + ".old"), (old + ".bak", old + ".old.bak")):
+            if os.path.exists(f):
+                os.replace(f, kept)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="pet", description="A puppy that lives in your terminal.")
     ap.add_argument("--new", action="store_true", help="adopt a new puppy (the old one is kept as pet.json.old)")
@@ -911,32 +949,34 @@ def main(argv=None):
     now = time.time()
     journal.open(home)
     path = os.path.join(home, "pet.json")
-    if a.new and os.path.exists(path):
-        for name in ("pet.json", "memory.json", "learned.json"):
-            old = os.path.join(home, name)
-            for f, kept in ((old, old + ".old"), (old + ".bak", old + ".old.bak")):
-                if os.path.exists(f):
-                    os.replace(f, kept)
+    prefs = settings.Settings(forced={"mind": (False, "--no-mind")} if a.no_mind else None)
+    settings.apply(prefs)
+    why_not = mind.trouble() if prefs.get("mind") else "turned off"
+    mode = "blocks" if a.blocks else graphics(os.environ)
     try:
-        pet = brain.load(plan, now)
+        pet = None if a.new else brain.load(plan, now)
     except files.Damaged:
         sys.exit(f"Your pet's file is damaged, and so is its backup: {path}\n"
                  "Nothing has been changed. ./pet --new adopts a new puppy and keeps the old files.")
     if pet is None:
-        print("A puppy has come to live in your terminal.")
-        name = journal.plain(input("What will you call them? [Biscuit] ")).strip() or "Biscuit"
+        print(f"A puppy has come to live in your terminal.\n\n{ABOUT_CLAUDE[why_not]}\n")
+        if (mode == "blocks" and not a.blocks and os.environ.get("MY_PET_GRAPHICS") != "blocks"
+                and not os.environ.get("TMUX")):           # inside tmux it may well be Ghostty already
+            print(f"{about_ghostty()}\n")
+        try:
+            name = journal.plain(input("What will you call them? [Biscuit] ")).strip() or "Biscuit"
+        except (KeyboardInterrupt, EOFError):
+            print("\nNo puppy today. ./pet when you are ready.")
+            return
+        if a.new:                                  # only now, so thinking better of it keeps the old dog
+            put_away(home)
         pet = brain.Pet(name[:20], plan, now=now)
         pet.tell(f"{pet.name} sniffs around their new home.")
         brain.save(pet, now)
-    prefs = settings.Settings(forced={"mind": (False, "--no-mind")} if a.no_mind else None)
-    settings.apply(prefs)
     memory = mind.Memory(now=now)
     memory.attach(pet)                             # the dog and its mind remember into one store
     pet.learned = learned.Store()
-    the_mind = mind.Mind(memory, store=pet.learned)
-    if not prefs.get("mind"):
-        the_mind.turn(False)
-    mode = "blocks" if a.blocks else graphics(os.environ)
+    the_mind = mind.Mind(memory, store=pet.learned, why_not=why_not)
     journal.write("start", name=pet.name, stage=pet.stage_name, days_old=pet.days_old(now), model=mind.MODEL,
                   thoughts_per_hour=mind.PER_HOUR, learn_per_day=learned.PER_DAY, mind=the_mind.state,
                   why_no_mind=the_mind.reason, drawn_as=mode, speed=a.speed, memories=len(memory.events.records),

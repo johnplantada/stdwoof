@@ -5,6 +5,8 @@ No test calls Claude: the mind is given a stand-in that answers at once.
 
 import os
 import random
+import shutil
+import subprocess
 import tempfile
 import time
 import unittest
@@ -252,14 +254,45 @@ class TestMind(unittest.TestCase):
 
     def test_a_failing_mind_gives_up_and_says_why(self):
         def broken(*a):
-            raise RuntimeError("not logged in")
+            raise RuntimeError("overloaded")
         p = brain.Pet("Biscuit", PLAN, now=0, seed=10)
         m = mind.Mind(mind.Memory(tempfile.mkdtemp()), asker=broken)
         for i in range(3):
             m.hear(p, "hello", i)
             self.settle(m, p, i)
         self.assertEqual(m.state, "absent")
-        self.assertIn("not logged in", m.reason)
+        self.assertIn("overloaded", m.reason)
+
+    def test_signed_out_is_said_at_once_and_not_tried_again(self):
+        def broken(*a):
+            raise RuntimeError("Not logged in · Please run /login")
+        p = brain.Pet("Biscuit", PLAN, now=0, seed=10)
+        m = mind.Mind(mind.Memory(tempfile.mkdtemp()), asker=broken)
+        m.hear(p, "hello", 0)
+        self.settle(m, p, 0)
+        self.assertEqual((m.state, m.reason), ("absent", mind.SIGNED_OUT))
+        self.assertEqual(sum("signed out" in n for n in p.news), 1)
+
+    def test_whether_claude_can_be_asked_is_found_out_without_a_call(self):
+        def says(out):
+            return lambda argv, **k: (self.assertEqual(argv[1:], ["auth", "status"]), mock.Mock(stdout=out))[1]
+        here = lambda name: "/bin/claude"
+        self.assertEqual(mind.trouble(lambda name: None, says("")), mind.NOT_FOUND)
+        self.assertEqual(mind.trouble(here, says('{"loggedIn": true, "apiProvider": "firstParty"}')), "")
+        self.assertEqual(mind.trouble(here, says('{"loggedIn": false, "apiProvider": "firstParty"}')), mind.SIGNED_OUT)
+        for unsure in ('{"loggedIn": false, "apiProvider": "bedrock"}', "error: unknown command", "[]", "{}"):
+            self.assertEqual(mind.trouble(here, says(unsure)), "")
+        self.assertEqual(mind.trouble(here, mock.Mock(side_effect=mind.subprocess.TimeoutExpired("claude", 5))), "")
+
+    def test_turning_the_mind_on_looks_again(self):
+        m = mind.Mind(mind.Memory(tempfile.mkdtemp()), why_not=mind.SIGNED_OUT)
+        self.assertEqual((m.state, m.reason), ("absent", mind.SIGNED_OUT))
+        with mock.patch.object(mind, "trouble", return_value=mind.SIGNED_OUT):
+            m.turn(True)
+        self.assertEqual((m.state, m.reason), ("absent", mind.SIGNED_OUT))
+        with mock.patch.object(mind, "trouble", return_value=""):
+            m.turn(True)
+        self.assertEqual((m.state, m.reason), ("ready", ""))
 
 
 DIG = {"kind": "ability", "name": "dig", "words": "digs at the rug", "seconds": 3, "needs": {"happy": 5},
@@ -507,6 +540,16 @@ class Drift(unittest.TestCase):
                       for gone in (86400, 30 * 86400))
         self.assertLess(month.playful, day.playful - 0.1)         # a month away changes it more than a day
         self.assertGreater(month.separation, day.separation + 0.1)
+
+    def test_a_dog_has_not_become_what_it_was_born(self):
+        t = canine.Traits(boldness=0.2, playful=0.5)
+        self.assertEqual((t.marks(born=True), t.marks(born=False)), (["a homebody"], []))
+        t.playful = 0.8
+        t.became()
+        self.assertEqual((t.marks(born=True), t.marks(born=False)), (["a homebody"], ["more playful than most"]))
+        self.assertEqual(len(t.marks()), 2)
+        for seed in range(50):                                    # a new puppy has had no time to become anything
+            self.assertEqual(canine.Traits.seeded(seed).marks(born=False), [])
 
     def test_a_file_from_the_four_trait_drift_loads_and_keeps_how_far_it_moved(self):
         p = brain.Pet("Biscuit", PLAN, now=0, seed=9)
@@ -2699,6 +2742,170 @@ class Files(unittest.TestCase):
         self.assertFalse(os.path.exists(self.path + ".bak"))
         self.assertEqual(files.read(self.path + ".old")["name"], "Old")
         self.assertEqual(files.read(self.path + ".old.bak")["name"], "Old")
+
+
+class FirstRun(unittest.TestCase):
+    """What a new person is told before they name their dog."""
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.home = d.name
+
+    def start(self, *argv, name="New", why_not="", **env):
+        said = []
+        answer = {"side_effect": name} if isinstance(name, type) else {"return_value": name}
+        env = {"MY_PET_HOME": self.home, "MY_PET_LOG": "0", "TERM": "xterm-256color", "TERM_PROGRAM": "ghostty",
+               "TMUX": "", "MY_PET_GRAPHICS": "", "KITTY_WINDOW_ID": "", **env}
+        with mock.patch.dict(os.environ, env), \
+                mock.patch.object(main.sys, "stdin"), mock.patch.object(main.sys, "stdout"), \
+                mock.patch.object(mind, "trouble", return_value=why_not), \
+                mock.patch("builtins.input", **answer), mock.patch.object(main, "run") as run, \
+                mock.patch("builtins.print", side_effect=lambda *a, **k: said.append(" ".join(a))):
+            main.main(list(argv))
+        return "\n".join(said), run.called
+
+    def test_it_says_what_claude_is_for_and_what_is_sent(self):
+        self.assertIn("sent to Anthropic", self.start("--new")[0])
+        self.assertIn("claude auth login", self.start("--new", why_not=mind.SIGNED_OUT)[0])
+        self.assertIn("isn't installed", self.start("--new", why_not=mind.NOT_FOUND)[0])
+        self.assertIn("Claude is off", self.start("--new", "--no-mind")[0])
+        self.assertNotIn("Claude", self.start()[0])               # the dog is here already: nothing to introduce
+        for words in main.ABOUT_CLAUDE.values():
+            self.assertLessEqual(max(map(len, words.split("\n"))), 88)
+
+    def test_ghostty_is_suggested_only_where_it_would_help(self):
+        self.assertNotIn("Ghostty", self.start("--new")[0])
+        self.assertIn("Ghostty", self.start("--new", TERM_PROGRAM="Apple_Terminal")[0])
+        self.assertNotIn("Ghostty", self.start("--new", TERM_PROGRAM="", TERM="xterm-kitty")[0])
+        self.assertNotIn("Ghostty", self.start("--new", "--blocks", TERM_PROGRAM="Apple_Terminal")[0])
+        self.assertNotIn("Ghostty", self.start("--new", TERM_PROGRAM="tmux", TMUX="/tmp/x,1,0")[0])
+        self.assertIn("ghostty.org", main.about_ghostty(lambda n: None, lambda f: False))
+        self.assertIn("You have Ghostty", main.about_ghostty(lambda n: None, lambda f: f == "/Applications/Ghostty.app"))
+
+    def test_leaving_at_the_name_is_quiet_and_keeps_the_old_dog(self):
+        for leave in (KeyboardInterrupt, EOFError):
+            said, ran = self.start(name=leave)
+            self.assertIn("when you are ready", said)
+            self.assertFalse(ran)
+            self.assertFalse(os.path.exists(os.path.join(self.home, "pet.json")))
+        brain.save(brain.Pet("Old", PLAN, now=0), 1, self.home)
+        self.assertFalse(self.start("--new", name=KeyboardInterrupt)[1])
+        self.assertEqual(files.read(os.path.join(self.home, "pet.json"))["name"], "Old")
+
+
+class Setup(unittest.TestCase):
+    """./setup, with pretend programs in place of everything it could install."""
+
+    PYTHON = 'case "$2" in *platform*) echo 3.13.1;; esac\n[ "$1" != -m ]'      # new enough; making a venv fails
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.home, self.bin = d.name, os.path.join(d.name, "bin")
+        os.makedirs(self.bin)
+        self.did = os.path.join(self.home, "did")                 # what the pretend programs were asked
+        for tool in ("dirname", "sh", "cat", "chmod"):
+            os.symlink(shutil.which(tool), os.path.join(self.bin, tool))
+        self.program("uname", "echo Darwin")
+        for name in ("pet", "setup"):
+            shutil.copy(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), name), self.home)
+
+    def program(self, name, script=""):
+        path = os.path.join(self.bin, name)
+        with open(path, "w") as f:
+            f.write(f'#!/bin/sh\necho "{name} $*" >> "{self.did}"\n{script}\n')
+        os.chmod(path, 0o755)
+
+    def run_it(self, *argv, answers=None, name="setup", **env):
+        """Run it, with someone at the terminal giving these answers, or with nobody there."""
+        import pty
+        me, its = pty.openpty() if answers is not None else (None, subprocess.DEVNULL)
+        try:
+            if answers is not None:
+                os.write(me, "".join(a + "\n" for a in answers).encode())
+            r = subprocess.run([os.path.join(self.home, name), *argv], stdin=its, capture_output=True, text=True,
+                               timeout=20, env={"PATH": self.bin, "HOME": self.home, "TERM": "xterm-256color",
+                                                "APPLICATIONS": self.home, **env})
+        finally:
+            for fd in (me, its):
+                if answers is not None:
+                    os.close(fd)
+        did = open(self.did).read().splitlines() if os.path.exists(self.did) else []
+        return r, [d for d in did if not d.startswith(("uname", "python"))]
+
+    def brew(self):
+        """A pretend brew, after which what it was asked for is there."""
+        script = "".join(f"""case "$*" in *"{what}") printf '%s' '#!/bin/sh\n{body}' > "{self.bin}/{prog}"
+            chmod +x "{self.bin}/{prog}";; esac\n""" for what, prog, body in (
+            ("install python", "python3", self.PYTHON.replace("'", "'\\''")), ("ghostty", "ghostty", ""),
+            ("claude-code", "claude", "")))
+        self.program("brew", script)
+
+    def test_it_installs_what_is_agreed_to(self):
+        self.brew()
+        r, did = self.run_it(answers=["y", "", "y"])              # return is yes for Ghostty
+        self.assertEqual(did, ["brew install python", "brew install --cask ghostty", "brew install --cask claude-code"])
+        self.assertIn("✓ Python (3.13.1)", r.stdout)
+        self.assertIn("✓ Ghostty", r.stdout)
+        self.assertIn("✓ Claude Code", r.stdout)
+
+    def test_no_installs_nothing(self):
+        self.brew()
+        r, did = self.run_it(answers=["n", "n", ""])              # return is no for Claude, which is optional
+        self.assertEqual(did, [])
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("can't come without Python", r.stderr)
+
+    def test_with_nobody_to_ask_or_only_looking_it_installs_nothing(self):
+        self.brew()
+        for argv, answers in ((), None), (("--check",), ["y", "y", "y"]):
+            r, did = self.run_it(*argv, answers=answers)
+            self.assertEqual((did, r.returncode), ([], 1))
+            self.assertIn("brew install python", r.stdout)        # but says how
+        self.assertFalse(os.path.exists(os.path.join(self.home, ".venv")))
+
+    def test_without_homebrew(self):
+        self.program("curl")                                      # fetches nothing: the install comes to nothing
+        self.program("open")
+        self.program("bash")
+        r, did = self.run_it(answers=["y", "y", "y"])
+        self.assertTrue(did[0].startswith("curl -LsSf https://astral.sh/uv/install.sh"))
+        self.assertIn("open https://ghostty.org/download", did)
+        self.assertTrue(any("claude.ai/install.sh" in d for d in did))
+        self.assertIn("That did not work", r.stdout)
+        self.assertEqual(r.returncode, 1)
+
+    def test_signed_out_of_claude_offers_to_sign_in(self):
+        self.program("python3", self.PYTHON)
+        self.program("claude", """[ "$2" = status ] && echo '{ "loggedIn": false, "apiProvider": "firstParty" }'""")
+        _, did = self.run_it(answers=["y"], TERM_PROGRAM="ghostty")
+        self.assertIn("claude auth login", did)
+        os.remove(self.did)
+        r, did = self.run_it("--no-mind", answers=[], TERM_PROGRAM="ghostty")     # not asked about what is not wanted
+        self.assertEqual(did, [])
+        self.assertNotIn("Claude", r.stdout)
+
+    def test_a_newer_python_further_down_the_path_will_do(self):
+        self.program("python3", "exit 1")
+        self.program("python3.12", self.PYTHON)
+        r, did = self.run_it("--check", "--blocks", "--no-mind")
+        self.assertEqual((did, r.returncode), ([], 0))
+        self.assertIn("✓ Python", r.stdout)
+
+    def test_pet_runs_it_when_there_is_no_place_for_the_dog_or_a_half_made_one(self):
+        self.program("python3", self.PYTHON)
+        for half in (False, True):
+            if half:
+                py = os.path.join(self.home, ".venv", "bin", "python")
+                os.makedirs(os.path.dirname(py))
+                with open(py, "w") as f:                          # new enough, but Pillow never arrived
+                    f.write('#!/bin/sh\ncase "$2" in *PIL*) exit 1;; esac\n')
+                os.chmod(py, 0o755)
+            r, _ = self.run_it("--blocks", "--no-mind", name="pet")
+            self.assertIn("What your puppy needs", r.stdout)
+            self.assertIn("did not finish", r.stderr)
+            self.assertEqual(r.returncode, 1)
 
 
 class Chippy(unittest.TestCase):

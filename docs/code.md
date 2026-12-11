@@ -5,6 +5,8 @@ For where the time goes, see the [performance report](performance-report.md).
 
 | File | What is in it |
 |---|---|
+| `pet` | Starts the game, after `setup` if this is the first time. |
+| `setup` | Looks for Python, Ghostty and Claude Code, and installs what you agree to. |
 | `mypet/brain.py` | Needs, what the dog does, training, saving. Draws nothing. |
 | `mypet/canine.py` | The lower brain: what it does next, its traits and how they drift, when to think, how stirred up it is, its feelings, its naps. |
 | `mypet/learn.py` | Learning by reward: what predicts what, and so the words it knows. |
