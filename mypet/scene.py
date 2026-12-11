@@ -16,7 +16,7 @@ from functools import lru_cache
 
 from PIL import Image, ImageChops, ImageDraw
 
-from . import brain, dog, learned, motion, things
+from . import brain, chippy, dog, learned, motion, things
 from .things import phase
 
 GROUND = 88            # where feet stand, in units from the top
@@ -323,16 +323,7 @@ def room(w, h, hour, lit=None):
     # a plant in a pot, at the far end of the room
     gx = things.PLANT_X * w
     _shadow(d, gx + k, (FLOOR + 6) * k, 8 * k, 1.8 * k)
-    root = (FLOOR - 6) * k
-    for ang, ln, wide, tone in ((-150, 15, 3.4, 0), (-25, 16, 3.4, 0), (-100, 22, 3.8, 0), (-125, 19, 4.2, 1),
-                                (-58, 20, 4.2, 1), (-80, 15, 3.6, 2), (-165, 11, 3.0, 2), (-10, 11, 3.0, 1)):
-        _leaf(d, gx, root, ang, ln, wide, LEAVES[tone], k)
-    d.polygon([(gx - 6 * k, (FLOOR - 5) * k), (gx + 6 * k, (FLOOR - 5) * k), (gx + 4.5 * k, (FLOOR + 6) * k),
-               (gx - 4.5 * k, (FLOOR + 6) * k)], fill=POT)
-    d.polygon([(gx + 2.5 * k, (FLOOR - 5) * k), (gx + 6 * k, (FLOOR - 5) * k), (gx + 4.5 * k, (FLOOR + 6) * k),
-               (gx + 2 * k, (FLOOR + 6) * k)], fill=POT_SHADE)
-    d.rectangle([gx - 6.8 * k, (FLOOR - 7) * k, gx + 6.8 * k, (FLOOR - 4.4) * k], fill=POT_LIT)
-    d.line([(gx - 6.8 * k, (FLOOR - 4.4) * k), (gx + 6.8 * k, (FLOOR - 4.4) * k)], fill=POT_SHADE)
+    _plant(d, w, k)
 
     # the bed: a soft cushion inside a padded rim, higher at the back
     bx = _x(brain.BED_X, w, k)
@@ -345,6 +336,21 @@ def room(w, h, hour, lit=None):
     front = bed_front(w, h)
     im.paste(front, (0, 0), front)
     return im
+
+
+def _plant(d, w, k):
+    """The plant in its pot, without its shadow."""
+    gx = things.PLANT_X * w
+    root = (FLOOR - 6) * k
+    for ang, ln, wide, tone in ((-150, 15, 3.4, 0), (-25, 16, 3.4, 0), (-100, 22, 3.8, 0), (-125, 19, 4.2, 1),
+                                (-58, 20, 4.2, 1), (-80, 15, 3.6, 2), (-165, 11, 3.0, 2), (-10, 11, 3.0, 1)):
+        _leaf(d, gx, root, ang, ln, wide, LEAVES[tone], k)
+    d.polygon([(gx - 6 * k, (FLOOR - 5) * k), (gx + 6 * k, (FLOOR - 5) * k), (gx + 4.5 * k, (FLOOR + 6) * k),
+               (gx - 4.5 * k, (FLOOR + 6) * k)], fill=POT)
+    d.polygon([(gx + 2.5 * k, (FLOOR - 5) * k), (gx + 6 * k, (FLOOR - 5) * k), (gx + 4.5 * k, (FLOOR + 6) * k),
+               (gx + 2 * k, (FLOOR + 6) * k)], fill=POT_SHADE)
+    d.rectangle([gx - 6.8 * k, (FLOOR - 7) * k, gx + 6.8 * k, (FLOOR - 4.4) * k], fill=POT_LIT)
+    d.line([(gx - 6.8 * k, (FLOOR - 4.4) * k), (gx + 6.8 * k, (FLOOR - 4.4) * k)], fill=POT_SHADE)
 
 
 @lru_cache(maxsize=2)
@@ -987,14 +993,28 @@ def pixel(h):
     return max(1, round(h / (100 * ART_K)))
 
 
-def frame(pet, now, t, w, h, moving, hud=False, bubble=None):
+def frame(pet, now, t, w, h, moving, hud=False, bubble=None, guest=None):
     """The whole picture of this moment, as an RGB image w by h: drawn small and scaled up. With hud, the
-    meters are drawn in the top corner; bubble is a speech or thought bubble to draw (see _bubble)."""
+    meters are drawn in the top corner; bubble is a speech or thought bubble to draw (see _bubble);
+    guest is a chippy.View, when he is about."""
     n = pixel(h)
     if n == 1:
-        return _frame(pet, now, t, w, h, moving, hud, bubble)
-    small = _frame(pet, now, t, -(-w // n), -(-h // n), moving, hud, bubble)
+        return _frame(pet, now, t, w, h, moving, hud, bubble, guest)
+    small = _frame(pet, now, t, -(-w // n), -(-h // n), moving, hud, bubble, guest)
     return small.resize((small.width * n, small.height * n), Image.Resampling.NEAREST).crop((0, 0, w, h))
+
+
+def _guest(im, v, w, k):
+    """Chippy, at the back of the room by the wall: behind everything but the lamp."""
+    out = chippy.WIDE / 2 * k              # just out of sight at either side
+    spots = {"plant": things.PLANT_X * w, "beside": things.PLANT_X * w - 17 * k}
+    a, b = (spots[p] if p in spots else p * (w + 2 * out) - out for p in (v.start, v.end))
+    x, y = a + (b - a) * v.u, (FLOOR + 4.5) * k
+    d = ImageDraw.Draw(im, "RGBA")
+    _shadow(d, x, y, 6 * k, 1.2 * k)
+    him = chippy.picture(v, k)
+    im.paste(him, (round(x - him.width / 2), round(y - chippy.FEET * k)), him)
+    _plant(d, w, k)
 
 
 def _pace(pet, moving, walking):
@@ -1026,7 +1046,7 @@ def _stride(pet):
     return pet._stride
 
 
-def _frame(pet, now, t, w, h, moving, hud=False, bubble=None):
+def _frame(pet, now, t, w, h, moving, hud=False, bubble=None, guest=None):
     k = h / 100
     hour = time.localtime(now).tm_hour
     walking = pet.act.name in brain.OUT
@@ -1047,6 +1067,8 @@ def _frame(pet, now, t, w, h, moving, hud=False, bubble=None):
         cyc = window_cycle(w, h, hour)
         if cyc:
             _cycle(im, *cyc[:2], t, cyc[2])
+        if guest:
+            _guest(im, guest, w, k)
     d = ImageDraw.Draw(im, "RGBA")
     at_bowl = not walking and pet.act.name in ("eat", "sneak")
     nudge = 0.0

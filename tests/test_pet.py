@@ -4,6 +4,7 @@ No test calls Claude: the mind is given a stand-in that answers at once.
 """
 
 import os
+import random
 import tempfile
 import time
 import unittest
@@ -14,7 +15,7 @@ import stat
 
 from PIL import ImageChops
 
-from mypet import brain, canine, dog, episodes, files, journal, learn, learned, main, mind, motion, nose, physics, scene, settings, sound, things
+from mypet import brain, canine, chippy, dog, episodes, files, journal, learn, learned, main, mind, motion, nose, physics, scene, settings, sound, things
 
 PLAN = brain.load_plan(brain.PLAN_FILE)
 
@@ -2531,6 +2532,84 @@ class Files(unittest.TestCase):
         self.assertFalse(os.path.exists(self.path + ".bak"))
         self.assertEqual(files.read(self.path + ".old")["name"], "Old")
         self.assertEqual(files.read(self.path + ".old.bak")["name"], "Old")
+
+
+class Chippy(unittest.TestCase):
+    """The little man who rarely scurries through the back of the room (chippy.py)."""
+
+    NOON = time.mktime((2026, 12, 10, 12, 0, 0, 0, 0, -1))
+
+    def test_he_is_rare_and_comes_at_random_times_and_ways(self):
+        c, came, t = chippy.Chippy(0.0, random.Random(5)), [], 0.0
+        while t < 400 * 3600:
+            t += 1.0
+            name = c.step(t)
+            if name:
+                came.append((t, name))
+        gaps = [b[0] - a[0] for a, b in zip([(0.0, "")] + came, came)]
+        self.assertGreaterEqual(min(gaps), chippy.AT_LEAST)
+        self.assertAlmostEqual(sum(gaps) / len(gaps), chippy.AT_LEAST + chippy.MORE, delta=180)
+        self.assertGreater(max(gaps), 2 * min(gaps))
+        self.assertEqual({n for _, n in came}, set(chippy.VISITS))
+
+    def test_he_waits_until_the_room_is_seen_and_does_not_come_at_once(self):
+        c = chippy.Chippy(0.0, random.Random(1), soon=True)
+        for t in range(0, 1000):
+            self.assertIsNone(c.step(float(t), seen=False))
+        came = next(t for t in range(1000, 2000) if c.step(float(t)))
+        self.assertLessEqual(came - 1000, chippy.LATER[1] + 1)
+
+    def test_every_visit_is_one_path_that_begins_and_ends_out_of_sight(self):
+        for name, legs in chippy.VISITS.items():
+            self.assertIn(legs[0][1], (0.0, 1.0), name)
+            self.assertIn(legs[-1][2], (0.0, 1.0), name)
+            for a, b in zip(legs, legs[1:]):
+                self.assertEqual(a[2], b[1], name)
+
+    def test_he_is_drawn_behind_the_dog_and_gone_afterwards(self):
+        p = brain.Pet("Biscuit", PLAN, now=self.NOON, seed=3)
+        p.start("sit", self.NOON, 60.0)
+
+        def frame(w, h, view=None):
+            return scene.frame(p, self.NOON + 1, 1.0, w, h, False, guest=view)
+        for w, h in ((760, 260), (200, 60), (1200, 40)):
+            bare = frame(w, h)
+            for name in chippy.VISITS:
+                for flip in (False, name != "plant"):
+                    c = chippy.Chippy(0.0)
+                    c.visit, c.began, c.flip = name, 0.0, flip
+                    seconds = sum(leg[0] for leg in chippy.VISITS[name])
+                    box = [ImageChops.difference(bare, frame(w, h, c.view(seconds * i / 12))).getbbox() for i in range(12)]
+                    self.assertTrue(any(box), (name, w))
+                    self.assertIsNone(box[0], (name, w))              # still out of sight as it starts
+                    for b in filter(None, box):                       # and never down where the dog lives
+                        self.assertLess(b[3], 0.72 * h)
+                    self.assertIsNone(c.view(seconds + 0.01))
+
+    def test_the_game_shows_him_and_the_dog_never_knows(self):
+        import io
+        with tempfile.TemporaryDirectory() as d:
+            lives = []
+            for guest in (None, chippy.Chippy(time.monotonic() - 60, random.Random(2), soon=True)):
+                p = brain.Pet("Biscuit", PLAN, now=self.NOON, seed=3)
+                m = mind.Mind(mind.Memory(d), asker=lambda *a: None)
+                g = main.Game(p, m.memory, m, io.BytesIO(), None, "blocks", prefs=settings.Settings(d, env={}), guest=guest)
+                clock = [self.NOON]
+                g.now = lambda: clock[0]
+                g.save = lambda: None
+                g.press(",")
+                g.step(0.1)
+                if guest:
+                    self.assertIsNone(guest.visit)                    # not while the settings hide the room
+                    guest.due = 0.0
+                g.press("esc")
+                for _ in range(100):
+                    clock[0] += 0.1
+                    g.step(0.1)
+                if guest:
+                    self.assertIsNotNone(guest.visit)
+                lives.append((p.act.name, p.x, p.hunger, p.happy, list(p.news)))
+            self.assertEqual(*lives)
 
 
 class Sound(unittest.TestCase):

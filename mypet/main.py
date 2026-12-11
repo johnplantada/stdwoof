@@ -33,7 +33,7 @@ import zlib
 
 from PIL import Image
 
-from . import brain, canine, files, journal, learned, mind, scene, settings, sound
+from . import brain, canine, chippy, files, journal, learned, mind, scene, settings, sound
 
 FPS = 15
 MAX_PX_H = 260                # the picture is never drawn taller than this; the terminal scales it up
@@ -163,11 +163,12 @@ class Game:
     LOG_STYLE = {"thinks": ("~", THINK, ITAL), "says": ("\"", INK, ""), "you": ("›", ACCENT, ""),
                  "news": (" ", INK, ""), "mind": ("·", DIM, ""), "error": ("!", WARN, "")}
 
-    def __init__(self, pet, memory, the_mind, out, fd, mode, speed=1.0, prefs=None, player=None):
+    def __init__(self, pet, memory, the_mind, out, fd, mode, speed=1.0, prefs=None, player=None, guest=None):
         self.pet, self.memory, self.mind = pet, memory, the_mind
         self.prefs = prefs if prefs is not None else settings.Settings()
         self.player = player           # sound.Player, or None for a game nobody hears
         self.ears = sound.Ears()
+        self.guest = guest             # chippy.Chippy, or None for a room he never comes to
         self.setting = None            # which setting is chosen, while the settings screen is open
         self.editing = None            # the words being typed into a setting
         self.setting_rows = []         # (row, which setting)
@@ -330,7 +331,8 @@ class Game:
         # the picture, with the bubble drawn in it
         b = self.bubble()
         im = scene.frame(p, now, now, self.px_w, self.px_h, p.moving() or abs(p.x - self.last_x) > 1e-4,
-                         hud=self.hud, bubble=self.bubble_box(b))
+                         hud=self.hud, bubble=self.bubble_box(b),
+                         guest=self.guest.view(time.monotonic()) if self.guest else None)
         self.last_x = p.x
         if self.mode == "kitty":
             self.write(f"{ESC}[{self.band_top + 1};1H")
@@ -720,6 +722,10 @@ class Game:
         now = self.now()
         self.pet.tick(now, dt * self.speed)
         self.listen(now)
+        if self.guest:
+            came = self.guest.step(time.monotonic(), self.room_seen())
+            if came:
+                journal.write("chippy", does=came)
         self.mind.step(self.pet, now)
         if time.time() - self.last_save > 30:
             self.save()
@@ -728,6 +734,10 @@ class Game:
                           happy=round(p.happy), arousal=round(p.canine.level(now), 3), feeling=p.canine.urge(p, now),
                           x=round(p.x, 3), mind=self.mind.state, waiting=p.intent,
                           traits={n: round(getattr(p.traits, n), 3) for n in canine.Traits.NAMES})
+
+    def room_seen(self):
+        """Whether the room is on the screen, and nothing says you are looking elsewhere."""
+        return self.setting is None and self.pet.act.name not in brain.OUT and self.pet.focused is not False
 
     def save(self):
         brain.save(self.pet, self.now())
@@ -797,11 +807,12 @@ def keys(data):
     return out
 
 
-def run(pet, memory, the_mind, speed, mode, prefs=None):
+def run(pet, memory, the_mind, speed, mode, prefs=None, soon=False):
     fd = sys.stdin.fileno()
     out = sys.stdout.buffer
     old = termios.tcgetattr(fd)
-    game = Game(pet, memory, the_mind, out, fd, mode, speed, prefs, sound.Player())
+    game = Game(pet, memory, the_mind, out, fd, mode, speed, prefs, sound.Player(),
+                chippy.Chippy(time.monotonic(), soon=soon))
     if prefs is None or prefs.get("sound"):
         game.player.ready(pet.stage)
     signal.signal(signal.SIGWINCH, lambda *_: setattr(game, "resized", True))
@@ -854,6 +865,7 @@ def main(argv=None):
     ap.add_argument("--speed", type=float, default=1.0, help="run time this many times faster, for testing")
     ap.add_argument("--blocks", action="store_true", help="draw with half-block characters, not pictures")
     ap.add_argument("--no-mind", action="store_true", help="no Claude: the dog lives on its own simple habits")
+    ap.add_argument("--chippy", action="store_true", help="bring Chippy a few seconds after the start, to see him")
     ap.add_argument("--plan", default=brain.PLAN_FILE, help="the training plan file")
     ap.add_argument("--log", action="store_true", help="read the journal as it is written: every question to "
                                                        "Claude and its answer, dreams, decisions (ctrl-c stops)")
@@ -907,7 +919,7 @@ def main(argv=None):
                   thoughts_per_hour=mind.PER_HOUR, learn_per_day=learned.PER_DAY, mind=the_mind.state,
                   why_no_mind=the_mind.reason, drawn_as=mode, speed=a.speed, memories=len(memory.events.records),
                   personality=memory.personality, knows=[t["name"] for t in pet.learned.things.values()])
-    run(pet, memory, the_mind, a.speed, mode, prefs)
+    run(pet, memory, the_mind, a.speed, mode, prefs, a.chippy)
     journal.write("quit", name=pet.name, doing=pet.act.name)
     journal.close()
     try:

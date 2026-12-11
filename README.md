@@ -61,6 +61,11 @@ thought it has (`~`), what you said (`›`), what happened, and each call its mi
 model it asked, what for, how long the answer took and what it decided, and any failure (`!`). Press
 `l` to hide or show it; the choice is saved. The log lasts as long as the game is open.
 
+Rarely, and at random, a little man with a big head scurries through the back of the room. That is Chippy. He is
+never back within 8 minutes, and comes about every half hour on average. The dog does not see him, its mind is
+not told, and he waits while you are in another window, out on a walk or in the settings. `./pet --chippy` brings
+him a few seconds after the start.
+
 ## Sound
 
 You hear the dog bark, whine, yawn, pant, and snore as it drops off; its tail thumping the floor when you
@@ -525,6 +530,7 @@ open at a time.
 | `mypet/motion.py` | Weight between frames: a change of pose carried through on springs, ears and tail lagging, a lean into starts and stops. |
 | `mypet/physics.py` | The ball: thrown, bouncing lower each time, rolling, spinning and stopping. |
 | `mypet/scene.py` | The room, the park, and one finished picture per frame. |
+| `mypet/chippy.py` | The little man who rarely scurries through the back of the room: when, how, and his picture. |
 | `mypet/sound.py` | What you hear: each sound made from arithmetic, when the dog makes it, and playing it. |
 | `mypet/main.py` | The terminal: frames, keys, clicks, the talk line. |
 | `tests/` | `.venv/bin/python -m unittest discover tests` |
@@ -539,6 +545,7 @@ open at a time.
 | `--speed 20` | Run time 20 times faster, for trying things out. |
 | `--blocks` | Draw in half-blocks even in Ghostty or kitty. |
 | `--no-mind` | No Claude for this run, and Settings cannot turn it on: the dog lives and chooses just the same, with plain thoughts. |
+| `--chippy` | Bring Chippy a few seconds after the start, to see him (see The screen). |
 | `--plan FILE` | Use another training plan. |
 | `MY_PET_HOME` | Where the dog's files live (default `~/.my-pet`). |
 | `MY_PET_MODEL` | Which model the mind asks (default `haiku`). |
@@ -576,7 +583,7 @@ open at a time.
   comes down, speeding up and stopping without overshooting, a change of pose flowing, a sleeping dog's
   belly staying put while its chest breathes, the mouth reaching into the bowl at every stage with the
   front feet staying under it, legs bending back at their joints, and planted feet not sliding at a walk
-  or a trot (185 tests in all, about 17 seconds; at a sprint the feet still slide). How it moves has been judged only from filmstrips, not yet in a
+  or a trot (190 tests in all, about 18 seconds; at a sprint the feet still slide). How it moves has been judged only from filmstrips, not yet in a
   real window. The whole game ran in a pretend terminal, as Ghostty and as a
   plain terminal, before the attention, memory and greeting changes; it has not been run again since.
 - The things in the room (10 December 2026) are tested with a stand-in, and have run with real Haiku: 25
@@ -584,6 +591,8 @@ open at a time.
   now, it directed the dog six times, to seven of the eight things. The whole game also ran for 75 seconds in a
   pretend terminal with real Haiku, which sent the dog to bring its duck and squeak it. How the acts look
   has been judged from still pictures, not yet in a real window.
+- Chippy is tested for how rare he is, for staying behind the dog, and for leaving the dog's life as it was. He
+  has run in the whole game in a pretend terminal; how he looks has been judged from still pictures.
 - Tested: the sound: when each one is heard, muting, going quiet in another window, and real files going
   to `afplay` on a Mac. Not tested: the Linux players. How good the sounds are has to be judged by ear.
 - The mind has answered for real through `claude -p`. Those timings (2.6 to 4.1 seconds) were with
