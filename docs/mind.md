@@ -121,7 +121,7 @@ cost and how long they took is in [Testing](testing.md#what-a-call-costs).
 
 Haiku decides only by picking from the list, and nothing it writes is run. The tone it
 hears is one of five labels; for anything else the game guesses from the punctuation. Training follows the plan and your
-rewards. If `claude` is missing or fails three times in a row, the dog goes on choosing and living
+rewards. If `claude` is missing, signed out or fails three times in a row, the dog goes on choosing and living
 just the same; its thoughts shrink to a few plain ones, it leaves the things in the room alone, and the top right of the screen says why.
 `./pet --no-mind` turns the mind off.
 

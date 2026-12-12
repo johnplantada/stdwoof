@@ -221,7 +221,7 @@ traits, with or without its mind:
 
 When playful, boldness, reactivity or minds being left goes well past the middle (above 0.65 or below
 0.35), the dog says so once ("Biscuit has become more playful than most."). A dog born that way is not
-told it became so. `i` shows what it has become and all six traits from 0 to 100 ("playful 62 · bold
+told it became so. `i` shows what it has become, what it was born ("Born a homebody") and all six traits from 0 to 100 ("playful 62 · bold
 45 · easily stirred 46 · sociable 66 · minds being left 50 · food over praise 50"), and when its mind
 describes who it has become, it is told the same. Narration is not: its thoughts never carry who it has
 become. The traits are kept in `pet.json` under `traits` and written to the journal every half minute.

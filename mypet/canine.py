@@ -273,9 +273,14 @@ class Traits:
                     out.append((name, getattr(self, name), high if now_ == 1 else low))
         return out
 
-    def marks(self):
-        """What this dog has become, in words, for each marked trait."""
-        return [BECAME[n][0 if self.marked[n] == 1 else 1] for n in BECAME if self.marked.get(n)]
+    def marks(self, born=None):
+        """What this dog is, in words, for each marked trait: all of them, only those it was born with
+        (born=True), or only those it has become (born=False)."""
+        def was_born(n):
+            v = self.born[n]
+            return self.marked[n] == (1 if v > HIGH else -1 if v < LOW else 0)
+        return [BECAME[n][0 if self.marked[n] == 1 else 1] for n in BECAME
+                if self.marked.get(n) and (born is None or born == was_born(n))]
 
     def nature(self):
         """The traits as they stand, 0-100, for the screen."""

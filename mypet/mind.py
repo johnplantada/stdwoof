@@ -65,6 +65,10 @@ FRESH_S = 120.0                   # seconds the last thing you did is what the d
 BORED = 0.5                       # bored this much of a behaviour, the mind is told so
 DREAM_CHANCE = 0.1                # share of thoughts that may carry a wish: a design choice, to keep wishes rare
 TIMEOUT = 120                     # seconds a call may take
+NOT_FOUND = "Claude isn't installed"
+SIGNED_OUT = "signed out of Claude"
+FIX = {NOT_FOUND: "Install Claude Code (claude.com/claude-code), then turn this on.",
+       SIGNED_OUT: "Run claude auth login in another window, then turn this on."}
 MAX_CALL_USD = 0.25               # a guard: a call is cut off once it has cost this, still paid for, its answer lost
 AWAY_S = 600.0                    # seconds after your last key, click or return to the window: nobody there
 ALONE_EVERY = 3600.0              # seconds between idle thoughts that still go to the mind while nobody is there
@@ -408,7 +412,7 @@ def ask(system_text, prompt, schema, model=None, binary=None):
     Raises RuntimeError with a short reason when there is no answer."""
     exe = binary or shutil.which("claude")
     if not exe:
-        raise RuntimeError("the claude command was not found")
+        raise RuntimeError(NOT_FOUND)
     schema_text = json.dumps(schema)
     argv = command(exe, system_text, schema_text, model or MODEL)
     t0 = time.time()
@@ -437,8 +441,25 @@ def ask(system_text, prompt, schema, model=None, binary=None):
     return d["structured_output"]
 
 
+def trouble(find=shutil.which, run=subprocess.run):
+    """Why Claude cannot be asked (NOT_FOUND or SIGNED_OUT), or "" if it seems it can. It asks the claude
+    command, which makes no call to a model. Only a plain "not logged in" counts: a command too old to
+    say, or another provider's login, gets the benefit of the doubt, and a real call finds out."""
+    exe = find("claude")
+    if not exe:
+        return NOT_FOUND
+    try:
+        d = json.loads(run([exe, "auth", "status"], capture_output=True, text=True, timeout=5,
+                           stdin=subprocess.DEVNULL).stdout)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return ""
+    out = isinstance(d, dict) and d.get("loggedIn") is False and d.get("apiProvider", "firstParty") == "firstParty"
+    return SIGNED_OUT if out else ""
+
+
 class Mind:
-    def __init__(self, memory, asker=ask, store=None):
+    def __init__(self, memory, asker=ask, store=None, why_not=None):
+        """why_not is what trouble() said, if it has been asked; without it, only the command is looked for."""
         self.memory, self.asker, self.store = memory, asker, store
         self.learning = None           # what the dog is working out how to do, while it is asked for
         self.wish = None               # something new it wants to work out, in its next nap
@@ -454,8 +475,9 @@ class Mind:
         self.calls = []                # when each call was made, for the hourly budget
         self._reflected = None         # the sleep it last went over its memories in
         self.alone_at = float("-inf")  # when an idle thought last went to the mind with nobody there
-        self.state, self.reason = ("ready", "") if shutil.which("claude") or asker is not ask else (
-            "absent", "the claude command was not found")
+        if why_not is None:
+            why_not = "" if shutil.which("claude") or asker is not ask else NOT_FOUND
+        self.state, self.reason = ("absent", why_not) if why_not else ("ready", "")
         self.failures = 0
         self.decided_from = {}         # kind -> the dog's time when the call now out was made
         self.asked = {}                # kind -> when the call now out was made, for the log
@@ -464,12 +486,11 @@ class Mind:
     def turn(self, on):
         """The settings screen turned the mind on or off."""
         journal.write("mind", turned="on" if on else "off")
-        if not on:
-            self.state, self.reason = "absent", "turned off"
-        elif shutil.which("claude") or self.asker is not ask:
-            self.state, self.reason, self.failures = "ready", "", 0
+        why_not = "turned off" if not on else trouble() if self.asker is ask else ""
+        if why_not:
+            self.state, self.reason = "absent", why_not
         else:
-            self.state, self.reason = "absent", "the claude command was not found"
+            self.state, self.reason, self.failures = "ready", "", 0
 
     def _run(self, kind, system_text, prompt, schema):
         journal.local.call = self.call_ids.get(kind)
@@ -576,6 +597,12 @@ class Mind:
         return journal.line(ans.get("thought", ""), 70).rstrip(".").lower()
 
     def _failed(self, err, pet):
+        if "not logged in" in err.lower() or "run /login" in err.lower():    # trying again will not help
+            if self.state == "ready":
+                self.state, self.reason = "absent", SIGNED_OUT
+                journal.write("mind", state="absent", reason=err)
+                pet.tell("You are signed out of Claude. Settings (,) says how to bring the thoughts back.")
+            return
         self.failures += 1
         if self.failures >= 3:
             self.state, self.reason = "absent", err

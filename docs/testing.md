@@ -3,7 +3,7 @@
 What has been tested, what has been measured, and what nobody has tried yet. Each entry is true as of
 its date.
 
-**In short:** 220 tests pass in about 20 seconds (11 December 2026). They use a stand-in for Claude and
+**In short:** 234 tests pass in about 20 seconds (12 December 2026). They use a stand-in for Claude and
 simulated time. The mind, the things in the room and teaching itself have each also run with real Haiku. Nobody
 has lived with the dog for a day yet, and how it moves has not been judged in a real window.
 
@@ -28,6 +28,8 @@ has lived with the dog for a day yet, and how it moves has not been judged in a 
 - **The nose** (7 December 2026): simulated time only.
 - **When it thinks** (6 December 2026): the lower brain had not run with real Haiku; the rates
   [below](#how-often-it-thinks) are from a simulation.
+- **Real installs.** Setup's commands have been checked to exist, but it has not yet installed anything for real,
+  nor run on Linux.
 - **Sound on Linux.** The Linux players are untested. How good the sounds are has to be judged by ear.
 
 Every half-life, threshold, learning rate, reward weight and vocabulary number, and the 15-second window
@@ -38,6 +40,8 @@ for learning, is a design choice, not a measurement.
 | Area | What is tested |
 |---|---|
 | Daily life | The training plan, the dog's day, keys and clicks, every pose drawn at every stage, and growing up taking days however much it plays. |
+| The first run | What is said about Claude when it is there, missing, signed out or off, Ghostty suggested only where it would help, and ctrl-c at the name keeping the old dog. |
+| Setup | With pretend programs in place of the real installers: yes, no, nobody there to ask, only looking, with and without Homebrew, signed out, and a setup that broke off. |
 | The screen | Where the bubble goes, the meters, clicks, and the stars and sea cycling their colours. |
 | Choosing | The value formula, boredom, needs winning without a special rule, moving between behaviours when left alone, and living without a mind. |
 | Claude deciding | With a stand-in: a plan done in order and then the lower brain, every behaviour, only what it can do offered or done, being told what just happened in order, asking again when you overtake an answer, no repeats, a new plan after the last, rewards as lessons, you and sleep ending a plan, most choices within the hourly budget, nobody there, and a mind that fails. |

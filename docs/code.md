@@ -5,6 +5,8 @@ For where the time goes, see the [performance report](performance-report.md).
 
 | File | What is in it |
 |---|---|
+| `pet` | Starts the game, after `setup` if this is the first time. |
+| `setup` | Looks for Python, Ghostty and Claude Code, and installs what you agree to. |
 | `mypet/acts.py` | Every act (what the body is doing: `go-eat`, `sleep`) and behaviour (what it sets out to do: `nap`, `beg-food`) named once, with its words, speed and groups such as busy or out. |
 | `mypet/brain.py` | Needs, what the dog does, what just happened (the timeline Claude is told), following Claude's plan, training, saving. Draws nothing. |
 | `mypet/canine.py` | The lower brain: what pulls at it, what it does when Claude has no plan for it, its traits and how they drift, when to think, how stirred up it is, its feelings, its naps. |
