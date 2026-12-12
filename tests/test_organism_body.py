@@ -5,6 +5,7 @@
 
 import copy
 import json
+import math
 import time
 import unittest
 
@@ -25,7 +26,8 @@ def made(form, *parts, held=HELD):
     return {"body": lang.check_body(form, held), "parts": out}
 
 
-WIDE = (209, 223, 346, 17, 83)      # bodies that, measured at rest alone, were cut off at a side of the layer in what they do
+# Bodies that, measured at rest alone, were cut off at a side of the layer in what they do.
+WIDE = (209, 223, 346, 17, 83)
 
 
 def any_body(seed):
@@ -46,6 +48,76 @@ def any_body(seed):
         parts.append(dict(lang.check_part(raw, kind, HELD, "large", hosts), id=f"p{i}"))
     form = {"form": rng.choice(lang.FORMS), "w": rng.uniform(30, 50), "h": rng.uniform(20, 40), "skin": "ash"}
     return {"body": lang.check_body(form, HELD), "parts": parts}
+
+
+# A body the organism made for itself in play, as it was saved: small, with nine kinds of part on it. Its wings
+# were made after its legs, so it goes about by its wings. Made, it is 12 by 9; its eyes, mouth and glow alone
+# are wider than that put side by side.
+MINE = {"body": {"form": "ball", "w": 12.0, "h": 9.0, "skin": "ash", "belly": "ash", "accent": "ash",
+                 "coat": "smooth", "pattern": "none", "lumps": 0.0},
+        "parts": [dict({"on": "body", "count": 1, "fan": 0, "pair": False, "long": 0.0, "sway": "twitches"}, **part)
+                  for part in (
+            {"kind": "eye", "name": "wake two", "style": "dot", "at": 0, "colour": "bone", "wide": 3.0, "id": "m1"},
+            {"kind": "feeler", "name": "fret", "style": "thread", "at": 90, "count": 2, "fan": 60, "pair": True,
+             "colour": "sky", "wide": 1.0, "long": 5.5, "id": "m2"},
+            {"kind": "leg", "name": "stride", "style": "jointed", "at": 270, "count": 2, "fan": 40, "pair": True,
+             "colour": "ice", "wide": 1.5, "long": 6.0, "id": "m3"},
+            {"kind": "wing", "name": "drift", "style": "feather", "at": 90, "count": 2, "fan": 60, "pair": True,
+             "colour": "sky", "wide": 4.0, "long": 10.0, "id": "m4"},
+            {"kind": "glow", "name": "glim", "style": "orb", "at": 90, "colour": "bone", "wide": 3.0,
+             "sway": "pulses", "id": "m5"},
+            {"kind": "eye", "name": "wake three", "style": "slit", "at": 180, "count": 2, "fan": 40, "pair": True,
+             "colour": "sky", "wide": 4.0, "sway": "trails", "id": "m6"},
+            {"kind": "tail", "name": "keel", "style": "whip", "at": 180, "colour": "ash", "wide": 2.0, "long": 8.0,
+             "sway": "trails", "id": "m7"},
+            {"kind": "mouth", "name": "gulp", "style": "maw", "at": 0, "fan": 40, "colour": "plum", "wide": 3.0,
+             "voice": {"shape": "chirp", "pitch": 420, "slide": 0.4}, "id": "m10"},
+            {"kind": "spike", "name": "barb", "style": "spine", "at": 45, "count": 2, "fan": 60, "pair": True,
+             "colour": "straw", "wide": 1.2, "long": 3.0, "id": "m12"})]}
+
+
+def chance(seed):
+    """A creature made by chance, of one to twelve parts."""
+    return instinct.creature(seed, parts=1 + seed % 12)
+
+
+def look_of(spec):
+    """A body made ready to be drawn in the bare room: where its parts were put, how far it has swollen."""
+    return body._look(json.dumps(spec, sort_keys=True), body.BARE)
+
+
+def inside(x, y, edge):
+    """How far inside an outline a point is (less than 0: outside it)."""
+    within, least = False, 1e9
+    for (ax, ay), (bx, by) in zip(edge[-1:] + edge[:-1], edge):
+        if (ay > y) != (by > y) and x < ax + (y - ay) * (bx - ax) / (by - ay):
+            within = not within
+        ex, ey = bx - ax, by - ay
+        k = max(0.0, min(1.0, ((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey or 1.0)))
+        least = min(least, math.hypot(x - ax - k * ex, y - ay - k * ey))
+    return least if within else -least
+
+
+def rounds(spec):
+    """The eyes, glows and mouths of a body as it is drawn, mass by mass: [(the outline of a mass, [(x, y,
+    radius, its part's number), ...]), ...], in units from the middle of the mass. A mouth is as wide as it is
+    and well under half as tall: three discs in a row. A beak is left out: it sits on the rim."""
+    look, out = look_of(spec), []
+    masses = {"body": (look.w, look.h, look.shape)}
+    masses.update({name: (q["wide"], q["long"], body._outline(q["style"])) for name, q in look.lobes.items()})
+    for name, (w, h, shape) in masses.items():
+        discs = []
+        for q in look.parts:
+            if q["on"] != name or q["kind"] not in body.ROUND or q["style"] == "beak":
+                continue
+            for (j, far), (u, v) in q["seats"].items():
+                x, y, r = u * w / 2, v * h / 2, q["wide"] / 2
+                if q["kind"] == "mouth":
+                    discs += [(x + d * q["wide"], y, 0.3 * q["wide"], q["i"]) for d in (-0.2, 0.0, 0.2)]
+                else:
+                    discs.append((x, y, r * (0.8 if far else 1.0), q["i"]))
+        out.append(([(u * w / 2, v * h / 2) for u, v in shape], discs))
+    return out
 
 
 def data_for(act, spec):
@@ -217,6 +289,219 @@ class Alive(unittest.TestCase):
         frames = {body.draw(walker, body.pose_for(walker, Do.GO, t / 8, t / 8, moving=True, pace=1.0), 2.0)[0].tobytes()
                   for t in range(8)}
         self.assertGreater(len(frames), 5)
+
+
+class Walks(unittest.TestCase):
+    """Legs step only while it travels on them, and as far as the ground it covers; wings beat on the spot only
+    where they hold the body up."""
+
+    WALKER = made({"w": 16, "h": 12}, ("leg", {"style": "jointed", "at": 270, "count": 2, "fan": 60, "long": 10,
+                   "wide": 2, "pair": True}))
+
+    def feet(self, spec, pose):
+        """The picture of the two rows of pixels on the floor line: where its feet are."""
+        im, row = body.draw(spec, pose, 2.0)[0], round(body.ORIGIN_Y * 2)
+        return im.crop((0, row - 1, im.width, row + 1)).tobytes()
+
+    def test_standing_with_wings_and_legs_its_feet_are_planted(self):
+        """It has legs to stand on: in no act does it step or beat its wings on the spot, and nothing lifts it
+        but a hop of its own."""
+        self.assertEqual("flap", look_of(MINE).gait)
+        legged = dict(MINE, parts=[p for p in MINE["parts"] if p["kind"] != "wing"])    # (it hops as high as this)
+        for act in Do:
+            for i in range(12):
+                pose = body.pose_for(MINE, act, 0.2 + 0.3 * i, 5 + 0.13 * i, data=data_for(act, MINE))
+                self.assertEqual((0.0, 0.0), (pose["swing"], pose["step"]), act)
+                hop = body.pose_for(legged, act, 0.2 + 0.3 * i, 5 + 0.13 * i, data=data_for(act, MINE))["lift"]
+                self.assertEqual(hop, pose["lift"], act)
+        for act in (Do.WATCH, Do.LISTEN, Do.GO):        # (GO, not moving: it has arrived, or cannot get there)
+            seen = {self.feet(MINE, body.pose_for(MINE, act, 3.0, 5 + 0.13 * i)) for i in range(12)}
+            self.assertEqual(1, len(seen), act)
+
+    def test_wings_alone_still_beat_on_the_spot(self):
+        spec = dict(MINE, parts=[p for p in MINE["parts"] if p["kind"] != "leg"])
+        pose = body.pose_for(spec, Do.STILL, 1.0, 1.0)
+        self.assertGreater(pose["swing"], 0.3)
+        self.assertGreater(body.draw(spec, pose, 2.0)[1]["lift"], 3)
+
+    def test_legs_step_when_it_walks_and_stop_when_it_stops(self):
+        for spec in (self.WALKER, dict(MINE, parts=[p for p in MINE["parts"] if p["kind"] != "wing"])):
+            self.assertEqual("walk", look_of(spec).gait)
+            walking = [body.pose_for(spec, Do.WANDER, 2.0, t / 10, moving=True, pace=1.0) for t in range(10)]
+            self.assertTrue(all(p["step"] > 0.5 and p["lift"] == 0 for p in walking), [p["step"] for p in walking])
+            self.assertGreater(len({self.feet(spec, p) for p in walking}), 6)
+            stopped = [body.pose_for(spec, Do.WANDER, 2.0, t / 10, moving=False, pace=0.0) for t in range(10)]
+            self.assertTrue(all(p["step"] == 0 and p["swing"] == 0 for p in stopped))
+            self.assertEqual(1, len({self.feet(spec, p) for p in stopped}))
+
+    def test_a_stride_covers_the_ground_it_crosses(self):
+        """A planted foot goes back under the body as fast as the floor does: twice its reach in half a stride.
+        (The room is taken to be body.ROOM units across, which room.py makes it within a few in a hundred.)"""
+        for spec in (self.WALKER, dict(MINE, parts=[p for p in MINE["parts"] if p["kind"] != "wing"])):
+            look = look_of(spec)
+            self.assertTrue(body.STRIDES[0] <= look.strides <= body.STRIDES[1])
+            for pace in (0.3, 0.6, 1.0):
+                pose = body.pose_for(spec, Do.GO, 2.0, 7.7, moving=True, pace=pace)
+                ground = lang.grants(spec["parts"])["speed"] * body.ROOM * pace
+                foot = 4 * pose["step"] * look.stride * look.strides
+                self.assertAlmostEqual(foot / ground, 1.0, delta=0.1, msg=(pace, foot, ground))
+            slow = body.pose_for(spec, Do.GO, 2.0, 7.7, moving=True, pace=0.3)["step"]
+            self.assertLess(slow, 0.5 * body.pose_for(spec, Do.GO, 2.0, 7.7, moving=True, pace=1.0)["step"])
+
+    def test_its_feet_go_one_after_the_other(self):
+        """Half of a stride a foot is planted and goes back evenly; the other half it is lifted and brought
+        forward. Never is every foot in the air."""
+        spec, row = self.WALKER, round(body.ORIGIN_Y * 2) - 1
+        for t in range(20):
+            im = body.draw(spec, body.pose_for(spec, Do.GO, 2.0, t / 20, moving=True, pace=1.0), 2.0)[0]
+            self.assertIsNotNone(im.crop((0, row, im.width, row + 2)).getchannel("A").getbbox(), t)
+
+    def test_carried_by_its_wings_it_lifts_and_its_legs_do_not_step(self):
+        """With wings and legs it flies when it travels: up off the floor once it is under way, its legs
+        hanging still, and down again as it slows to arrive."""
+        flying = [body.pose_for(MINE, Do.WANDER, 2.0, t / 10, moving=True, pace=1.0) for t in range(10)]
+        for pose in flying:
+            self.assertEqual(0.0, pose["step"])
+            self.assertGreater(body.draw(MINE, pose, 2.0)[1]["lift"], 3.0)
+        off = body.pose_for(MINE, Do.WANDER, 0.0, 0.0, moving=True, pace=1.0)          # setting off: not yet up
+        self.assertLess(body.draw(MINE, off, 2.0)[1]["lift"], 1.0)
+        slow = body.pose_for(MINE, Do.WANDER, 2.0, 0.3, moving=True, pace=0.3)         # arriving: down, on foot
+        self.assertLess(body.draw(MINE, slow, 2.0)[1]["lift"], 1.0)
+        self.assertGreater(slow["step"], 0.0)
+        lifts = [body.pose_for(MINE, Do.WANDER, 2.0, 0.3, moving=True, pace=k / 10)["lift"] for k in range(3, 11)]
+        self.assertEqual(lifts, sorted(lifts))
+        landed = body.pose_for(MINE, Do.WANDER, 2.0, 0.3, moving=False, pace=0.0)
+        self.assertEqual((0.0, 0.0, 0.0), (landed["lift"], landed["step"], landed["swing"]))
+
+    def test_an_ability_looks_as_it_did_and_a_pose_without_a_step_still_draws(self):
+        """An ability sets no step of its own: its legs follow whatever swing its keys may come to give."""
+        pose = body.pose_for(MINE, Do.DO, 1.5, 3.0, data=data_for(Do.DO, MINE))
+        self.assertEqual(pose["step"], pose["swing"])
+        self.assertIn("step", body.LIMITS)
+        self.assertEqual(0.0, body.REST["step"])
+        bare = {k: v for k, v in body.REST.items() if k != "step"}
+        self.assertEqual(body.draw(MINE, bare, 2.0)[0].tobytes(), body.draw(MINE, body.REST, 2.0)[0].tobytes())
+        self.assertEqual(body.draw(MINE, dict(body.REST, step=9.0), 2.0)[0].tobytes(),
+                         body.draw(MINE, dict(body.REST, step=1.0), 2.0)[0].tobytes())
+
+
+class Shows(unittest.TestCase):
+    """Every part of a body can be seen: its round parts lie apart inside its outline, a mass too small for
+    them is drawn bigger, and its limbs are spread round it."""
+
+    def test_its_eyes_mouth_and_glow_are_apart(self):
+        """Where the game is told they are (the anchors), on the body the organism made."""
+        _, a = body.draw(MINE, body.REST, 2.0)
+        (gx, gy, gr), = a["glows"]
+        self.assertGreater(math.dist(a["eye"], a["mouth"]), 2.0)
+        self.assertGreater(math.dist(a["eye"], (gx, gy)), 1.5 + gr)
+        self.assertGreater(math.dist(a["mouth"], (gx, gy)), 1.0 + gr)
+        self.assertGreater(a["mouth"][0], 0)                       # put at the front, they are at the front
+        self.assertGreater(a["eye"][0], 0)
+
+    def check_rounds(self, spec, name, slack=0.25):
+        """slack: a quarter of a unit, which is less than a pixel, for a mouth is not quite three discs."""
+        for edge, discs in rounds(spec):
+            for n, (x, y, r, i) in enumerate(discs):
+                self.assertGreaterEqual(inside(x, y, edge), r - slack, f"{name}: part {i} is over the outline")
+                for x2, y2, r2, i2 in discs[n + 1:]:
+                    if i2 != i or r != r2 or y != y2:              # (the discs of one mouth are one mouth)
+                        self.assertGreaterEqual(math.hypot(x - x2, y - y2), r + r2 - slack,
+                                                f"{name}: parts {i} and {i2}")
+
+    def test_round_parts_do_not_overlap_and_lie_inside_the_outline(self):
+        self.check_rounds(MINE, "mine")
+        self.assertEqual(9, len(rounds(MINE)[0][1]))               # five eyes, a glow, and a mouth of three discs
+        for seed in range(60):
+            self.check_rounds(chance(seed), f"chance {seed}")
+
+    def test_round_parts_stay_near_where_they_were_put(self):
+        """An eye and a mouth put at the front stay on the front half; eyes put at the back stay at the back;
+        the glow put on top stays in the upper half."""
+        look = look_of(MINE)
+        seats = {q["i"]: list(q["seats"].values()) for q in look.parts if q["kind"] in body.ROUND}
+        self.assertTrue(all(u > 0 for u, _ in seats[0] + seats[7]), (seats[0], seats[7]))
+        self.assertTrue(all(u < 0 for u, _ in seats[5]), seats[5])
+        self.assertTrue(all(v > 0 for _, v in seats[4]), seats[4])
+
+    def test_a_mass_too_small_swells_no_more_than_it_may(self):
+        look = look_of(MINE)
+        self.assertGreater(look.w, 12.0)                           # it was too small for what is on it
+        self.assertLessEqual(look.w, 12.0 * body.SWELL + 1e-6)
+        self.assertAlmostEqual(look.w / 12.0, look.h / 9.0)        # and keeps its shape
+        self.assertEqual([3.0, 3.0, 4.0, 3.0], [q["wide"] for q in look.parts if q["kind"] in body.ROUND])
+        plain = made({"w": 30, "h": 24}, ("eye", {"at": 20, "wide": 5}), ("mouth", {"at": 340, "wide": 5}))
+        self.assertEqual((30.0, 24.0, 1.0), (look_of(plain).w, look_of(plain).h, look_of(plain).swell))
+        for seed in range(80):
+            for spec in (chance(seed), any_body(seed)):
+                look, made_ = look_of(spec), spec["body"]
+                self.assertLessEqual(look.swell, body.SWELL + 1e-6, seed)
+                self.assertLessEqual(look.w, min(made_["w"] * body.SWELL, max(made_["w"], body.MOST[0])) + 1e-6, seed)
+                self.assertLessEqual(look.h, min(made_["h"] * body.SWELL, max(made_["h"], body.MOST[1])) + 1e-6, seed)
+
+    def test_a_swollen_body_is_inside_the_layer_standing_walking_and_flying(self):
+        swollen = [spec for spec in map(chance, range(120)) if look_of(spec).swell > 1.3]
+        self.assertGreater(len(swollen), 8)
+        for spec in [MINE] + swollen:
+            poses = [body.REST] + [body.pose_for(spec, act, age, 3.0 + age, moving=moving, pace=pace)
+                                   for act in (Do.WANDER, Do.BLOOM, Do.TOUCHED)
+                                   for age, moving, pace in ((0.2, True, 0.5), (2.0, True, 1.0), (0.6, False, 0.0))]
+            for pose in poses:
+                im, _ = body.draw(spec, pose, 1.0)
+                box = im.getchannel("A").getbbox()
+                self.assertTrue(box[0] > 0 and box[1] > 0 and box[2] < im.size[0] and box[3] < im.size[1], box)
+
+    def test_limbs_put_at_one_place_are_spread_apart_in_the_order_they_were_put(self):
+        """The organism put its feelers and its wings on top, both fanned alike, and its tail where its eyes
+        are: drawn, the feelers are ahead of the wings, and all of them are apart."""
+        at = {q["kind"]: q["at"] % 360 for q in look_of(MINE).parts if q["kind"] in body.LIMBS}
+        self.assertLess(at["spike"] if at["spike"] < 180 else at["spike"] - 360, at["feeler"])
+        self.assertLess(at["feeler"] + 40, at["wing"])
+        self.assertLess(at["wing"] + 30, at["tail"])
+        self.assertLess(at["tail"], at["leg"])
+        self.assertEqual(270, round(at["leg"]))                    # its legs stay under it
+        for kind, (lo, hi) in (("feeler", (0, 180)), ("wing", (20, 160)), ("tail", (100, 260))):
+            self.assertTrue(lo <= at[kind] <= hi, (kind, at[kind]))   # each within where its kind may grow
+
+    def test_shown_is_the_share_of_a_part_that_can_be_seen(self):
+        lone = made({"w": 20, "h": 16}, ("tail", {"style": "whip", "at": 180, "long": 12, "wide": 3}))
+        self.assertEqual({0: 1.0}, body.shown(lone))
+        self.assertEqual(body.shown(MINE), body.shown(MINE, body.REST, 4))
+        self.assertEqual(body.shown(MINE), body.shown(copy.deepcopy(MINE)))
+
+    def test_shown_tells_of_a_part_that_is_hidden(self):
+        """A spike on the body, and a lobe beside it whose brush of a tail hangs down over the spike. Counted
+        another way, from three pictures: the pixels the spike adds to the body and lobe in its own colour
+        (its outline is the colour of any outline), and how many of those the tail leaves as they were."""
+        parts = [("spike", {"style": "sprig", "at": 315, "long": 7, "wide": 4, "colour": "ember", "sway": "still"}),
+                 ("lobe", {"style": "ball", "at": 10, "wide": 10, "long": 10, "neck": 2, "colour": "soot",
+                           "sway": "still"}),
+                 ("tail", {"style": "brush", "on": "lobe", "at": 250, "wide": 6, "long": 20, "count": 2, "fan": 30,
+                           "colour": "bone", "sway": "still"})]
+        without, alone, full = (list(body.draw(made({"w": 20, "h": 14}, *some), body.REST, 3.0)[0].getdata())
+                                for some in (parts[1:2], parts[:2], parts))
+        spike = [k for k, (a, b) in enumerate(zip(without, alone)) if a != b and b[0] > 150 and b[2] < 90]
+        self.assertGreater(len(spike), 30)
+        seen = sum(alone[k] == full[k] for k in spike) / len(spike)
+        share = body.shown(made({"w": 20, "h": 14}, *parts), body.REST, 3.0)
+        self.assertLess(seen, 0.3)
+        self.assertAlmostEqual(share[0], seen, delta=0.1)
+        self.assertEqual((1.0, 1.0), (share[1], share[2]))
+        self.assertEqual({0: 1.0, 1: 1.0}, body.shown(made({"w": 20, "h": 14}, *parts[:2])))
+
+    def test_every_part_of_its_own_body_can_be_seen(self):
+        share = body.shown(MINE)
+        self.assertEqual(set(range(len(MINE["parts"]))), set(share))
+        for i, part in enumerate(MINE["parts"]):
+            self.assertGreaterEqual(share[i], 0.5, part["kind"])
+        for pose in (body.pose_for(MINE, Do.WANDER, 2.0, 0.3, moving=True, pace=1.0),
+                     body.pose_for(MINE, Do.PULSE, 1.0, 0.3)):
+            self.assertGreaterEqual(min(body.shown(MINE, pose).values()), 0.5)
+
+    def test_nearly_every_part_of_a_body_made_by_chance_can_be_seen(self):
+        shares = [v for seed in range(60) for v in body.shown(chance(seed)).values()]
+        self.assertLess(sum(v < 0.35 for v in shares) / len(shares), 0.03)
+        self.assertGreater(sum(shares) / len(shares), 0.9)
 
 
 class Anchors(unittest.TestCase):
@@ -492,12 +777,23 @@ class Reads(unittest.TestCase):
     def test_a_wide_body_fits_in_what_it_does_as_well_as_at_rest(self):
         for seed in WIDE:
             spec = any_body(seed)
-            for act in (Do.PULSE, Do.GATHER, Do.TOUCHED, Do.BLOOM):
+            for act in (Do.PULSE, Do.GATHER, Do.TOUCHED, Do.BLOOM, Do.WANDER, Do.GO):
                 for age in (0.0, 0.4, 0.8, 1.3, 2.0):
-                    pose = body.pose_for(spec, act, age, 3.0 + seed + age)
+                    pose = body.pose_for(spec, act, age, 3.0 + seed + age, moving=True, pace=min(1.0, 0.3 + age))
                     im, _ = body.draw(spec, pose, 1.0)
                     box = im.getchannel("A").getbbox()
                     self.assertTrue(box[0] > 0 and box[2] < im.size[0], (seed, act, age, box))
+
+    def test_a_tall_body_is_not_cut_off_at_the_top_by_what_it_does(self):
+        """Body 117 has round lights on a lobe held high: measured by their middles alone, they went out of the
+        top of the layer when it bloomed or woke."""
+        for seed in (117, 10) + WIDE:
+            spec = any_body(seed) if seed != 10 else chance(seed)
+            for act in (Do.BLOOM, Do.WAKE, Do.WANDER, Do.TOUCHED):
+                for age in (0.2, 0.6, 1.3, 2.0):
+                    pose = body.pose_for(spec, act, age, 3.0 + age, moving=True, pace=1.0)
+                    box = body.draw(spec, pose, 1.0)[0].getchannel("A").getbbox()
+                    self.assertGreater(box[1], 0, (seed, act, age, box))
 
     def test_it_is_pixel_art(self):
         """No smoothing: every pixel is there or not, and a body is a few flat colours."""

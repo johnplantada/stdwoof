@@ -195,7 +195,10 @@ has lived with one for a session in a real window.
 - **Its sounds** have not been judged by ear.
 - **The question that asks who it is.** It was reworded after the one real session, and the new wording has not run
   with real Haiku.
-- **60 calls an hour.** The default was raised from 30 after the one real session, and has not run with real Haiku.
+- **60 calls an hour.** The default was raised from 30 after the one real session, and has not run with real Claude.
+- **A model for each job.** Since 12 December 2026 Haiku is asked what to do next, Sonnet about makings and Opus who
+  it is. The one real session was all Haiku. No call has been made with Sonnet or Opus, so their time and cost a call
+  are not measured.
 - **`--speed` with real Claude** has not been checked.
 - **Running over ssh** has not been checked.
 - **The third review's fixes** have not been reviewed again by a separate agent.
@@ -225,8 +228,8 @@ files.
   crashed.
 - **Damaged saves**, with no Claude: 3,000 save files damaged on purpose. About 440 were refused as damaged, the rest
   loaded and lived on, and none crashed.
-- **Simulated days**: three 8-hour days with a stand-in mind and someone present. Each had 12 makings, which is the
-  day's limit, and 52 to 53 calls an hour against the limit of 60.
+- **Simulated days**: three 8-hour days with a stand-in mind and someone present. Each had 12 makings, which was
+  the day's limit then (there is none now), and 52 to 53 calls an hour against the limit of 60.
 - **One real session with Claude Haiku**, about ten minutes (12 December 2026). It made 6 calls: 3 to decide, 2 to
   write a making down and 1 to say who it is. Every answer fit its schema. It made tails it named "stir" and an eye it
   named "sel". It had no ear, and nothing that was typed appeared in any prompt. Asked who it is, it answered with a

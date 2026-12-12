@@ -47,7 +47,10 @@ from . import language as lang
 from .acts import ACTS, Do
 from .life import MAKE_MOST, NEAR, ago
 
-MODEL = os.environ.get("MY_ORGANISM_MODEL", "haiku")
+# The model fits the job. What to do next is asked most often and is a small choice. Whether to make something
+# and what, and writing a making down, are larger. Who it is and what it wants to become is the deepest.
+MODELS = {"next": "haiku", "decide": "sonnet", "write": "sonnet", "who": "opus"}
+ONE = os.environ.get("MY_ORGANISM_MODEL", "")              # if set, this one model does every job (so does --model)
 def _per_hour(default=60):
     """Calls an hour, of every kind: MY_ORGANISM_THOUGHTS_PER_HOUR if it is a whole number, held to 0 to 600.
     Under 2 the mind is off (Mind.__init__): a making takes two calls."""
@@ -194,7 +197,8 @@ def senses(o, now):
         lines.append("You have no eye: you do not know what is in the room, what light there is, or whether "
                      "anything is there, beyond what touches you.")
     if not g["hear"]:
-        lines.append("You have no ear: sound reaches you only as a tremor.")
+        spoken = " Something speaks to you, and no word of it reaches you." if o.deaf(now) else ""
+        lines.append("You have no ear: sound reaches you only as a tremor." + spoken)
     if not g["speed"]:
         lines.append("You have no way to move: you are where you are.")
     if not g["voice"]:
@@ -303,12 +307,13 @@ class Mind:
         mypet.mind.trouble() said, if it has been asked. speed is how much faster than a clock the game's time
         runs (--speed): calls are counted and spaced by the clock, so a fast game can make no more than PER_HOUR
         of them an hour, though with nobody there it makes more of them than a slow one."""
-        self.model = model or MODEL
+        self.one = model or ONE        # one model for every job, or "" for each job its own (MODELS)
+        self.model = self.one or MODELS["decide"]            # the one it was last asked with: what the screen shows
         self.speed = max(1.0, float(speed))
         self.kept_back = min(KEPT_BACK, PER_HOUR // 2)       # with few calls allowed, fewer are kept back
         self.offered = []              # what pressed on it when it was last asked: what its answer may cite
         self.carried = None            # what the last sitting left: {"calls": seconds ago, "ready"}, until it is taken up
-        self.asker = asker or (lambda system, prompt, schema: claude.ask(system, prompt, schema, model=self.model))
+        self.asker = asker             # the stand-in, or None for Claude itself
         self.answers = queue.Queue()
         self.out = set()               # the kinds of call that are out now
         self.calls = []                # when each call was made, by the clock, for the hour's budget
@@ -339,17 +344,25 @@ class Mind:
 
     # -- calling
 
-    def _run(self, kind, system, prompt, schema):
+    def _run(self, kind, system, prompt, schema, model):
         journal.local.call = self.call_ids.get(kind)
         try:
-            self.answers.put((kind, self.asker(system, prompt, schema), None))
+            ask = self.asker or (lambda *said: claude.ask(*said, model=model))
+            self.answers.put((kind, ask(system, prompt, schema), None))
         except Exception as e:          # anything at all: the organism carries on without its mind
             self.answers.put((kind, None, journal.plain(e) or "no answer"))
 
-    def _start(self, kind, system, prompt, schema):
-        threading.Thread(target=self._run, args=(kind, system, prompt, schema), daemon=True).start()
+    def _start(self, kind, system, prompt, schema, model):
+        threading.Thread(target=self._run, args=(kind, system, prompt, schema, model), daemon=True).start()
 
-    def _ask(self, kind, o, prompt, schema, now, about=""):
+    def model_for(self, job):
+        """The model a job is given: the one that was asked for, or the job's own."""
+        return self.one or MODELS[job]
+
+    def _ask(self, kind, o, prompt, schema, now, about="", job=None):
+        """Ask Claude. job is what the call is for where that is not its kind: a decide with nothing to make is
+        only "next"."""
+        self.model = self.model_for(job or kind)
         self.out.add(kind)
         self.calls.append(now / self.speed)
         self.ready = max(-float(self.kept_back), self._thoughts(now) - 1)  # every call is one thought the fewer
@@ -359,7 +372,7 @@ class Mind:
         journal.write("claude.request", call=self.call_ids[kind], what=self.ASKS[kind], about=about, model=self.model,
                       system=SYSTEM, prompt=prompt, schema=schema)
         o.jot("mind", f"asks {self.model}: {self.ASKS[kind]}{' ' + about if about else ''}")
-        self._start(kind, SYSTEM, prompt, schema)
+        self._start(kind, SYSTEM, prompt, schema, self.model)
 
     def _failed(self, err, o):
         if "not logged in" in err.lower() or "run /login" in err.lower():
@@ -481,7 +494,8 @@ class Mind:
         o.changed = None                                          # which it now has
         self.offered = list(schema["properties"]["make"]["properties"].get("moved_by", {}).get("enum", []))
         journal.write("think", why=why, matter=round(o.matter, 1), calls_this_hour=len(self.calls))
-        self._ask("decide", o, prompt, schema, now)
+        weighs = schema["properties"]["make"]["properties"]["what"]["enum"] != ["nothing"]   # a making is on offer
+        self._ask("decide", o, prompt, schema, now, job="decide" if weighs else "next")
 
     def _time_to_think(self, o, now):
         """Why it should think now, or None. The gap since its last thought is by the clock; the waits when nothing

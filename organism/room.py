@@ -1,10 +1,15 @@
 """The organism's room: a bare wall and floor, and whatever the organism has made of it.
 
 frame() makes one picture of the moment, w by h pixels, in the same pixel art as the dog's room (mypet/scene.py):
-drawn small and scaled up by a whole number, 100 units tall whatever its size, the wall meeting the floor at 60
-and the organism standing at 88. The shell (wall and floor, as the organism has painted them) and each thing it has
+drawn small and scaled up by a whole number. The room is 100 units tall, the wall meeting the floor at 60 and the
+organism standing at 88. The shell (wall and floor, as the organism has painted them) and each thing it has
 made are drawn once and kept; each frame adds the organism (body.py), the matter it was fed, the little effects,
 the hour's light, and the bubble its thought is written in (main.py writes the words).
+
+The picture closes in on what there is to see (aim): a small organism in a bare room is shown large, and the view
+draws back as it grows and as it hangs things on its wall. Closed in, the bottom of the room is what is seen: the
+floor stays where it is and the top of the wall is left out. Places across the room are shares of its width, so
+nothing is left out sideways. The view is the game's, not the organism's: nothing of it is saved.
 
 Nothing here is the organism's to decide but what it made: a thing is the few plain shapes the language allows
 (language.check_thing), and the paint is a colour of matter it held and a pattern from a short list. The room is
@@ -32,6 +37,10 @@ PAPER = art.PAPER
 BARE_WALL, BARE_FLOOR = (204, 200, 192), (148, 142, 134)      # the room before the organism paints it
 DARK = (44, 40, 46)
 STAND = 2.5                # units behind the organism's own line that a thing on the floor stands
+MOST = 2.4                 # the nearest the view closes in: the room is drawn this many times its plain size
+WIDE = 110.0               # units of the room's width always in the picture, so that its things do not pile up
+AIR = 6.0                  # units kept clear over the highest the organism is measured to come
+EASE = 1.6                 # seconds the view takes to ease to a new zoom
 
 
 def _x(share, w, k):
@@ -292,26 +301,101 @@ def effect(d, name, x, y, age, k, t, colour=(240, 232, 214)):
 
 # ---------------------------------------------------------------- the picture ----
 
-def where(o, w, h):
+# What it is doing when it comes highest, and how long into it: the poses its reach is measured in. It blooms
+# stretched tall with everything spread, and it hops at play; nothing else it does comes near those two. Its parts
+# sway by the clock, each in its own time, so each is posed at several moments: AIR covers what falls between them.
+PEAKS = ((Do.BLOOM, 0.33), (Do.USE, 0.37))
+CLOCKS = (0.0, 0.45, 1.25, 2.1, 3.0, 4.2, 5.6, 7.3)
+
+
+@lru_cache(maxsize=16)
+def reach(spec_json, abilities_json):
+    """The highest the organism ever comes, in units from the floor, a little over its top: stretched tall as it
+    blooms, in a hop at play, in the air on its wings, and through each ability it has made. Measured by posing
+    it, so it is whatever body.py draws; kept, since it only changes when the organism does."""
+    spec, abilities = json.loads(spec_json), json.loads(abilities_json)
+    play = {"thing": {"use": "play"}}                   # what it uses matters only to USE
+    poses = [body.pose_for(spec, act, age, clock, data=play) for act, age in PEAKS for clock in CLOCKS]
+    poses += [body.pose_for(spec, Do.WANDER, 1.0, clock, True, 1.0) for clock in CLOCKS[:2]]      # as it travels
+    for a in abilities:                                 # at each of its keys, and half way between them
+        at = [key["at"] for key in a["keys"]]
+        for u in at + [(p + q) / 2 for p, q in zip(at, at[1:])]:
+            poses.append(body.pose_for(spec, Do.DO, u * a.get("seconds", 4.0), CLOCKS[0], data={"ability": a}))
+    return max(body.draw(spec, pose, 2.0)[1]["top"][1] for pose in poses)
+
+
+def aim(o, w, h, clear=0.0):
+    """How far the view should close in on the room, 1 (all of it) to MOST: as far as still shows the whole
+    organism at the highest it ever comes with AIR over it, every thing it has made whole, and WIDE units of the
+    room across. clear is the share of the picture's height the screen wants free over the organism, for the words
+    of a thought: half of AIR is kept under them, for what its reach was not measured at."""
+    under = 100 - GROUND
+    up = reach(json.dumps(o.spec(), sort_keys=True), json.dumps(o.abilities, sort_keys=True))
+    need = max(under + up + AIR, (under + up + AIR / 2) / max(0.05, 1 - clear))
+    for thing in o.things:
+        foot = thing["y"] if thing["on"] == "wall" else GROUND - STAND
+        need = max(need, 100 - foot + max((s["y"] + s["h"] for s in thing["shapes"]), default=0.0) + 2)
+    return max(1.0, min(MOST, 100 / need, 100 * w / (WIDE * h)))
+
+
+def zoom(o, w, h, clear=0.0, t=None):
+    """How far the view is closed in now. It eases to where it aims over EASE seconds of the clock t, which
+    frame() gives: without one it is only read. A first look, or a picture of another size, starts where it aims."""
+    want, key = aim(o, w, h, clear), (w, h, clear)
+    v = getattr(o, "_view", None)
+    if v is None or v["key"] != key:
+        v = o._view = {"key": key, "z": want, "from": want, "to": want, "at": t}
+    if t is not None:
+        if v["at"] is None:
+            v["at"] = t
+        if want != v["to"]:                             # it grew, or made a thing: the view sets off from where it is
+            v.update({"from": v["z"], "to": want, "at": t})
+        u = (t - v["at"]) / EASE
+        v["z"] = want if not 0 <= u < 1 else v["from"] + (want - v["from"]) * u * u * (3 - 2 * u)
+    return v["z"]
+
+
+def _lens(w, h, z):
+    """A picture w by h closed in by z, as (n, w, h, tall): each pixel of the art is n of the screen's, the picture
+    is w by h of them, and the whole room is tall of them high, of which the bottom h are seen. The art is as fine
+    as in a picture z times taller, so the room, its things and the organism keep one size of pixel. tall is
+    rounded down: the picture is never closed in further than z, so what aim() fits in it is in it."""
+    n = art.pixel(round(h * z))
+    return n, -(-w // n), -(-h // n), max(-(-h // n), int(h * z / n))
+
+
+def where(o, w, h, clear=0.0):
     """Where the organism is, in pixels from the left, and the share of the width that is."""
-    x = _x(o.x, w, h / 100)
+    n, sw, _, tall = _lens(w, h, zoom(o, w, h, clear))
+    x = n * _x(o.x, sw, tall / 100)
     return x, x / w
 
 
-def head(o, w, h):
+def head(o, w, h, clear=0.0):
     """About where the top of the organism is, in pixels: what its thoughts point at."""
-    k = h / 100
-    px, _ = where(o, w, h)
+    n, _, sh, tall = _lens(w, h, zoom(o, w, h, clear))
+    k = n * tall / 100
+    px, _ = where(o, w, h, clear)
     dx, up = getattr(o, "_anchors", {}).get("top", (0.0, o.body["h"] + 2))
-    return px + dx * k * o.face, (GROUND - up) * k
+    return px + dx * k * o.face, n * sh - (100 - GROUND + up) * k
 
 
-def frame(o, now, t, w, h, bubble=None):
-    """The whole picture of this moment, as an RGB image w by h: drawn small and scaled up."""
-    n = art.pixel(h)
+def across(o, w, h, clear=0.0):
+    """From where to where across the picture the organism is drawn, as shares of its width: what a click is on.
+    It is as the last frame drew it; before any has, it is its body's width where it stands."""
+    if getattr(o, "_across", None):
+        return o._across
+    x, half = where(o, w, h, clear)[0], (o.body["w"] / 2 + 1) * h * zoom(o, w, h, clear) / 100
+    return (x - half) / w, (x + half) / w
+
+
+def frame(o, now, t, w, h, bubble=None, clear=0.0):
+    """The whole picture of this moment, as an RGB image w by h: drawn small and scaled up. clear is the share of
+    its height to keep free over the organism (see aim)."""
+    n, sw, sh, tall = _lens(w, h, zoom(o, w, h, clear, t))
+    small = _frame(o, now, t, sw, tall, sh, bubble)
     if n == 1:
-        return _frame(o, now, t, w, h, bubble)
-    small = _frame(o, now, t, -(-w // n), -(-h // n), bubble)
+        return small
     return small.resize((small.width * n, small.height * n), Image.Resampling.NEAREST).crop((0, 0, w, h))
 
 
@@ -328,14 +412,15 @@ def _things(im, o, w, k, front):
         im.paste(pic, (round(fx - ox), round(fy - oy)), pic)
 
 
-def _frame(o, now, t, w, h, bubble=None):
+def _frame(o, now, t, w, h, seen, bubble=None):
+    """The room drawn w by h, and the bottom seen rows of it kept: the picture, before it is scaled up."""
     k = h / 100
     wall_json, floor_json = json.dumps(o.wall, sort_keys=True), json.dumps(o.floor, sort_keys=True)
     im = shell(w, h, wall_json, floor_json).copy()
     _things(im, o, w, k, front=False)
     d = ImageDraw.Draw(im, "RGBA")
 
-    px, _ = where(o, w, h)
+    px = _x(o.x, w, k)
     act, age = o.act, o.act.age(now)
     speed = o.grants()["speed"]
     moving = o.moving()
@@ -349,7 +434,10 @@ def _frame(o, now, t, w, h, bubble=None):
     far = 1 / (1 + lift / 20)
     art._shadow(d, px, (GROUND + 0.3) * k, max(3.0, anchors["half_w"]) * k * far, max(1.0, 1.6 * k * far), int(64 * far))
     ox = body.ORIGIN_X if o.face > 0 else body.LAYER_W - body.ORIGIN_X
-    im.paste(layer, (round(px - ox * k), round(GROUND * k - body.ORIGIN_Y * k)), layer)
+    left = round(px - ox * k)
+    im.paste(layer, (left, round(GROUND * k - body.ORIGIN_Y * k)), layer)
+    box = layer.getbbox()
+    o._across = ((left + box[0]) / w, (left + box[2]) / w) if box else None
     _things(im, o, w, k, front=True)
     d = ImageDraw.Draw(im, "RGBA")
 
@@ -373,7 +461,8 @@ def _frame(o, now, t, w, h, bubble=None):
     if when != "day":
         pools = tuple((round(x / 4) * 4, round(y / 4) * 4, round(r)) for x, y, r in lights(o, w, k, anchors, px))
         im = ImageChops.multiply(im, _light(w, h, when, pools))
-        d = ImageDraw.Draw(im, "RGBA")
+    if seen < h:                                        # closed in: the top of the wall is left out
+        im = im.crop((0, h - seen, w, h))
     if bubble:
-        art._bubble(d, bubble, w, h, k)
+        art._bubble(ImageDraw.Draw(im, "RGBA"), bubble, w, seen, k)
     return im

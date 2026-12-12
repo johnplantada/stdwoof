@@ -9,7 +9,7 @@ decides what it does next and what it makes, and writes each making down in the 
 - The body. What it can do and sense comes from the parts it has made (language.grants): with no mover it stays
   where it is; with no eye it is not told what is in the room; with no ear, words reach it only as a tremor.
 - Time. It tires and must rest; its ease wears down, faster at night with no light; a making is followed by a
-  wait before the next, longer each time in a day.
+  wait before the next.
 
 Time is always passed in. tick() is called every frame; touch(), feed() and hear() are what the presence can do;
 direct(), begin_making(), finish_making(), fail_making() and named() are how its mind acts on it. When its mind
@@ -58,14 +58,20 @@ DOZE = 25.0                # energy under which it may choose to rest of itself
 FRESH = 60.0               # energy over which its mind is not offered rest, and a touch wakes it
 AGED = 1200.0              # seconds in one place before being rooted presses on one that leans to restlessness
 UNSEEN_S = 90.0            # seconds after something it could not see that being blind presses on it
+UNHEARD_S = 7200.0         # seconds after it was spoken to with no ear that being deaf presses on it
+DEAF = "deaf to what is said"    # at most six words, as what moved a making is kept
 PLAN_S = 300.0             # seconds within which it may go over what its mind last decided once more, before it drifts
-COOL, COOLER = 90.0, 60.0  # seconds after a making before the next, and how many more for each one made today
-def _per_day(default=12):
-    """Makings a day at most: MY_ORGANISM_MAKES_PER_DAY if it is a whole number, held to 0 or more."""
+COOL = 90.0                # seconds after a making before the next
+
+
+def _per_day():
+    """Makings a day at most, or None for no limit, which is how it is unless MY_ORGANISM_MAKES_PER_DAY is a
+    whole number (held to 0 or more). Matter is what a making costs, and that is the limit that is always there."""
     try:
-        return max(0, int(os.environ.get("MY_ORGANISM_MAKES_PER_DAY", default)))
-    except ValueError:
-        return default
+        return max(0, int(os.environ["MY_ORGANISM_MAKES_PER_DAY"]))
+    except (KeyError, ValueError):
+        return None
+
 
 
 PER_DAY = _per_day()
@@ -169,6 +175,7 @@ class Organism:
         self.seen_at, self.focused = now, None
         self.changed = None            # when the presence last did something its mind has not thought about
         self.did_at = float("-inf")    # when the presence last did anything
+        self.unheard = float("-inf")   # when it was last spoken to and had no ear for it
         self._grants = None
 
     # ------------------------------------------------------------ its body ----
@@ -321,6 +328,8 @@ class Organism:
         self._eased((VOICE if heard else TREMOR) * 0.5 ** self._again("spoken", now))
         reached = lang.few_words(words, 40, 200) if heard else lang.tremor(words)
         self.happened(f"a voice: {reached}" if heard else reached, now)
+        if not heard:
+            self.unheard = now
         self.flash = ("sound", now)
         self._stirred(now)
         journal.write("heard", ear=heard, reached=reached)
@@ -685,9 +694,9 @@ class Organism:
         if self.asleep():
             return "at rest"
         n = self._made_today(now)
-        if n >= PER_DAY:
+        if PER_DAY is not None and n >= PER_DAY:
             return "enough made for today"
-        wait = self.last_make + COOL + COOLER * n - now
+        wait = self.last_make + COOL - now
         return "still settling from the last making" if wait > 0 else ""
 
     def _room_for(self, what):
@@ -748,9 +757,15 @@ class Organism:
         old = {e["id"] for e in self.made if now - e["at"] >= UNMAKE_AFTER and not e.get("unmade")}
         return [m["name"] for m in self.parts + self.things + self.abilities if m["id"] in old]
 
+    def deaf(self, now):
+        """It was spoken to not long ago, and has no ear: no word of it reached it."""
+        return not self.grants()["hear"] and now - self.unheard < UNHEARD_S
+
     def pressures(self, now):
         """What presses on it now, in its own terms: what a making must answer."""
         g, out = self.grants(), []
+        if self.deaf(now):                                   # this comes first, and stays long after the tremor
+            out.append(DEAF)
         if self.matter >= SPILLING:
             out.append("spilling with matter")
         if self.energy < 35:
@@ -762,8 +777,6 @@ class Organism:
             out.append("touched")
         if any(w.startswith("matter came") for w in lately):
             out.append("fed")
-        if any(w.startswith("a tremor") for w in lately):
-            out.append("a tremor you cannot hold")
         if any(w.startswith("a voice") for w in lately):
             out.append("a voice")
         if not self.lit(now) and g["see"]:                   # without an eye it does not know it is dark
@@ -949,8 +962,10 @@ class Organism:
                  "feeler": 1 + 0.4 * many, "tentacle": 1 + 0.4 * many}
         weights = [(3.0 if lack.get(w) else 1.0) * taste.get(w, 1.0) for w in can]
         what = self.rng.choices(list(can), weights)[0]
+        if self.deaf(now) and "ear" in can and self.rng.random() < 0.7:    # spoken to and deaf, it mostly makes an ear
+            what = "ear"
         size = self.rng.choice(list(can[what]))
-        if not self.begin_making(what, size, "", "restless", now):
+        if not self.begin_making(what, size, "", DEAF if what == "ear" and self.deaf(now) else "restless", now):
             return False
         self.making["raw"] = instinct.raw(what, self.rng, self.colours, lang.hosts_of(self.parts),
                                           [t["name"] for t in self.things])
@@ -982,6 +997,7 @@ class Organism:
                 "unfinished": self.unfinished, "recent": self.recent,
                 "used": {k: list(v) for k, v in self.used.items() if now - v[1] <= AGAIN_S},
                 "moved_at": self.moved_at, "motes": self.motes, "did_at": self.did_at if self.did_at > float("-inf") else None,
+                "unheard": self.unheard if self.unheard > float("-inf") else None,
                 "last_touch": self.last_touch if self.last_touch > float("-inf") else None, "asleep": self.asleep(), "last_seen": now}
 
     @classmethod
@@ -1077,6 +1093,7 @@ class Organism:
                 o.used[key] = (int(lang._num({"n": v[0]}, "n", 0, 1000, 0)), lang._num({"at": v[1]}, "at", 0.0, now, now))
         o.moved_at = lang._num(d, "moved_at", 0.0, now, now)
         o.did_at = lang._num(d, "did_at", float("-inf"), now, float("-inf"))
+        o.unheard = lang._num(d, "unheard", float("-inf"), now, float("-inf"))
         o.last_touch = lang._num(d, "last_touch", float("-inf"), now, float("-inf"))
         apart = max(0.0, now - lang._num(d, "last_seen", 0.0, now, now))
         o.away(apart, now)

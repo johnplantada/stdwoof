@@ -310,7 +310,37 @@ class Presence(unittest.TestCase):
         self.assertFalse(reached["heard"])
         self.assertNotIn(SECRET, json.dumps(o.to_dict(NOON)))
         self.assertTrue(any(w.startswith("a tremor") for _, w, _ in o.timeline(NOON)))
-        self.assertIn("a tremor you cannot hold", o.pressures(NOON))
+        self.assertEqual(life.DEAF, o.pressures(NOON)[0])
+
+    def test_spoken_to_with_no_ear_being_deaf_presses_on_it_until_it_has_one(self):
+        o = life.Organism(now=NOON, seed=1)
+        self.assertNotIn(life.DEAF, o.pressures(NOON))             # nobody has spoken: it does not know what it lacks
+        o.hear("hello", NOON)
+        t = NOON
+        for _ in range(40):                                        # much else happens, and the tremor is long gone by
+            t += 60
+            o.touch(t)
+        self.assertFalse(any(w.startswith("a tremor") for _, w, _ in o.timeline(t)))
+        self.assertEqual(life.DEAF, o.pressures(t)[0])
+        again = life.Organism.from_dict(json.loads(json.dumps(o.to_dict(t))), t)
+        self.assertEqual(life.DEAF, again.pressures(t)[0])         # and it is kept
+        self.assertNotIn(life.DEAF, o.pressures(NOON + life.UNHEARD_S + 1))
+        o.parts.append(dict(lang.check_part({"style": "point"}, "ear", o.colours, "small"), id="e1"))
+        o._grants = None
+        self.assertNotIn(life.DEAF, o.pressures(t))
+
+    def test_deaf_and_by_chance_it_most_often_makes_an_ear(self):
+        made = []
+        for seed in range(40):
+            o = life.Organism(now=NOON, seed=seed)
+            o.matter = 100.0
+            o.hear("hello", NOON + 50)
+            if o.by_chance(NOON + 60, chance=1.0):
+                made.append((o.making["what"], o.making["moved_by"]))
+        ears = [m for m in made if m[0] == "ear"]
+        self.assertGreater(len(ears), len(made) / 2)
+        self.assertTrue(all(m[1] == life.DEAF for m in ears))
+        self.assertTrue(all(m[1] == "restless" for m in made if m[0] != "ear"))
 
     def test_with_an_ear_it_has_the_words(self):
         o, t = grown(whats=("ear",))
@@ -359,16 +389,18 @@ class Making(unittest.TestCase):
         self.assertTrue(o.begin_making("leg", "large", "", "restless", NOON))
         self.assertEqual("small", o.making["size"])
 
-    def test_it_must_settle_between_makings_and_stops_for_the_day(self):
+    def test_it_must_settle_between_makings_and_no_day_is_ever_full(self):
         o = life.Organism(now=NOON, seed=1)
         _, t = make(o, NOON, "spike")
         o.matter = 100
         self.assertTrue(o.may_make(t))
         self.assertEqual({}, o.affordable(t))
-        self.assertFalse(o.may_make(t + life.COOL + life.COOLER + 5))
-        o.today = [life.day(t), life.PER_DAY]
-        self.assertEqual("enough made for today", o.may_make(t + 9999))
-        self.assertFalse(o.may_make(t + 86400 * 1.2))
+        self.assertIsNone(life.PER_DAY)
+        o.today = [life.day(t), 500]                               # however many it has made today,
+        self.assertFalse(o.may_make(t + life.COOL + 1))            # the wait is the same, and it may make again
+        with mock.patch.object(life, "PER_DAY", 3):                # unless a limit was asked for
+            self.assertEqual("enough made for today", o.may_make(t + 9999))
+            self.assertFalse(o.may_make(t + 86400 * 1.2))
 
     def test_what_does_not_hold_costs_nothing(self):
         o = life.Organism(now=NOON, seed=1)
@@ -716,6 +748,28 @@ class Judgement(Home):
         self.assertEqual(["gather", "still"], [s["do"] for s in o.plan])
         live(o, NOON + 3, 20, m=m, until=lambda: a.asked)
         self.assertIn("something touched you", a.asked[0][2])
+
+    def test_each_job_is_given_the_model_that_fits_it_unless_one_is_asked_for(self):
+        for one in ("", "haiku"):
+            o = life.Organism(now=NOON, seed=1)
+            a, used = Answers(o, make="spike"), {}
+
+            def ask(system, prompt, schema, model=None):
+                job = a.kind(schema)
+                if job == "decide" and "What you could make now" not in prompt and "You could unmake" not in prompt:
+                    job = "next"                                   # nothing to make: only what to do next
+                used.setdefault(job, set()).add(model)
+                return a(system, prompt, schema)
+
+            with mock.patch.object(mind.claude, "ask", ask):
+                m = mind.Mind(why_not="", model=one or None)
+                m._start = lambda *args: m._run(*args)
+                live(o, NOON, 3 * 3600, m=m, until=lambda: o.name and len(used) == 4)
+            self.assertEqual({"next", "decide", "write", "who"}, set(used), one)
+            want = {job: {one or model} for job, model in mind.MODELS.items()}
+            self.assertEqual(want, used, one)
+            self.assertIn(m.model, {one} if one else set(mind.MODELS.values()))        # what the screen shows
+        self.assertEqual({"next": "haiku", "decide": "sonnet", "write": "sonnet", "who": "opus"}, mind.MODELS)
 
     def test_it_says_who_it_is_from_what_it_has_made(self):
         o = life.Organism(now=NOON, seed=1)
@@ -1573,7 +1627,7 @@ class Mended(Home):
         o.touch(NOON)
         t = live(o, NOON, 60, m=m, until=lambda: held)
         self.assertIn("blind to the room", m.offered)
-        kind, system, prompt, schema = held.pop()
+        kind, system, prompt, schema, _ = held.pop()
         answer = a(system, prompt, schema)
         answer["make"].update(what="eye", moved_by="blind to the room")
         t += 5 * 60                                             # five seconds by the clock: five minutes in the game
@@ -1624,7 +1678,7 @@ class Mended(Home):
         self.assertEqual((Do.WAKE, ["touch"]), (o.act.name, o.sounds))
 
     def test_a_number_that_is_not_one_is_not_taken_for_its_limits(self):
-        for value, per_day, per_hour in (("abc", 12, 60), ("", 12, 60), ("3", 3, 3), ("-4", 0, 0), ("2.5", 12, 60)):
+        for value, per_day, per_hour in (("abc", None, 60), ("", None, 60), ("3", 3, 3), ("-4", 0, 0), ("2.5", None, 60)):
             with mock.patch.dict(os.environ, {"MY_ORGANISM_MAKES_PER_DAY": value,
                                               "MY_ORGANISM_THOUGHTS_PER_HOUR": value}):
                 self.assertEqual((per_day, per_hour), (life._per_day(), mind._per_hour()), value)

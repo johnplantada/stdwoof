@@ -119,6 +119,7 @@ class Prefs:
 
 class Game:
     PANEL_MIN_COLS = 90
+    THOUGHT_ROWS = 3                   # the most rows a thought is written on
     HINT_S = 30
     LOG_STYLE = {"thinks": ("~", THINK, ITAL), "says": ("\"", INK, ""), "you": ("›", ACCENT, ""),
                  "news": (" ", INK, ""), "mind": ("·", DIM, ""), "error": ("!", WARN, "")}
@@ -141,6 +142,7 @@ class Game:
         except (OSError, TypeError, ValueError):
             pass
         self.band, self.band_top, self.px_w, self.px_h = 4, 1, 320, 80
+        self.clear = 0.0               # the share of the picture kept free over the organism, for its thoughts
         self.show_who = False
         self.about_rows = 0
         self.rows_drawn, self.panel_drawn, self.said = {}, {}, []
@@ -170,6 +172,8 @@ class Game:
         self.about_rows = len(self.about())
         self.band = max(4, min(40, rows - 2 - max(1, self.about_rows)))
         self.band_top = 1
+        # A thought sits over its head, a row clear of it: the view leaves that many rows free up there.
+        self.clear = (self.THOUGHT_ROWS + 1 + self.bubble_top()) / self.band
         want = self.prefs.get("panel") and cols >= self.PANEL_MIN_COLS
         self.panel_w = min(56, max(30, cols * 2 // 5)) if want else 0
         self.room = cols - self.panel_w
@@ -207,6 +211,10 @@ class Game:
 
     # -- the thought bubble
 
+    def bubble_top(self):
+        """The highest row of the picture a thought may be written on: the very top is left, where there is room."""
+        return 1 if self.band > 8 else 0
+
     def bubble(self):
         """What it thinks, laid out on whole cells over it: (lines, thought, the box in cells as col, row, width,
         height, the cell its tail points at). None when it is quiet."""
@@ -216,13 +224,13 @@ class Game:
         words, _, _, thought = b
         C, band = self.room, self.band
         wide = max(8, min(34, C - 8))
-        lines = (wrap(words, wide) or [cut(words, wide)])[:3]
+        lines = (wrap(words, wide) or [cut(words, wide)])[:self.THOUGHT_ROWS]
         tw = max(cells(x) for x in lines)
-        hx, hy = room.head(self.o, self.px_w, self.px_h)
+        hx, hy = room.head(self.o, self.px_w, self.px_h, self.clear)
         hc, hr = hx / self.px_w * C, hy / self.px_h * band
         col = max(2, min(C - tw - 2, round(hc - tw / 2 + self.o.face * min(6, tw / 3))))
         bottom = min(band - 1, int(hr) - 2)
-        top = max(1 if band > 8 else 0, bottom - len(lines) + 1)
+        top = max(self.bubble_top(), bottom - len(lines) + 1)
         return lines, thought, (col, top, tw, len(lines)), (hc, hr)
 
     def draw_bubble(self, b):
@@ -285,7 +293,7 @@ class Game:
         self.header(now)
 
         b = self.bubble()
-        im = room.frame(o, now, now, self.px_w, self.px_h, bubble=self.bubble_box(b))
+        im = room.frame(o, now, now, self.px_w, self.px_h, bubble=self.bubble_box(b), clear=self.clear)
         if self.mode == "kitty":
             self.write(f"{ESC}[{self.band_top + 1};1H")
             self.write(term.kitty_frame(im, self.room, self.band, self.turn))
@@ -456,8 +464,8 @@ class Game:
                     self.press(key)
                     return
         if self.band_top <= row < self.band_top + self.band and col < self.room:
-            _, share = room.where(self.o, self.px_w, self.px_h)
-            if abs(col / self.room - share) < 0.08:
+            a, b = room.across(self.o, self.px_w, self.px_h, self.clear)    # on it, or in the cell beside it
+            if a - 1 / self.room <= (col + 0.5) / self.room <= b + 1 / self.room:
                 self.o.touch(self.now())
 
     # -- the loop
@@ -584,8 +592,8 @@ def main(argv=None):
                                                              "an hour by the clock)")
     ap.add_argument("--blocks", action="store_true", help="draw with half-block characters, not pictures")
     ap.add_argument("--no-mind", action="store_true", help="no Claude: it grows by chance")
-    ap.add_argument("--model", default=None, help="which Claude model is its mind (haiku, sonnet, opus, …); "
-                                                  "without this, MY_ORGANISM_MODEL, or haiku")
+    ap.add_argument("--model", default=None, help="one Claude model for all its mind does (haiku, sonnet, opus, …); "
+                                                  "without this or MY_ORGANISM_MODEL, each job has its own")
     ap.add_argument("--log", action="store_true", help="read the journal as it is written: every question to "
                                                        "Claude and its answer, every making (ctrl-c stops)")
     a = ap.parse_args(argv)
@@ -630,7 +638,7 @@ def main(argv=None):
         life.save(o, now)
     the_mind = mind.Mind(why_not=why_not, model=a.model, speed=a.speed)
     carried(the_mind)
-    journal.write("start", name=o.name, made=len(o.made), model=the_mind.model, thoughts_per_hour=mind.PER_HOUR,
+    journal.write("start", name=o.name, made=len(o.made), model=the_mind.one or mind.MODELS, thoughts_per_hour=mind.PER_HOUR,
                   makes_per_day=life.PER_DAY, mind=the_mind.state, why_no_mind=the_mind.reason, drawn_as=mode,
                   speed=a.speed, seed=o.seed, colours=o.colours)
     run(o, the_mind, a.speed, mode)

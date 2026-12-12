@@ -98,9 +98,10 @@ It needs what the dog needs. If `./pet` has not set that up already, the first `
 for no name: the organism may name itself. `./grow --no-mind` runs it without Claude. Then it grows by chance, and
 nothing is sent.
 
-It is slow on purpose. Nothing is made in its first 40 seconds, at least a minute and a half passes between makings,
-and it makes 12 a day at most. `./grow --no-mind --speed 600` shows one grow quickly, by chance; at `--speed 20`,
-one left alone still makes something only every few minutes. The organism is new:
+It is slow on purpose. Nothing is made in its first 40 seconds, and a minute and a half passes between makings. There
+is no limit on how many it makes in a day: a making costs matter, and matter is what it must wait for.
+`./grow --no-mind --speed 600` shows one grow quickly, by chance; at `--speed 20`, one left alone still makes
+something only every few minutes. The organism is new:
 [Testing](docs/testing.md#the-organism) says how far it has been checked.
 
 | Key | What it does |
@@ -112,14 +113,17 @@ one left alone still makes something only every few minutes. The organism is new
 | `l` `m` | The log, the sound |
 | `q` | Save and leave; it rests and gathers matter while you are away |
 
-Claude is its judgement. Claude Haiku is told what the organism is as it has made itself, what it senses, what just
-happened, and what it could make and pay for now. It decides what the organism does next and whether it makes
-something, and then writes the making down. The game decides what cannot be argued with: what things cost, what its
-body lets it sense and do, and how often it may make. Chance decides how each one begins: which colours of matter it
-holds, what comes cheaply to it, and how it leans. What it writes down is plain data, checked by code and never run.
+Claude is its judgement. Claude is told what the organism is as it has made itself, what it senses, what just happened,
+and what it could make and pay for now. It decides what the organism does next and whether it makes something, and then
+writes the making down. The model fits the job: Haiku for what to do next, Sonnet for a making, Opus when it is asked
+who it is and what it wants to become. `--model` gives one model all of it. The game decides what cannot be argued with:
+what things cost, what its body lets it sense and do, and how often it may make. Chance decides how each one begins:
+which colours of matter it holds, what comes cheaply to it, and how it leans. What it writes down is plain data, checked
+by code and never run.
 
 It senses only through what it has made. With no eye, it is not told whether you are there. With no ear, what you type
-reaches it as a tremor: long or short, sharp or soft, rising or flat.
+reaches it as a tremor: long or short, sharp or soft, rising or flat. Being deaf to you then presses on it until it
+makes one.
 
 **What leaves your machine.** Each call sends Anthropic the organism's own prompt: what it has made and, when it
 decides what to do next, how it is and the last half hour of what happened to it. No word you type is in any of that

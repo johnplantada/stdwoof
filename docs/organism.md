@@ -24,10 +24,10 @@ It needs what the dog needs. If `./pet` has not set that up already, the first `
 [setup](guide.md#the-first-run). A new organism is told of in a few lines, with what is sent to Anthropic and what is
 not, and begins when you press return. It asks for no name: the organism may name itself.
 
-The top line says what it calls itself (`unnamed` at first), what it is doing, three bars (matter, energy and ease,
-each five blocks for 0 to 100) and its mind: the model's name, `thinking` while a call is out, or `by instinct` and
-why. In a narrow window the bars are left out, and in a narrower one its mind too: the bars need about 70 columns with
-a mind and about 90 without one, and more when its name or what it is doing is long. The picture is its room, with its
+The top line says what it calls itself (`unnamed` at first), what it is doing, three bars (matter, energy and ease, each
+five blocks for 0 to 100) and its mind: the model it last asked, `thinking` while a call is out, or `by instinct` and
+why. In a narrow window the bars are left out, and in a narrower one its mind too: the bars need about 70 columns with a
+mind and about 90 without one, and more when its name or what it is doing is long. The picture is its room, with its
 thought written over it. Under the picture are the last thing that happened and the keys.
 
 | Key | What it does |
@@ -46,7 +46,7 @@ The keys on the bottom line can be clicked. You cannot tell it what to be. There
 |---|---|
 | `--new` | Begin a new organism. The old one is kept as `organism.json.old`. |
 | `--no-mind` | No Claude. It grows by chance, and nothing is sent anywhere. |
-| `--model sonnet` | Which Claude is its mind. Haiku unless you say, here or in `MY_ORGANISM_MODEL`. |
+| `--model haiku` | One Claude model for everything its mind does, here or in `MY_ORGANISM_MODEL`. Unless you say, each job has the model that fits it: Haiku, Sonnet or Opus (see [Its mind](#its-mind)). Haiku for all of it is quickest and costs least of your usage. |
 | `--blocks` | Draw with half-block characters, not pictures. It does so anyway outside Ghostty and kitty; if it guesses wrong, `MY_PET_GRAPHICS=kitty` or `blocks` says which. |
 | `--speed 20` | Run time this many times as fast: any number above 0, up to 600. Its mind is still asked only so often by the clock, so a fast game has fewer thoughts in each of its hours. To watch one grow quickly, use `--no-mind --speed 600`. At `--speed 20`, one left alone makes something only every few minutes. |
 | `--log` | Read the journal as it is written, in another window: every question to Claude and its answer, every making. Ctrl-c stops. |
@@ -101,7 +101,7 @@ those.
 | Feeding it | A mote worth 12, then 6, 3 and 1 for feedings within an hour of each other, and half as much again once it has a mouth. It is worth nothing until the organism takes it in. About one feeding in three is of a colour it did not hold; it can hold 8 |
 | A thing it makes to feed it | 4 an hour each, for up to three. With a mouth, going to one gives 5 more, if it has not done so in the last ten minutes |
 | A making costs | Its base price (from 6 for a spike or a coat of paint to 22 for a thing that feeds it); 1.4 times that for a medium part, body or thing and 1.8 for a large one; 10% more for each making of its sort made before, up to 20 of them (parts, bodies, things, abilities and paint are each counted apart, and what was unmade still counts); times how cheaply that comes to this organism (0.6 to 1.5, set at birth). Never less than 3 |
-| Between makings | 90 seconds, and a minute more for each making begun that day. At most 12 a day (`MY_ORGANISM_MAKES_PER_DAY`). A making that came to nothing and an unmaking count as makings here. The first may come 40 seconds into its life |
+| Between makings | 90 seconds. There is no limit on makings in a day: what a making costs in matter is the limit. `MY_ORGANISM_MAKES_PER_DAY` sets one if you want one. A making that came to nothing and an unmaking count as makings here. The first may come 40 seconds into its life |
 | Unmaking | A part, thing or ability made over half an hour ago can be unmade for half its price back |
 
 It also has energy and ease, each out of 100. It begins with 90 and 60. Being awake tires it a little; moving,
@@ -153,7 +153,8 @@ Its mind is told only what its body can sense.
   at them. A touch is "something touched you". The dark still wears on its ease, but it does not know why.
 - **No ear:** what you type reaches it as "a tremor in the air", told by its length, its punctuation and whether it
   is all capitals. The screen says so when you speak. **No word you type is sent to Anthropic until it has made an
-  ear.**
+  ear.** For two hours after you speak to one with no ear, being deaf to what is said presses on it, first among what
+  presses, so one that is spoken to is likely to make an ear soon. Whether it does is still its own call.
 - **No way to move:** it stays where it is. What it is fed falls within reach, and a thing it makes stands beside it,
   where there is room for two on the floor and two on the wall.
 - **No mouth:** it has no call. The sounds you hear are the room's.
@@ -162,21 +163,23 @@ Its thoughts begin at 3 words and grow by one with each part, thing and ability 
 
 ## Its mind
 
-Three kinds of call, all to Claude through your own `claude` login, Haiku unless you say
-([organism/mind.py](../organism/mind.py)):
+Three kinds of call, all to Claude through your own `claude` login ([organism/mind.py](../organism/mind.py)). Each has
+the model that fits the job, unless `--model` or `MY_ORGANISM_MODEL` gives one model all of them:
 
 1. **Decide.** Who it has said it is, how it leans, what it is as it has made itself (each making with what pressed on
    it then and why it was made), what it senses, what happened lately, what it can do, what it could make and pay for
    now, and what presses on it. It answers with a thought, up to 8 steps to do, and a making, an unmaking or nothing.
+   When there is nothing it could make or unmake, this is only what to do next, and Haiku is asked. When there is,
+   Sonnet is.
 2. **Write.** If it set out to make something, it gathers itself (you see matter drawn in), and a second call writes
    the making down. That call's form is built for the one thing being made, in the one size it paid for. Matter is
    spent only when the making holds. If the call fails, as it does when it has taken two minutes, the making comes to
-   nothing.
+   nothing. Sonnet writes it.
 3. **Who.** After its second making, and every third after that, it is asked who it is and what it is becoming, from
-   what it has made and done. It may name itself.
+   what it has made and done. It may name itself. This is its deepest thought, and Opus is asked.
 
 A making must answer something that presses on it now, picked from a list the game works out: spilling with matter,
-tired, dull, touched, fed, the dark, a tremor it cannot hold, a voice, alone, what it wants to become, and so on.
+tired, dull, touched, fed, the dark, deaf to what is said, a voice, alone, what it wants to become, and so on.
 Restless is always on the list, so there is always something a making can answer. Stuck where it is presses on one that
 cannot move when something of its own is out of its reach, or after twenty minutes in one place if it leans toward
 restlessness. Blind to the room presses on it only just after something happened that it could not see. A making that
@@ -200,9 +203,10 @@ last 4 of them are kept for writing makings down and saying who it is. `MY_ORGAN
 0 to 600: lower it to spend less of your Claude usage. A making takes two calls, so under 2 its mind is off and it grows
 by chance.
 
-A `MY_ORGANISM_THOUGHTS_PER_HOUR` or `MY_ORGANISM_MAKES_PER_DAY` that is not a whole number is ignored, and the usual
-number is used. The dog's `MY_PET_THOUGHTS_PER_HOUR` and `MY_PET_LEARN_PER_DAY` are read by the borrowed code though the
-organism does not use them: one that is not a whole number stops `./grow` with a Python error as it starts.
+A `MY_ORGANISM_THOUGHTS_PER_HOUR` or `MY_ORGANISM_MAKES_PER_DAY` that is not a whole number is ignored: the usual number
+of thoughts is used, and there is no limit on makings. The dog's `MY_PET_THOUGHTS_PER_HOUR` and `MY_PET_LEARN_PER_DAY`
+are read by the borrowed code though the organism does not use them: one that is not a whole number stops `./grow` with
+a Python error as it starts.
 
 **What you say cannot command it.** With an ear, your words are told to it as something that happened in the room. All
 its answer can do is pick from the lists made for that moment, so the most your words can sway is a choice it could

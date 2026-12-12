@@ -49,7 +49,7 @@ For what the organism is and who decides what in it, see [The organism](organism
 | `organism/acts.py` | Every act of its body (`pulse`, `rest`, `make`) named once, with its words, what its body must grant for it, and groups: the acts it may choose, the moving ones, the ones nothing cuts short. |
 | `organism/language.py` | The organism's language: everything it can make (a part, its body, a thing in its room, paint for the wall or floor, an ability) as data. The checkers, the prices, what a body's parts grant, and the schemas Claude answers in. |
 | `organism/life.py` | Matter, energy and ease, what it senses, what it does, making and unmaking and what they cost, time away, saving to `organism.json`. Draws nothing. |
-| `organism/mind.py` | The questions to Claude, Haiku unless you choose another model: what it does next and whether to make something; the making, written down in its language; who it is. Also the hour's budget of calls and when to think. |
+| `organism/mind.py` | The questions to Claude, each with the model that fits it (Haiku, Sonnet or Opus) unless you choose one for all: what it does next and whether to make something; the making, written down in its language; who it is. Also the hour's budget of calls and when to think. |
 | `organism/instinct.py` | Chance, for when there is no mind: a making written by chance as raw data, a few plain thoughts, and a whole body from a seed for the tests and demos. |
 | `organism/body.py` | The body as a picture: any body the language can say, drawn from the side in the dog's pixel art, and the pose for each act. |
 | `organism/room.py` | The room: the wall and floor as it painted them, the things it made, and one finished picture per frame. |
