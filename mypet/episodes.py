@@ -24,7 +24,7 @@ How it maps onto research. Each number below is a design choice, loosely after t
 
 import time
 
-from . import journal
+from . import journal, learn
 
 HOUR = 3600.0
 BASE_HALF = 2 * HOUR   # seconds for a memory felt not at all to halve
@@ -65,12 +65,12 @@ class Episodes:
 
     def strength(self, rec, now):
         """How strong a memory is now, 0 to 1: its strength when last firmed up, halved per half-life."""
-        return rec["s"] * 0.5 ** (max(0.0, now - rec["at"]) / rec["half"])
+        return rec["s"] * learn.fade(now - rec["at"], rec["half"])
 
     def record(self, what, now, where="", who="", outcome="", feel=0.3, cues=(), words="", amount=1.0):
         """Something happened. If the same thing happened a little while ago it is that memory, stronger;
         otherwise a new one. Returns the record."""
-        what = " ".join(str(what).split())[:140]
+        what = journal.line(what, 140)
         if not what:
             return None
         feel = clip(feel)
@@ -123,7 +123,8 @@ class Episodes:
     # -- calling up
 
     def recall(self, what, now):
-        """How strongly it can call up something that happened (by its words), 0 if it cannot."""
+        """How strongly it can call up something that happened (by its words), 0 if it cannot. The game does
+        not ask; the forgetting check against Fugazza et al. 2016 does (docs/testing.md)."""
         best = max((self.strength(r, now) for r in self.records if what in r["what"]), default=0.0)
         return best if best >= RECALL else 0.0
 
@@ -160,7 +161,7 @@ class Episodes:
         Returns it, or None if it is gone or already worded."""
         if rec is None or not words or rec.get("words") or not any(r is rec for r in self.records):
             return None
-        rec["words"] = " ".join(str(words).split())[:140]
+        rec["words"] = journal.line(words, 140)
         journal.write("memory.worded", what=rec["what"], words=rec["words"])
         return rec
 
@@ -200,7 +201,7 @@ class Episodes:
             if not isinstance(line, dict) or not str(line.get("text", "")).strip():
                 continue
             feel = clip(line.get("feel", 0.3))
-            text = " ".join(str(line["text"]).split())[:140]
+            text = journal.line(line["text"], 140)
             try:
                 t = float(line.get("t", now))
             except (TypeError, ValueError):

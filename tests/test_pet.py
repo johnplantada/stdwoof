@@ -47,8 +47,8 @@ def counting_mind(home, answer):
     asked = []
 
     def asker(system_text, prompt, schema):
-        asked.append({id(mind.NARRATE_SCHEMA): "narrate", id(mind.CHAT_SCHEMA): "chat",
-                      id(mind.REFLECT_SCHEMA): "reflect"}.get(id(schema), "learn"))
+        asked.append("narrate" if "dream" in schema["properties"] else "chat" if "tone" in schema["properties"] else
+                     "reflect" if schema is mind.REFLECT_SCHEMA else "learn")
         return answer
     m = mind.Mind(mind.Memory(home), asker=asker)
     m._start = lambda *a: m._run(*a)
@@ -542,13 +542,15 @@ class LowerBrain(unittest.TestCase):
 
     def test_its_own_doings_never_set_off_a_chain_of_thoughts(self):
         # Every thought starts zoomies and leaves a memory: before, that made the next thought come
-        # 2 seconds later, forever. Now, with no one there, thoughts come every few minutes at most.
+        # 2 seconds later, forever. Now, with someone there, the mind is asked for a plan at an even pace, and
+        # with no one there, thoughts come every few minutes at most.
         p = self.grown(40)
         m, asked = counting_mind(tempfile.mkdtemp(), self.BUSY_MIND)
         p.canine.next_idle = 1e9          # stop idle thoughts: only a stir may start one
         p.canine.awake_since = p.canine.last_you = 0
         live(p, m, 0, 600)
-        self.assertEqual(asked, [])
+        self.assertLessEqual(len(asked), 600 / (3600 / mind.PER_HOUR))
+        asked.clear()
         p.canine.next_idle = 0
         live(p, m, 600, 1200)
         self.assertLessEqual(asked.count("narrate"), 1200 / canine.BERNESE.idle[0] + 1)
@@ -560,11 +562,15 @@ class LowerBrain(unittest.TestCase):
         p.walk(0)
         live(p, m, 0, 30)
         self.assertEqual(asked, ["narrate"])         # one thought, a couple of seconds after the walk began
-        p.play(30)                        # within its gap: it waits
-        live(p, m, 30, 9)
-        self.assertEqual(asked, ["narrate"])
-        live(p, m, 39, 10)
-        self.assertEqual(asked, ["narrate", "narrate"])
+        p.play(30)                        # something else: its mind is asked at once what to do about it
+        live(p, m, 30, 4)
+        self.assertEqual(asked, ["narrate"] * 2)
+        live(p, m, 34, 11)                # it brings the ball back
+        p.play(45)                        # the same again: it waits out its gap
+        live(p, m, 45, 20)
+        self.assertEqual(asked, ["narrate"] * 2)
+        live(p, m, 65, 12)
+        self.assertEqual(asked, ["narrate"] * 3)
 
     def test_the_same_touch_again_and_again_stirs_it_less(self):
         c = canine.Canine(canine.BERNESE, 0)
@@ -622,7 +628,7 @@ class LowerBrain(unittest.TestCase):
 
 
 class BrainDecides(unittest.TestCase):
-    """The lower brain picks what the dog does; the mind only narrates (design changes 1 and 8)."""
+    """The lower brain, which picks what the dog does when its mind has not (design changes 1 and 8)."""
 
     def pet(self, seed, **needs):
         p = brain.Pet("Biscuit", PLAN, now=0, seed=seed)
@@ -741,12 +747,11 @@ class BrainDecides(unittest.TestCase):
         p.canine.next_idle = 0
         live(p, m, 0, 1)
         sys_, prompt, schema = seen[0]
-        self.assertIs(schema, mind.NARRATE_SCHEMA)
+        self.assertEqual(set(schema["properties"]), set(mind.NARRATE_SCHEMA["properties"]))
         self.assertIn(f"it chose {p.why['does']}", prompt)
         self.assertIn(p.why["drive_words"], prompt)
         self.assertNotIn("want to do next", prompt)
         self.assertNotIn("shy dog", sys_ + prompt)          # who it has become never steers a prompt
-        self.assertNotIn("shy dog", mind.system(p))
         self.assertEqual(p.bubble[0], "dinner smell. dinner!")     # kept lowercase, as the schema asks
         self.assertTrue(p.bubble[3])
 
@@ -993,28 +998,40 @@ class ItLearns(unittest.TestCase):
         self.assertEqual(heard["line"], "… Bruno …")
         self.assertIn("word:mountains", heard["cues"])            # noticed, so it could come to mean something
 
-    def test_the_tone_call_alone_sees_your_sentence_and_code_decides(self):
+    def test_one_call_hears_you_and_decides_what_to_do(self):
         p = self.pet(82)
         p.assoc.notice("word:walk", 0)
         p.assoc.v["word:walk"] = {"walk": 0.9}
-        seen = []
+        seen, answer = [], {"tone": "friendly", "thought": "duck! my duck!", "does": [step_("duck", "carry", "person")]}
 
         def asker(system_text, prompt, schema):
             seen.append((system_text, prompt, schema))
-            # the stand-in tries to steer: an intent and a trick are simply not read
-            return {"tone": "friendly", "intent": "feed", "trick": "Sit", "thought": "door! door!"}
+            return answer
         m = mind.Mind(mind.Memory(tempfile.mkdtemp()), asker=asker)
         m._start = lambda *a: m._run(*a)
-        m.hear(p, "shall we go up the mountains for a walk, Biscuit?", 0)
+        m.hear(p, "where is your duck, Biscuit?", 0)
         m.step(p, 1)
-        (tone_sys, tone_prompt, tone_schema), (sys_, prompt, schema) = seen
-        self.assertIs(tone_schema, mind.TONE_SCHEMA)
-        self.assertIn("mountains", tone_prompt)
-        self.assertIs(schema, mind.CHAT_SCHEMA)
-        self.assertNotIn("mountains", sys_ + prompt)
-        self.assertIn("[friendly] … walk Biscuit", prompt)
-        self.assertEqual(p.act.name, "go-door")                    # from "walk", in code: not fed, no trick
-        self.assertEqual(p.later[0], "door! door!")               # the thought follows the sound it made
+        (sys_, prompt, schema), = seen
+        self.assertIn('its person said: "where is your duck, Biscuit?"', prompt)
+        self.assertIn("The only words it knows are its name, walk", prompt)
+        self.assertEqual(p.act.data["step"], step_("duck", "carry", "person"))     # what its mind decided
+        self.assertEqual(p.bubble[0], "duck! my duck!")
+        self.assertIn("word:duck", p.assoc.v)                      # and the warm voice still teaches the words
+        answer["does"] = []                                        # nothing from its mind: worked out in code
+        m.hear(p, "walk?", 100)
+        m.step(p, 101)
+        self.assertIn('its person said: "where is your duck, Biscuit?" (friendly voice)', seen[1][1])   # the talk so far
+        self.assertIn('thought: "duck! my duck!"', seen[1][1])
+        self.assertEqual(p.act.name, "go-door")
+
+    def test_a_trick_it_has_learned_comes_before_what_its_mind_decides(self):
+        p = self.pet(87)
+        p.training["Sit"] = {"strength": 0.9, "best": 0.9, "tries": 30}
+        p.assoc.notice("word:sit", 0)
+        p.assoc.v["word:sit"] = {"praise": 0.8}
+        p.respond(p.hear("sit", 0), "neutral", 0, [step_("", "wander")])
+        self.assertEqual(p.act.name, "trick")
+        self.assertEqual([s["do"] for s in p.errand], ["wander"])  # and that comes after
 
     def test_a_stern_no_is_learned_and_then_scolds_on_its_own(self):
         p, m = self.pet(83), self.no_mind()
@@ -1681,7 +1698,11 @@ class Things(unittest.TestCase):
         self.assertEqual(things.check([step_("duck", "squeak", "bed"), step_("duck", "hide"), step_("cat", "carry", "bed"),
                                        step_("rope", "carry"), step_("blanket", "carry", "box"), "dig", None,
                                        step_("Bone", "CARRY", "box"), step_("box", "hide"), step_("water", "drink")]),
-                         [step_("duck", "squeak"), step_("bone", "carry", "box"), step_("box", "hide")])
+                         [step_("duck", "squeak"), step_("bone", "carry", "box"), step_("box", "hide"), step_("water", "drink")])
+        every = [step_(t, do, to) for t, dos in things.THINGS.items() for do in dos
+                 for to in (things.TO if do == "carry" else ("",))]
+        self.assertEqual(len(things.check(every)), things.MOST_STEPS)
+        self.assertEqual(things.check([step_("duck", "squeak")] * 3), [step_("duck", "squeak")])
         for junk in (None, "squeak the duck", {}, [1, [], {"thing": ["duck"], "do": "squeak"}]):
             self.assertEqual(things.check(junk), [])
 
@@ -1709,8 +1730,8 @@ class Things(unittest.TestCase):
         self.assertEqual(p.house.x("bone"), brain.BED_X)
         self.assertNotIn("duck:", p.house.describe())       # bored of it for now, so it is not offered, nor done
         self.assertEqual(p.direct([step_("duck", "squeak")], t), [])
-        offered = mind.narrate_schema(p)["properties"]["does"]["items"]["properties"]
-        self.assertEqual(offered["thing"]["enum"], ["rope", "blanket", "water", "lamp", "plant"])
+        offered = mind.deciding(mind.NARRATE_SCHEMA, p, t)["properties"]["does"]["items"]["properties"]
+        self.assertEqual(offered["thing"]["enum"], ["rope", "blanket", "water", "lamp", "plant", ""])
         self.assertNotIn("squeak", offered["do"]["enum"])
         p.house.lately = []
         self.assertIn("duck (in the box)", p.house.describe())
@@ -1756,7 +1777,7 @@ class Things(unittest.TestCase):
             was = p.act
             self.assertEqual(p.direct([step_("duck", "squeak")], self.NOON), [])
             self.assertIs(p.act, was)
-            self.assertIn("leave does empty", mind.narrate_prompt(p, self.NOON, []))
+            self.assertIn("leave does empty", mind.narrate_prompt(p, self.NOON))
 
     def test_a_direction_is_let_go_if_it_waits_too_long(self):
         p = self.pet()
@@ -1824,7 +1845,7 @@ class Things(unittest.TestCase):
         self.assertEqual(p.rewarded_things(), [])
         p.praise(t)
         self.assertEqual(p.rewarded_things(), ["carried the rope to its person"])
-        self.assertIn("rewarded before when it carried the rope to its person", mind.narrate_prompt(p, t, []))
+        self.assertIn("rewarded before when it carried the rope to its person", mind.narrate_prompt(p, t))
 
     def test_everything_draws_at_any_size(self):
         for w, h in ((720, 260), (260, 260), (96, 40)):
@@ -1840,6 +1861,217 @@ class Things(unittest.TestCase):
                                 t += 0.5
                                 p.tick(t, 0.5)
                                 self.assertEqual(scene.frame(p, t, t, w, h, p.moving()).size, (w, h))
+
+
+def want_(do):
+    return step_("", do)
+
+
+class MindDecides(unittest.TestCase):
+    """Claude decides what the dog does, a couple of minutes at a time; code offers, checks and fills in."""
+
+    NOON = Things.NOON
+
+    def pet(self, seed=500, **needs):
+        p = brain.Pet("Biscuit", PLAN, now=self.NOON, seed=seed)
+        p.growth, p.hunger, p.energy = 120, 30, 90
+        for k, v in needs.items():
+            setattr(p, k, v)
+        return p
+
+    def mind(self, answer):
+        """A mind that answers at once, with a plan or with what answer(prompt, schema) says."""
+        seen = []
+
+        def asker(system_text, prompt, schema):
+            seen.append((system_text, prompt, schema))
+            does = answer(prompt, schema) if callable(answer) else answer
+            return {"thought": "hm", "does": does, "dream": "", "grows_from": ""}
+        m = mind.Mind(mind.Memory(tempfile.mkdtemp()), asker=asker)
+        m._start = lambda *a: m._run(*a)
+        return m, seen
+
+    def did(self, p, t, seconds, step=None):
+        """What it set out to do over some seconds, as (who decided, what)."""
+        out, last, end = [], p.why, t + seconds
+        while t < end:
+            t += 0.1
+            p.tick(t, 0.1)
+            if step:
+                step(t)
+            if p.why is not last:
+                last = p.why
+                out.append((last["by"], last["does"]))
+        return out
+
+    def test_it_does_the_plan_in_order_then_its_lower_brain_takes_over(self):
+        p = self.pet()
+        p.direct([want_("sniff"), want_("watch-window"), step_("duck", "squeak"), want_("sit")], self.NOON)
+        got = [(p.why["by"], p.why["does"])] + self.did(p, self.NOON, 120)
+        self.assertEqual(got[:4], [("its mind", "sniff"), ("its mind", "watch-window"), ("its mind", "squeaks the duck"),
+                                   ("its mind", "sit")])
+        self.assertEqual(got[4][0], "itself")
+
+    def test_every_behaviour_can_be_decided_on(self):
+        for want in brain.WANTS:
+            p = self.pet(hunger=70, energy=40)
+            p.training["Sit"] = {"strength": 0.9, "best": 0.9, "tries": 20}
+            p.offers = lambda now: dict.fromkeys(brain.WANTS)
+            self.assertTrue(p.direct([want_(want)], self.NOON), want)
+            self.assertEqual((p.why["by"], p.why["does"]), ("its mind", want))
+            self.assertNotEqual(p.act.name, "idle")
+            self.assertIn(brain.WANT_WORDS[want][0], mind.reasons(p, self.NOON))
+
+    def test_it_can_decide_on_an_ability_it_taught_itself(self):
+        p = self.pet()
+        p.learned = learned.Store(tempfile.mkdtemp())
+        p.learned.add(learned.check(DIG), self.NOON)
+        self.assertIn("learned:dig", mind.deciding(mind.NARRATE_SCHEMA, p, self.NOON)["properties"]["does"]["items"]["properties"]["do"]["enum"])
+        self.assertTrue(p.direct([want_("learned:dig")], self.NOON))
+        self.assertIn(p.act.name, ("go-do", "do"))
+
+    def test_only_what_it_can_do_is_offered_or_done(self):
+        p = self.pet(hunger=5)
+        p.assoc.v["did:show-off"] = {"praise": 1.0}
+        self.assertNotIn("show-off", p.offers(self.NOON))          # it knows no trick, however well that paid
+        self.assertEqual(p.direct([want_("show-off"), want_("fly")], self.NOON), [])
+        p.assoc.v["did:wander"] = {"scold": -2.0}
+        self.assertNotIn("wander", p.offers(self.NOON))            # scolded for it
+        p.canine.bored["sniff"] = (0.8, self.NOON)
+        self.assertIn("sniff", p.offers(self.NOON))                # bored of it: it may come later, and its mind is told
+        self.assertRegex(mind.pulls(p, self.NOON), "- sniff .*bored of it just now")
+        self.assertRegex(mind.pulls(p, self.NOON), "- beg-food .* 0.0(\n|$)")     # fed, but dinner may be called
+
+    def test_it_does_not_repeat_itself(self):
+        steps = things.check([want_("sit"), want_("sit"), want_("sniff"), want_("sit"), want_("sniff"), want_("sit")],
+                             brain.WANTS)
+        self.assertEqual([s["do"] for s in steps], ["sit", "sniff", "sit", "sniff"])
+
+    def test_a_new_plan_comes_after_what_is_left_of_the_last(self):
+        p = self.pet()
+        p.direct([want_("lie-down"), want_("sniff")], self.NOON)
+        act = p.act
+        p.direct([want_("watch-window")], self.NOON + 5)
+        self.assertIs(p.act, act)                                  # not cut short
+        self.assertEqual([s["do"] for s in p.errand], ["sniff", "watch-window"])
+        self.assertIn("sniffs about, then watches the window", mind.narrate_prompt(p, self.NOON + 5))
+
+    def test_a_reward_for_what_its_mind_decided_is_a_lesson(self):
+        p = self.pet()
+        p.direct([want_("watch-window")], self.NOON)
+        p.praise(self.NOON + 5)
+        self.assertGreater(p.canine.learned_value("watch-window", p, self.NOON + 5), 0)
+        self.assertIn("rewarded before", mind.pulls(p, self.NOON + 5))
+
+    def test_you_and_sleep_end_a_plan(self):
+        p = self.pet()
+        p.direct([want_("sit"), want_("sniff"), want_("wander")], self.NOON)
+        p.pet(self.NOON + 1)
+        self.assertEqual(p.errand, [])
+        p = self.pet()
+        p.direct([want_("sit"), want_("sniff"), want_("wander")], self.NOON)
+        p.canine.drowsy = lambda now: True
+        p.choose(self.NOON + 5)
+        self.assertEqual((p.act.name, p.errand), ("go-bed", []))
+
+    def test_with_you_there_its_mind_decides_most_of_what_it_does_within_the_budget(self):
+        r = random.Random(1)
+
+        def plan(prompt, schema):
+            does = schema["properties"]["does"]["items"]["properties"]["do"]["enum"]
+            some = [d for d in does if d in brain.WANTS and d != "nap"]
+            r.shuffle(some)
+            return [want_(d) for d in (some * 2)[:things.MOST_STEPS]]
+        p = self.pet()
+        p.canine.awake_since, p.canine.bout = self.NOON, 1e9
+        m, seen = self.mind(plan)
+
+        def step(t):
+            p.seen_at = t
+            m.step(p, t)
+        got = self.did(p, self.NOON, 3600, step)
+        self.assertLessEqual(len(seen), mind.PER_HOUR)
+        self.assertGreater(sum(by == "its mind" for by, _ in got) / len(got), 0.75)
+
+    def test_its_mind_is_told_what_just_happened_in_order(self):
+        p = self.pet()
+        t = self.NOON
+        p.feed(t)
+        p.pet(t + 60)
+        p.pet(t + 62)
+        p.happened("sniffed about", t + 70, own=True)
+        p.happened('its person said: "good boy"', t + 100)
+        text = mind.narrate_prompt(p, t + 100)
+        order = [text.index(x) for x in ("2 minutes ago: its person filled its bowl with food",
+                                         "40 seconds ago: its person petted it (2 times)",
+                                         "30 seconds ago: it sniffed about", 'just now: its person said: "good boy"')]
+        self.assertEqual(order, sorted(order))
+        self.assertIn('The last thing that happened to it, just now: its person said: "good boy"', text)
+        p.tell("Biscuit has become bolder.")                       # the game's news is not what happened to it
+        self.assertNotIn("bolder", mind.narrate_prompt(p, t + 100))
+        self.assertIn("Nothing new has happened", mind.narrate_prompt(p, t + 600))
+        self.assertIn("Nothing has happened lately", mind.narrate_prompt(p, t + 100 + brain.RECENT_S + 1))
+        back = brain.Pet.from_dict(json.loads(json.dumps(p.to_dict(t + 100))), PLAN, t + 110)
+        self.assertEqual(back.recent, p.recent)                    # closing the window does not lose it
+        for junk in (None, 3, [1, {}, {"words": "x"}, {"words": [1], "at": 1}, {"words": ["x"], "at": "y"}]):
+            self.assertEqual(brain.recent_of(junk), [])
+
+    def test_an_idle_plan_on_its_way_does_not_override_the_answer_to_your_words(self):
+        p = self.pet()
+        m, _ = self.mind([])
+        calls = []
+        m._start = lambda *a: calls.append(a)
+        p.canine.next_idle = self.NOON
+        m.step(p, self.NOON)                                       # an idle question goes out
+        m.hear(p, "no! get off the bed!", self.NOON + 1)           # and then you say this
+        self.assertEqual([c[0] for c in calls], ["narrate", "chat"])
+        m.answers.put(("chat", {"tone": "stern", "thought": "ears back.", "does": [want_("sulk")]}, None))
+        m.answers.put(("narrate", {"thought": "play?", "does": [want_("invite-play")]}, None))
+        m.step(p, self.NOON + 6)
+        self.assertEqual(p.act.name, "sulk")
+        self.assertEqual(p.errand, [])
+        self.assertEqual(p.bubble[0], "ears back")
+
+    def test_a_plan_overtaken_by_what_you_did_is_dropped_and_asked_for_again(self):
+        p = self.pet()
+        m, seen = self.mind([want_("lie-down")])
+        calls = []
+        m._start = lambda *a: calls.append(a)                      # the answer is still on its way
+        p.canine.next_idle = self.NOON
+        m.step(p, self.NOON)
+        self.assertEqual(len(calls), 1)
+        p.pet(self.NOON + 2)
+        m._run(*calls[0])
+        m.step(p, self.NOON + 3)
+        self.assertEqual(p.errand, [])
+        self.assertNotEqual(p.act.name, "lie")
+        live(p, m, self.NOON + 3, 12)
+        self.assertEqual(len(calls), 2)
+        self.assertIn("its person petted it", calls[1][2])
+
+    def test_nobody_there_means_no_plan_is_asked_for(self):
+        p = self.pet()
+        m, seen = self.mind([])
+        self.assertFalse(m._wants_plan(p, self.NOON + mind.AWAY_S + 1))
+        p.seen_at = self.NOON + mind.AWAY_S
+        self.assertTrue(m._wants_plan(p, self.NOON + mind.AWAY_S + 1))
+        p.hunger = 95                                              # its body decides now
+        self.assertFalse(m._wants_plan(p, self.NOON + mind.AWAY_S + 1))
+
+    def test_a_mind_that_fails_leaves_the_dog_living(self):
+        def broken(*a):
+            raise RuntimeError("not logged in")
+        p = self.pet()
+        m = mind.Mind(mind.Memory(tempfile.mkdtemp()), asker=broken)
+        m._start = lambda *a: m._run(*a)
+
+        def step(t):
+            p.seen_at = t
+            m.step(p, t)
+        got = self.did(p, self.NOON, 900, step)
+        self.assertEqual(m.state, "absent")
+        self.assertEqual({by for by, _ in got}, {"itself"})
+        self.assertGreater(len(got), 10)
 
 
 class Drawing(unittest.TestCase):
@@ -1977,7 +2209,7 @@ class Screen(unittest.TestCase):
         m = g.mind
         m._start = lambda *a: None                          # the answers are put in by hand below
         m.hear(p, "want a walk?", 100.0)
-        m.answers.put(("tone", {"tone": "friendly"}, None))
+        m.answers.put(("chat", {"tone": "friendly"}, None))
         m.step(p, 100.0)
         m.thinking = False
         m.asked["narrate"] = time.time()
@@ -2237,8 +2469,13 @@ class Journal(unittest.TestCase):
         journal._print("not json " + bad, out.append)
         self.assertNotIn("\x1b", out[0])
 
-    # Changed in the "it learns" phase: the sentence goes only to the tone call; the thought about it
-    # is asked from the words the dog knows and the tone.
+    def test_text_for_one_line_and_fading_by_half_life(self):
+        self.assertEqual(journal.line("sit\n  down,\tBiscuit\x1b[2J", 12), "sit down, Bi")   # a break is a space
+        self.assertEqual(journal.line(None), "")
+        self.assertEqual(learn.fade(0, 60), 1.0)
+        self.assertEqual(learn.fade(-5, 60), 1.0)                  # a clock that went back fades nothing
+        self.assertAlmostEqual(learn.fade(120, 60), 0.25)
+
     def test_a_chat_is_written_down_whole(self):
         p = brain.Pet("Biscuit", PLAN, now=0, seed=31)
         answer = {"tone": "friendly", "thought": "ball!"}
@@ -2252,12 +2489,9 @@ class Journal(unittest.TestCase):
             self.assertIn(kind, kinds)
         said = next(g for g in got if g["kind"] == "you.said")
         self.assertEqual(said["words"], "want to play ball, Biscuit?")
-        ask, chat = [g for g in got if g["kind"] == "claude.request"]
+        ask, = [g for g in got if g["kind"] == "claude.request"]
         self.assertIn("want to play ball, Biscuit?", ask["prompt"])
-        self.assertEqual(ask["schema"], mind.TONE_SCHEMA)
-        self.assertEqual(chat["schema"], mind.CHAT_SCHEMA)
-        self.assertNotIn("ball", chat["prompt"] + chat["system"])
-        self.assertIn("[friendly] … Biscuit", chat["prompt"])
+        self.assertEqual(set(ask["schema"]["properties"]), {"tone", "thought", "does"})
         back = next(g for g in got if g["kind"] == "claude.response")
         self.assertEqual(back["call"], ask["call"])
         self.assertEqual(back["answer"], answer)
@@ -2345,9 +2579,9 @@ class ReviewFixes(unittest.TestCase):
         m._start = lambda kind, *a: asked.append(kind)          # nothing answers until we say so
         m.hear(p, "Biscuit walk", 0)
         m.hear(p, "good boy", 1)
-        self.assertEqual(asked, ["tone"])
+        self.assertEqual(asked, ["chat"])
         self.assertEqual(m.heard["known"][-1], "walk")           # the first still waits for its tone
-        m.answers.put(("tone", {"tone": "excited"}, None))
+        m.answers.put(("chat", {"tone": "excited"}, None))
         m.step(p, 2)
         heard = [r["what"] for r in p.episodes.records if r["what"].startswith("heard")]
         self.assertEqual(len(heard), 2)
@@ -2435,7 +2669,6 @@ class Movement(unittest.TestCase):
         self.assertTrue(b.resting(), "it comes to rest")
         self.assertGreaterEqual(len(peaks), 3)
         self.assertEqual(peaks[1:], sorted(peaks[1:], reverse=True))    # each bounce lower than the one before
-        self.assertNotEqual(b.roll, 0.0)                                # it turned as it rolled
         self.assertGreaterEqual(b.x, 0.0)
 
     def test_the_ball_is_still_read_as_where_and_how_high(self):

@@ -5,7 +5,7 @@ A Bernese mountain dog puppy that lives in your terminal, in pixel art.
 ![The puppy chasing a ball across its room](docs/fetch.gif)
 
 It eats, sleeps, plays fetch, goes for walks, learns tricks and grows up. It understands only the words it
-has learned, and the tone of your voice. It remembers what happened, forgets slowly, and greets you when you
+has learned, the tone of your voice, and what tends to come next. It remembers what happened, forgets slowly, and greets you when you
 come back. How you live with it slowly changes what kind of dog it is.
 
 ## Start
@@ -17,8 +17,8 @@ come back. How you live with it slowly changes what kind of dog it is.
 The first run sets up a Python environment in `.venv` and asks what to call your puppy.
 
 You need Python 3.11 or newer and a macOS or Linux terminal. Ghostty and kitty show the dog as a real picture;
-anywhere else it is drawn in coloured half-blocks. The thoughts come from Claude, through the `claude` command
-signed in. Without it, or with `./pet --no-mind`, the dog still lives, chooses and learns.
+anywhere else it is drawn in coloured half-blocks. What it does and thinks comes from Claude, through the `claude` command
+signed in. Without it, or with `./pet --no-mind`, the dog still lives and learns, and chooses by a brain written in code.
 
 ## Keys
 
@@ -43,15 +43,20 @@ To teach a trick, press `t`, and when the try works, press `r` or `g` within a f
 
 ## How it works
 
-A small dog brain, written in code, decides what the dog does, from its needs, what is around it, boredom, and what has
-been rewarded before. It leans on [research on real dogs](docs/research.md), but the numbers are design choices.
+Claude decides what the dog does. Claude Haiku is told what [research says dogs are like](docs/research.md), what just
+happened (what you said and did, and what the dog did), how the dog feels and what it can do, and works out what a dog
+would do next: wait at the door, bring you the duck, slink off after a scolding. It is asked as soon as you do or say
+something, and otherwise about every two minutes while you are there. It also gives the dog its thoughts. Now and then the dog longs for
+something new, and Haiku helps it teach itself. The thoughts in English are the game's conceit, not dog science.
 
-Claude Haiku puts the dog's state into thought bubbles, hears the tone of what you say, and directs what it does with the things
-in its room. Now and then the dog longs for something new, and Haiku helps it teach itself. The thoughts in English
-are the game's conceit, not dog science.
+A small dog brain, written in code, does the rest. It works out how hard each behaviour pulls at the dog, from its
+needs, what is around it, boredom, and what has been rewarded before. Sleep, strong hunger and what you do come before any plan. It also chooses by
+itself whenever there is no plan: without Claude, while an answer is on its way, or when nobody has been there for 10
+minutes. It leans on the same research, but the numbers are design choices.
 
-**What leaves your machine.** Each call sends Anthropic the dog's own prompt and, when you talk to it, what you typed.
-Calls count against your Claude usage. The dog makes at most 30 an hour of its own; your chat is always answered.
+**What leaves your machine.** Each call sends Anthropic the dog's own prompt. That includes the last half hour of what
+happened, so what you type is sent when you say it and again with later calls for up to 30 minutes. Calls count against
+your Claude usage. The dog makes at most 30 an hour (a setting); your chat counts toward them but is always answered.
 
 **What stays.** Your dog lives in `~/.my-pet/`, with a journal of everything that happens, what you say included,
 kept for 14 days. Only your user account can read it.

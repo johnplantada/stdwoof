@@ -138,8 +138,23 @@ MOUTH = 0.035                          # how far in front of the dog its mouth i
 GET_GOING = 0.25                       # seconds to get up to speed, or to stop from it
 # What the dog is doing when it is busy with something its person started: anything else waits.
 BUSY = {"trick", "eat", "go-eat", "fetch", "walk", "go-bed", "stretch", "sniff-bowl", "sleep", "do", "go-do", "visit"}
-# What it does with the things in the room, at its mind's direction (things.py). Not busy: you come first.
+# Each behaviour in words, for its mind and the log: (as it is done, as it was done).
+WANT_WORDS = {"nap": ("goes for a nap", "went for a nap"), "wander": ("wanders about", "wandered about"),
+              "sniff": ("sniffs about", "sniffed about"), "sit": ("sits", "sat"),
+              "lie-down": ("lies down", "lay down"), "watch-window": ("watches the window", "watched the window"),
+              "invite-play": ("bows to play", "bowed to play"), "beg-food": ("begs by its bowl", "begged by its bowl"),
+              "cuddle": ("goes to its person", "went to its person"),
+              "show-off": ("shows off a trick", "showed off a trick"), "sulk": ("sulks", "sulked"),
+              "zoomies": ("gets the zoomies", "got the zoomies"), "wait-door": ("waits at the door", "waited at the door"),
+              "sneak-food": ("sneaks to its bowl", "sneaked to its bowl")}
+# What just happened, for its mind: the last of it, your words and its own doings in one line of time.
+RECENT = 14                            # happenings kept
+RECENT_S = 1800.0                      # seconds one stays recent
+RECENT_OWN = 6                         # of its own doings in a row, the last few are enough
+# What it does with the things in the room, at its mind's direction (things.py): it keeps hold of what is in its
+# mouth through these. Not busy: you come first.
 THING_ACTS = ("go-thing", "pick", "use", "go-put")
+LISTEN_S = 12.0                        # seconds it listens while its mind works out what you said
 ERRAND_S = 60.0                        # seconds a direction waits for the dog to be free, before it is let go
 REACH = 0.055                          # how far from a toy or bowl it stands to get its mouth to it
 OUT = ("walk", "visit")                # away from the room: out for a walk, or at a place it taught itself
@@ -178,6 +193,27 @@ WARM = ("friendly", "excited", "soothing")
 TONE_PRAISE = 0.5              # a warm voice is praise, but half a pat: a design choice
 MOST_WORDS = 12                # words of one sentence it picks over: a design choice, a dog does not parse a speech
 HEARD_ACTS = {"food": "feed", "walk": "walk", "play": "play", "praise": "comfort", "scold": "scolded"}
+
+
+def does_words(does, past=False):
+    """One of its behaviours in a few words: 'sniffs about', or 'sniffed about'."""
+    if does in WANT_WORDS:
+        return WANT_WORDS[does][past]
+    return f"{'did' if past else 'does'} its own thing ({does.split(':', 1)[-1]})"
+
+
+def step_words(step, past=False):
+    """A step its mind sent it on, in a few words: 'sniffs about', or 'squeaks the duck'."""
+    return things.words(step, past) if step["thing"] else does_words(step["do"], past)
+
+
+def ago(seconds):
+    """How long ago, as its mind is told: 'just now', '40 seconds ago', '3 minutes ago'."""
+    if seconds < 8:
+        return "just now"
+    if seconds < 90:
+        return f"{round(seconds / 5) * 5} seconds ago"
+    return f"{round(seconds / 60)} minutes ago"
 
 
 def clamp(v, lo=0.0, hi=100.0):
@@ -220,7 +256,6 @@ class Pet:
         self.bubble = None             # (words, from, until, a thought rather than a sound)
         self.news = []                 # lines for the screen, oldest first
         self.log = []                  # (wall time, kind, words): thoughts and what the mind did, for the side panel
-        self.events = []               # what happened, for its mind to hear about
         self.intent = None             # what it will do once it is free: something you asked for, or just learned
         self.learned = None            # learned.Store: what it has taught itself, set by whoever opens it
         self.later = None              # a thought to show once the sound before it has been heard
@@ -231,7 +266,7 @@ class Pet:
         self.traits = canine.Traits.seeded(self.seed)        # its own make-up, on top of its breed
         self.canine = canine.Canine(canine.BERNESE, now, random.Random(self.seed), self.traits)   # below words
         self.assoc = learn.Associations(self.traits.vocab_capacity)   # what predicts what; the words it knows
-        self.why = None                # the last thing it set out to do, and why: for its mind to narrate
+        self.why = None                # the last thing it set out to do, and why: for its mind (mind.reasons)
         self.nap_until = None          # when a daytime nap ends; None for a night's sleep
         self.nose = nose.ScentMap(BACKGROUND)   # what the room smells of, and where
         self._smelling = set()         # the scents reaching its nose now, so each is noticed as it comes
@@ -243,6 +278,9 @@ class Pet:
         self.bond = BOND_START         # its bond with you, 0-1
         self.house = things.House()    # the things in the room, and where they are
         self.holding = None            # the toy in its mouth
+        self.recent = []               # what just happened, oldest first, for its mind (happened)
+        self.changed = None            # when its person last did something its mind has not been asked about
+        self.did_at = now              # when its person last did something, asked about or not
         self.errand, self.errand_at = [], now   # steps its mind has sent it on, still to do, and since when
         self._opened = set(self.open_tricks())
         self.refocus()
@@ -380,7 +418,7 @@ class Pet:
             return False
         t = self.plan.get(self.focus)
         self.assoc.notice("key:t", now)
-        self.stir("train", now)
+        self.stir("train", now, f"asked it to do a trick: {t['name']}")
         self._try(t, now, lesson=True)
         self.rest_until = now + self.plan.rest_s
         self.energy = clamp(self.energy - 1.5)      # per try, a quarter of what a whole session used to cost
@@ -424,6 +462,7 @@ class Pet:
         journal.write("try", trick=name, ok=ok, how=how, strength=round(s, 3), lesson=lesson, own=own,
                       spacing=round(spacing, 3))
         self._perform(t, how, now, lesson=lesson)
+        self.happened(f"{'did' if ok else 'tried'} the trick {name}{'' if ok else ' and got it wrong'}", now, own=True)
         self.awaiting = {"trick": name, "ok": ok, "until": now + self.act.seconds + REWARD_S, "spacing": spacing,
                          "own": own}
         return ok
@@ -506,34 +545,48 @@ class Pet:
 
     def treat(self, now):
         """A treat from its person's hand: a reward for the try just made, or for whatever it is doing."""
-        if self.asleep():
-            self.say("*snore*", now, 1.5)
+        if self._snoring(now):
             return False
-        self.assoc.notice("key:r", now)
         self.nose.lay("food", self.x, LAYS["treat"], now)
-        if self.awaiting:
-            self._reinforce("food")
-        self._outcome("food", now, by="r")
-        self.stir("food", now)
+        self._reward("food", "r", "gave it a treat", now)
         self.hunger = clamp(self.hunger - 2)
         self.happy = clamp(self.happy + 2)
-        self._glad(now)
         self.say("*crunch*", now, 1.2)
         return True
 
     def praise(self, now):
         """'Good dog!': a reward as good as a treat to most dogs (Cook et al. 2016)."""
+        if self._snoring(now):
+            return False
+        self._reward("praise", "g", "told it: good dog!", now)
+        self.happy = clamp(self.happy + 3)
+        self.say("♥", now, 1.2)
+        return True
+
+    def _reward(self, kind, key, did, now):
+        """A treat or praise (kind) by key r or g: it teaches a trick whose try waits for a reward, the cues just
+        before it learn from it, and it stirs the dog."""
+        self.assoc.notice("key:" + key, now)
+        if self.awaiting:
+            self._reinforce(kind)
+        self._outcome(kind, now, by=key)
+        self.stir(kind, now, did)
+        self._glad(now)
+
+    def _snoring(self, now):
+        """Whether it is asleep, and so only snores at what its person does."""
         if self.asleep():
             self.say("*snore*", now, 1.5)
+            return True
+        return False
+
+    def _too_tired(self, what, now):
+        """Whether it is too tired for what its person offers, and so lies down panting instead."""
+        if self.energy >= 12:
             return False
-        self.assoc.notice("key:g", now)
-        if self.awaiting:
-            self._reinforce("praise")
-        self._outcome("praise", now, by="g")
-        self.stir("praise", now)
-        self.happy = clamp(self.happy + 3)
-        self._glad(now)
-        self.say("♥", now, 1.2)
+        self.start("lie", now, 4.0)
+        self.say("*pant*", now)
+        self.tell(f"{self.name} is too tired {what}.")
         return True
 
     def _glad(self, now):
@@ -581,29 +634,49 @@ class Pet:
         if thought:
             self.jot("thinks", words)
 
-    def tell(self, line, to_mind=True):
-        """A line of news for the screen. Unless to_mind is False it is also among what happened, which
-        its mind may hear about in its next thought."""
+    def happened(self, words, now, own=False):
+        """Something happened to the dog: its mind is told of the last few (timeline). Only what a dog would
+        notice, not the game's news (a trick's level, a trait that drifted). own is the dog's own doing; a run
+        of those is one entry. The same thing again straight after is counted, not repeated. Returns the entry."""
+        last = self.recent[-1] if self.recent else None
+        if last and own and last["own"]:
+            last["at"], last["words"] = now, (last["words"] + [words])[-RECENT_OWN:]
+        elif last and not own and last["words"] == [words]:
+            last["at"], last["times"] = now, last["times"] + 1
+        else:
+            self.recent.append({"at": now, "words": [words], "own": own, "times": 1})
+            del self.recent[:-RECENT]
+        return self.recent[-1]
+
+    def timeline(self, now):
+        """What just happened, oldest first, each as (seconds ago, words, the dog's own doing)."""
+        out = []
+        for r in self.recent:
+            if now - r["at"] <= RECENT_S:
+                words = ", then ".join(r["words"]) + (f" ({r['times']} times)" if r["times"] > 1 else "")
+                out.append((max(0.0, now - r["at"]), f"it {words}" if r["own"] else words, r["own"]))
+        return out
+
+    def tell(self, line):
+        """A line of news for the screen. Its mind is told only what happened to the dog (happened)."""
         line = journal.plain(line)
         self.news.append(line)
         del self.news[:-20]
-        if to_mind:
-            self.note(line)
         self.jot("news", line)
 
     def jot(self, kind, words):
         """A line for the side panel: thinks, says, news, you, mind or error. Kept only while it runs."""
-        self.log.append((time.time(), kind, " ".join(journal.plain(words).split())))
+        self.log.append((time.time(), kind, journal.line(words)))
         journal.write("screen." + kind, words=self.log[-1][2])
         del self.log[:-200]
 
-    def note(self, line):
-        self.events.append(line)
-        del self.events[:-12]
-
-    def stir(self, kind, now):
+    def stir(self, kind, now, did=None):
         """Its person did something with it. Only this, never its own doings, stirs it to think.
-        What it had chosen to do is over, and the next thought is about what its person did."""
+        What it had chosen to do is over, and its mind is asked what to do about it. did is what its person
+        did, in words, for its mind."""
+        self.changed = self.did_at = now
+        if did:
+            self.happened(f"its person {did}", now)
         self.canine.stir(kind, now, self.stage)
         self.canine.begin(None, now)
         self.errand = []
@@ -637,7 +710,7 @@ class Pet:
     def greeting(self, apart):
         """How strong a greeting after apart seconds is, 0-1: more the longer apart, levelling off after
         two hours or so, more the closer the bond, and more for a dog that minds being left."""
-        long = 1 - 0.5 ** (max(0.0, apart) / GREET_HALF)
+        long = 1 - learn.fade(apart, GREET_HALF)
         return round(min(1.0, long * (0.3 + 0.7 * self.bond) * (0.75 + 0.5 * self.traits.separation)), 3)
 
     GREET_WORDS = ((0.25, "a wag"), (0.5, "wags hard and comes to you"),
@@ -652,6 +725,8 @@ class Pet:
             return 0.0
         if self.act.name in ("trick",) + OUT:
             return 0.0
+        self.changed = self.did_at = now
+        self.happened(f"its person came back after {max(1, round(apart / 60))} minutes away", now)
         self.wake(now)
         self.canine.stir("greet", now, self.stage, scale=g)
         self.canine.begin(None, now)
@@ -697,6 +772,10 @@ class Pet:
         own = self.learned.names("ability") if self.learned else []
         return WANTS, own
 
+    def offers(self, now):
+        """The behaviours its mind may pick from now, with their reasons, the strongest pull first."""
+        return self.canine.offers(self, now, *self.choices())
+
     def known_tricks(self):
         return [t["name"] for t in self.plan.tricks if self.level(t["name"]) >= OPENS_AT]
 
@@ -718,8 +797,8 @@ class Pet:
         self.stir("talk", now)
         if self.act.name not in BUSY:
             self.to = None
-            self.start("listen", now, 8.0)
-        self.say("…", now, 8.0)
+            self.start("listen", now, LISTEN_S)
+        self.say("…", now, LISTEN_S)
 
     def react_puzzled(self, now):
         if self.act.name not in BUSY:
@@ -756,7 +835,8 @@ class Pet:
         return out
 
     def make_of(self, known, tone):
-        """What it does about what it heard: decided here, from the words it knows and the tone alone.
+        """What it makes of what it heard, from the words it knows and the tone alone: whether a trick or an ability
+        was named, and, when its mind has nothing for it, what it does.
         Returns (act, what it is about): scolded, trick, own, feed, walk, play, comfort or puzzled."""
         words = [w for w in known if w != self.name]
         if tone == "stern":
@@ -790,9 +870,12 @@ class Pet:
                  "feed": "went to its bowl", "play": "bowed to play", "comfort": "came to its person, wagging",
                  "puzzled": "tilted its head", "trick": "tried a trick", "own": "did its own thing"}
 
-    def respond(self, heard, tone, now):
+    def respond(self, heard, tone, now, steps=()):
         """It heard what it heard, in that tone: it acts on it, and the tone teaches the words a little
-        (a stern voice is a scolding, a warm one a small praise). Returns the act, in a few words."""
+        (a stern voice is a scolding, a warm one a small praise). steps is what its mind decided to do about
+        it. A trick or ability whose name it knows comes first, and with nothing from its mind that it can
+        do, what it does is worked out here from the known words and the tone (make_of). Returns what it
+        did, in a few words."""
         tone = tone if tone in TONES else "neutral"
         act, about = self.make_of(heard["known"], tone)
         journal.write("decide", to="what you said", heard=heard["line"], tone=tone, does=act, about=about)
@@ -802,14 +885,19 @@ class Pet:
             self._outcome("praise", now, cues=heard["cues"], amount=TONE_PRAISE, remember=False)
         if self.act.name == "listen":
             self.start("idle", now, 1.0)
-        sound = self.SOUNDS.get(act)
+        self.why = {"does": act if act not in ("trick", "own") else f"{act}: {about}", "by": "what it heard",
+                    "heard": heard["line"], "tone": tone, "drive_words": "", "trigger_words": "", "boredom": 0.0}
+        planned = self.direct(steps, now) if steps and act not in ("trick", "own") else []
+        if planned and act == "scolded":
+            self.happy = clamp(self.happy - 4)
+        sound = None if planned else self.SOUNDS.get(act)
         if sound:
             self.say(sound, now, 2.0)
         elif act not in ("trick", "own"):
             self.bubble = None
-        self.why = {"does": act if act not in ("trick", "own") else f"{act}: {about}", "by": "what it heard",
-                    "heard": heard["line"], "tone": tone, "drive_words": "", "trigger_words": "", "boredom": 0.0}
-        if act == "trick":
+        if planned:
+            pass                              # its mind decided
+        elif act == "trick":
             self.cue_trick(about, now)
         elif act == "own":
             thing = self.learned.find(about)
@@ -829,8 +917,13 @@ class Pet:
                 self.start("sulk", now, 4.0)
         else:
             self.react_puzzled(now)
-        line = self.ACT_WORDS.get(act, act) + (f" ({about})" if act in ("trick", "own") else "")
+        if act in ("trick", "own") and steps:
+            self.direct(steps, now)           # and then what its mind decided
+        line = step_words(planned[0], past=True) if planned else \
+            self.ACT_WORDS.get(act, act) + (f" ({about})" if act in ("trick", "own") else "")
         self.tell(f"{self.name} heard: {heard['line']}  ({tone}) and {line}.")
+        if not planned:
+            self.happened(line, now, own=True)
         outcome = "scold" if tone == "stern" else "praise" if tone in WARM else ""
         self.episodes.record(f"heard {heard['line']} ({tone}) and {line}", now, learn.place(self.x), "you",
                              outcome, feel=self.canine.level(now), cues=heard["cues"],
@@ -988,7 +1081,6 @@ class Pet:
         self.start("do", now, thing["seconds"], thing=thing)
         if thing["sound"]:
             self.say(thing["sound"], now, 1.8)
-        self.note(f"{self.name} did their own thing: {thing['name']}.")
 
     def _finish(self, thing):
         n = thing["needs"]
@@ -1015,11 +1107,12 @@ class Pet:
                                  feel=0.3 + 0.4 * self.canine.level(now))
             self.happy = clamp(self.happy + 10)
             self.tell(f"Back from the {thing['name']}. {self.name} is happy and a bit tired.")
+            self.happened(f"it came home from the {thing['name']}", now)
             self.grow(1.5, now)
-            self.x = 0.85
+            self.x = DOOR_X
             self.start("happy", now, 1.4)
 
-    # -- the things in the room, at its mind's direction (things.py)
+    # -- what its mind decided: its own behaviours, and the things in the room (things.py)
 
     def why_not_direct(self):
         """Why its mind cannot send it to do anything now, in words, or None if it can."""
@@ -1032,18 +1125,26 @@ class Pet:
         return None
 
     def direct(self, steps, now):
-        """Its mind sends it to do something with the things in the room. It goes at once if it is free,
-        or within ERRAND_S once it is. Returns the steps it took on."""
-        steps, why = things.check(steps), self.why_not_direct()
+        """Its mind decides what it does next, in steps. If it is still doing what its mind sent it to do,
+        these come after; otherwise it goes at once if it is free, or within ERRAND_S once it is. Steps it cannot
+        do, and things in the room it is bored of, are dropped. Returns the steps it took on."""
+        steps, why = things.check(steps, self.offers(now)), self.why_not_direct()
         steps = [s for s in steps if s["thing"] not in self.house.bored_of()]
         if not steps or why:
-            journal.write("direct.refused", reason=why or "nothing it can do, or is not bored of")
+            journal.write("direct.refused", reason=why or "nothing it can do, or only things it is bored of")
             return []
-        journal.write("direct", steps=[things.words(s) for s in steps])
+        journal.write("direct", steps=[step_words(s) for s in steps])
+        if self.directed():
+            self.errand, self.errand_at = (self.errand + steps)[:things.MOST_STEPS], now
+            return steps
         self.errand, self.errand_at = steps, now
         if self.act.name not in BUSY | {"listen", "greet", "go-greet"} | set(OUT):
             self._next_step(now)
         return steps
+
+    def directed(self):
+        """Whether what it is doing now is what its mind sent it to do."""
+        return (self.why or {}).get("by") == "its mind"
 
     def _next_step(self, now):
         """Off to do the next step, if there is one it can still do. Returns whether there was."""
@@ -1052,11 +1153,28 @@ class Pet:
         if not self.errand:
             return False
         step, self.errand, self.errand_at = self.errand[0], self.errand[1:], now
-        self.canine.begin(None, now)
-        self.why = {"does": things.words(step), "by": "its mind", "drive_words": "", "trigger_words": "",
-                    "boredom": 0.0}
-        self._go_to(step, now)
+        does = step["do"] if not step["thing"] else things.words(step)
+        self.why = {"does": does, "by": "its mind", "drive_words": "", "trigger_words": "", "boredom": 0.0}
+        journal.write("decide", does=does, by="its mind")
+        if step["thing"]:
+            self.canine.begin(None, now)
+            self._go_to(step, now)
+        else:
+            self._behave(does, now)
         return True
+
+    def _behave(self, does, now):
+        """Start one of its behaviours, whoever decided on it: it grows bored of it, and a reward for it is
+        a lesson."""
+        self.canine.begin(does, now)
+        self.happened(does_words(does, past=True), now, own=True)
+        self.assoc.notice("did:" + does, now)
+        if does.startswith("learned:"):
+            thing = self.learned.find(does.split(":", 1)[1]) if self.learned else None
+            if thing and self.do_learned(thing, now):
+                return
+            does = "wander"
+        self.want(does, "", now)
 
     def _go_to(self, step, now):
         thing, x = step["thing"], self.house.x(step["thing"])
@@ -1103,6 +1221,7 @@ class Pet:
             self.holding = thing if do in ("shake", "toss") else None
         self.start("use", now, things.THINGS[thing][do], step=step)
         self.tell(f"{self.name} {things.words(step)}.")
+        self.happened(things.words(step, past=True), now, own=True)
         if do in things.SOUNDS:
             self.say(things.SOUNDS[do], now, 2.0)
 
@@ -1129,6 +1248,7 @@ class Pet:
             self.house.move(step["thing"], self._mouth_x())
         self.holding = None
         self.tell(f"{self.name} {things.words(step)}.")
+        self.happened(things.words(step, past=True), now, own=True)
         self._did(step, now)
         self.start("happy", now, 1.2)
 
@@ -1180,7 +1300,7 @@ class Pet:
             return
         self.wake(now)
         self.assoc.notice("key:f", now)
-        self.stir("food", now)
+        self.stir("food", now, "filled its bowl with food")
         if self.hunger < 15:
             self.to = BOWL_X + 0.06
             self.start("sniff-bowl", now, None)
@@ -1190,19 +1310,16 @@ class Pet:
         self.nose.lay("food", PLACE_X["bowl"], LAYS["fill"], now)
         self.to = BOWL_X + 0.06
         self.start("go-eat", now, None, grow=3.0 if self.hunger > 40 else 1.5, fill=now)
-        self.tell(f"You fill the bowl.")
+        self.tell("You fill the bowl.")
 
     def play(self, now):
         if self.act.name in ("trick", "fetch") + OUT:
             return
         self.wake(now)
-        if self.energy < 12:
-            self.start("lie", now, 4.0)
-            self.say("*pant*", now)
-            self.tell(f"{self.name} is too tired to play.")
+        if self._too_tired("to play", now):
             return
         self.assoc.notice("key:p", now)
-        self.stir("play", now)
+        self.stir("play", now, "threw the ball for it")
         self._outcome("play", now, by="p")
         self.stats["plays"] += 1
         land = self.rng.uniform(0.15, 0.55)
@@ -1213,12 +1330,10 @@ class Pet:
         if self.act.name in ("trick",) + OUT:
             return
         self.wake(now)
-        if self.energy < 12:
-            self.start("lie", now, 4.0)
-            self.tell(f"{self.name} is too tired for a walk.")
+        if self._too_tired("for a walk", now):
             return
         self.assoc.notice("key:w", now)
-        self.stir("walk", now)
+        self.stir("walk", now, "took it out for a walk")
         self._outcome("walk", now, by="w", where="door")      # a walk starts at the door, wherever it was
         self.stats["walks"] += 1
         self.ball = None
@@ -1235,19 +1350,16 @@ class Pet:
         self.start("go-bed", now, None)
 
     def pet(self, now):
-        if self.asleep():
-            self.say("*snore*", now, 1.5)
+        if self._snoring(now):
             return
         fresh = min(1.0, (now - self.last_pet) / 20)
         self.last_pet = now
         self.assoc.notice("key:space", now)
         self.nose.lay("person", self.x, LAYS["pet"] * (0.25 + 0.75 * fresh), now)   # here smells of you now
-        self.stir("touch", now)
+        self.stir("touch", now, "petted it")
         # touch counts as praise (Cook et al. 2016); petting it again at once counts for less, never nothing
         self._outcome("praise", now, by="space", amount=0.5 + 0.5 * fresh)
         self.happy = clamp(self.happy + 6 * fresh)
-        if fresh > 0.5:
-            self.note(f"{self.name} was petted.")
         if self.act.name in ("idle", "wander", "sit", "lie", "sniff", "happy", "sad"):
             self.to = None
             self.start("happy", now, 1.6)
@@ -1378,6 +1490,7 @@ class Pet:
             self.happy = clamp(self.happy + 8)
             self.nose.weaken("food", PLACE_X["bowl"], LICKED, now)
             self.tell(f"{self.name} licks the bowl clean.")
+            self.happened("ate it all up", now, own=True)
             self.grow(self.act.data.get("grow", 1.5), now)
             self.start("happy", now, 1.4)
 
@@ -1410,7 +1523,7 @@ class Pet:
                 self.nose.weaken("food", PLACE_X["bowl"], LICKED, now)
                 self._outcome("food", now, where="bowl", amount=0.5 * bowl, who="itself",
                               words="scraps from the bowl, unwatched")
-                self.note(f"{self.name} licked the bowl while no one was looking.")
+                self.happened("licked the bowl while no one was looking", now, own=True)
             self.choose(now)
 
     def _go_beg(self, now):
@@ -1455,8 +1568,9 @@ class Pet:
         if self.act.done(now):
             self.happy = clamp(self.happy + 18)
             self.tell(f"Back from the walk. {self.name} is happy and a bit tired.")
+            self.happened("it came home from the walk", now)
             self.grow(2.0, now)
-            self.x = 0.85
+            self.x = DOOR_X
             self.nose.lay("park", DOOR_X, LAYS["outing"], now)       # the park comes home on its fur
             self.start("lie", now, 3.0)
 
@@ -1492,8 +1606,9 @@ class Pet:
                 self.start("happy", now, 1.8)
 
     def choose(self, now):
-        """Nothing to do: it does what was waiting, sleeps if it is time, or else its lower brain picks
-        the behaviour worth most now (canine.Canine.choose)."""
+        """Nothing to do: it does what was waiting, sleeps if it is time, or does the next thing its mind
+        decided on. With nothing from its mind, its lower brain picks the behaviour worth most now
+        (canine.Canine.choose)."""
         if self.intent:
             self.want(*self.intent, now)
             return
@@ -1504,24 +1619,19 @@ class Pet:
             self.canine.begin(None, now)
             self.sleep(now)
             return
-        if self._next_step(now):           # what its mind has sent it to do
-            return
-        if self.canine.drowsy(now):
+        if not self.canine.drowsy(now):
+            if self._next_step(now):       # what its mind decided on
+                return
+        else:                              # sleep is the body's: a plan does not keep it up
+            self.errand = []
             self.canine.begin(None, now)
             self.sleep(now, self.canine.nap_seconds())
             return
         wants, own = self.choices()
         does, why = self.canine.choose(self, now, wants, own)
         self.why = dict(why, does=does, by="itself")
-        journal.write("decide", does=does, **why)
-        self.canine.begin(does, now)
-        self.assoc.notice("did:" + does, now)      # what it did, so a reward for it is a lesson
-        if does.startswith("learned:"):
-            thing = self.learned.find(does.split(":", 1)[1]) if self.learned else None
-            if thing and self.do_learned(thing, now):
-                return
-            does = "wander"
-        self.want(does, "", now)
+        journal.write("decide", does=does, by="itself", **why)
+        self._behave(does, now)
 
     # ------------------------------------------------------------ keeping ----
 
@@ -1532,7 +1642,7 @@ class Pet:
                 "stats": self.stats, "last_seen": now, "asleep": self.asleep(), "traits": self.traits.to_dict(),
                 "done": self.canine.done, "learn": self.assoc.to_dict(),
                 "nose": self.nose.to_dict(now), "bond": round(self.bond, 4),
-                "house": self.house.to_dict()}
+                "house": self.house.to_dict(), "recent": self.recent}
 
     @classmethod
     def from_dict(cls, d, plan, now):
@@ -1563,6 +1673,7 @@ class Pet:
         p.nose = nose.ScentMap.from_dict(d.get("nose"), BACKGROUND)   # an old file: only the room's own smells
         p.bond = bond_of(d)
         p.house = things.House.from_dict(d.get("house"))              # an old file: everything where it began
+        p.recent = recent_of(d.get("recent"))
         p.rest_until = float(d.get("rest_until", 0))
         p.focus = d.get("focus")
         p._opened = set(p.open_tricks())
@@ -1600,6 +1711,19 @@ class Pet:
         when, self.slept_away = self.slept_away, None
         if when is not None:
             self.episodes.consolidate(when, self.assoc, before=when)
+
+
+def recent_of(saved):
+    """What just happened, from a save file. An old file has none, and what cannot be read is left out."""
+    out = []
+    for r in saved if isinstance(saved, list) else []:
+        words = r.get("words") if isinstance(r, dict) else None
+        at, times = (r.get("at"), r.get("times", 1)) if words else (None, 1)
+        if (isinstance(words, list) and all(isinstance(w, str) for w in words) and isinstance(at, (int, float))
+                and isinstance(times, int)):
+            out.append({"at": at, "words": [journal.plain(w)[:400] for w in words], "own": bool(r.get("own")),
+                        "times": times})
+    return out[-RECENT:]
 
 
 def bond_of(d):

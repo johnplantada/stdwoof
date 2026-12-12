@@ -7,7 +7,7 @@ game starts. Every line has a time ("t") and a kind; the rest depends on the kin
   start, quit            the game opening and closing, with the settings it ran on
   key, click, setting    what you pressed, clicked and changed
   focus                  the window gained or lost focus, where the terminal reports it
-  you.said               what you said to the dog, whole (only the tone call sees it otherwise)
+  you.said               what you said to the dog, whole (Claude is told it too, with what else just happened)
   stir                   something stirred the dog's lower brain, and how much
   think, think.skipped, think.plain
                          the lower brain called for a thought, and why; or the hourly budget said no; or
@@ -15,11 +15,12 @@ game starts. Every line has a time ("t") and a kind; the rest depends on the kin
   claude.request         a question to Claude, whole: system prompt, prompt, schema, model
   claude.raw             what the claude command gave back, whole, with its timing, tokens and cost
   claude.response        the answer as the game took it, or the error, and how long it took
-  decide                 what the lower brain chose and why (value, drive, trigger, boredom), or what
-                         the body made of what you said
-  direct, direct.refused what its mind sent it to do with the things in the room, or why it was not sent
+  decide                 what the dog set out to do and who decided (by): its mind, or itself, its lower
+                         brain, and then why (value, drive, trigger, boredom); or what the body made of
+                         what you said
+  direct, direct.refused what its mind planned for it to do next, or why it was not sent
   chippy                 the little man in the background came, and what he does
-  narrated               the thought the mind put the dog's chosen act into
+  narrated               the thought that came with the plan
   heard                  what the dog caught of what you said: its name and the words it knows
   outcome                something good or bad happened, and the cues that learned they predict it
   try                    a try at a trick, whether it worked, and how strong the trick was
@@ -33,6 +34,7 @@ game starts. Every line has a time ("t") and a kind; the rest depends on the kin
                          how strongly it was felt, and its strength
   memory.consolidated    a sleep firmed up the memories before it, and went over the strongest again
   memory.worded          the mind put the newest memory into words, for the log
+  sniffed                it investigated a scent: what it found and where
   greet                  its person came back: how long apart, how strong the greeting, the bond
   said                   a line of talk kept
   personality            who the dog has become, after going over its memories
@@ -65,6 +67,12 @@ def plain(text, keep=""):
     """Text with nothing in it a terminal would act on: no escape codes, nor any other control character.
     Line breaks and tabs become spaces, but for those in keep."""
     return "".join(c if c.isprintable() or c in keep else " " if c.isspace() else "" for c in str(text))
+
+
+def line(text, most=None):
+    """Text for one line on the screen or in a prompt: nothing a terminal would act on (plain), runs of space as
+    one, and cut to most characters."""
+    return " ".join(plain("" if text is None else text).split())[:most]
 
 
 def folder(home):

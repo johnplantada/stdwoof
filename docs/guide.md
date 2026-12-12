@@ -75,9 +75,9 @@ at once and is saved in `~/.my-pet/settings.json`; the name is saved with the do
 |---|---|---|
 | Name | what you called it | |
 | Model | `haiku` | `←` `→` go through haiku, sonnet and opus. A bigger model costs more a call. |
-| Thoughts an hour | 30 | Most calls of its own an hour, 0 to 120. Your chat is always answered. |
+| Thoughts an hour | 30 | Most calls of its own an hour, 0 to 120. With more, Claude plans what it does more often. Your chat is always answered. |
 | New things a day | 3 | Most it may teach itself in a day, 0 to 20. |
-| Mind | on | Off: no Claude. The dog lives and chooses just the same; its thoughts shrink to a few plain ones. Once it has made a call, it shows what this run's calls cost at list price, as `claude` reports it. |
+| Mind | on | Off: no Claude. The dog lives on and chooses by its brain in code; its thoughts shrink to a few plain ones. Once it has made a call, it shows what this run's calls cost at list price, as `claude` reports it. |
 | Side panel | on | The thoughts and log column on the right. |
 | Sound | on | Its voice, its bowl, its toys and the park. |
 
@@ -92,7 +92,7 @@ run in the same way: Settings shows it as set by `--no-mind` and will not turn i
 | `--new` | Adopt a new puppy; the old files are kept with `.old` on the end. |
 | `--speed 20` | Run time 20 times faster, for trying things out. |
 | `--blocks` | Draw in half-blocks even in Ghostty or kitty. |
-| `--no-mind` | No Claude for this run, and Settings cannot turn it on: the dog lives and chooses just the same, with plain thoughts. |
+| `--no-mind` | No Claude for this run, and Settings cannot turn it on: the dog lives on and chooses by its brain in code, with plain thoughts. |
 | `--chippy` | Bring Chippy a few seconds after the start, to see him (see [The screen](#the-screen)). |
 | `--plan FILE` | Use another training plan. |
 | `--log` | Read the journal as it is written (see [The journal](#the-journal)). |

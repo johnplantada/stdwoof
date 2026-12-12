@@ -14,13 +14,18 @@
 - Call et al. 2003, Huber & Lonardo 2023: dogs track whether you can see them, not what you believe.
 - Topal et al. 1998: the person as a secure base. Rehn & Keeling 2011: greetings after time apart.
 - Wilson & McNaughton 1994: the day replayed in sleep (rats).
+- Horowitz 2009: the "guilty look" answers a scolding, not a misdeed.
 - Horowitz & Franks 2020: smell is the dog's main sense, and most studies test sight instead.
 - Thompson & Spencer 1966: habituation wears off with time.
+- Hull 1943: drives as deficits to be reduced. Luce 1959: a noisy choice between two rewards.
 - Hecht et al. 2019 and MacLean et al. 2019: brains and behaviour differ by breed.
 
+Claude is told the main ones in plain words, to work out what the dog would do next: `HOW_DOGS_ARE` in
+[mypet/mind.py](../mypet/mind.py). They are my summaries, not quotes.
+
 The numbers are my choices, not measurements. The Bernese temperament comes from breed descriptions,
-not studies. The docstrings in `canine.py`, `brain.py` and `episodes.py` say which idea came from where.
-The Topal, Rehn & Keeling, Call, McGaugh and Wilson & McNaughton citations are from memory, not from
+not studies. The docstrings in `canine.py`, `brain.py`, `learn.py`, `nose.py` and `episodes.py` say which idea came from where.
+The Topal, Rehn & Keeling, Call, McGaugh, Horowitz 2009 and Wilson & McNaughton citations are from memory, not from
 papers read while building this.
 
 Two longer write-ups, to open in a browser: [dog-mind-report.html](research/dog-mind-report.html) and

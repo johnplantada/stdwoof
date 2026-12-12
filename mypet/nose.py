@@ -17,6 +17,8 @@ Every number below is a design choice after the research named next to it, not a
 Nothing here calls Claude. Time is always passed in.
 """
 
+from . import learn
+
 # How long each kind of scent takes to fade to half, in seconds. Design choices, in the "minutes to
 # hours" range the design asks for: food and crumbs go quickest once eaten, a person's touch lasts half
 # an hour, the outdoors brought in on its fur an hour. Any other kind (a place it visits) fades like the park.
@@ -57,7 +59,7 @@ class ScentMap:
     @staticmethod
     def extra(s, now):
         """How strong a source's fresh part is now, above its background."""
-        return s["fresh"] * 0.5 ** (max(0.0, now - s["at"]) / s["half"])
+        return s["fresh"] * learn.fade(now - s["at"], s["half"])
 
     @classmethod
     def strength(cls, s, now):
@@ -66,7 +68,7 @@ class ScentMap:
     @staticmethod
     def familiar(s, now):
         """How familiar the dog is with a source, 0-1. Background always is (fully familiar)."""
-        return s["known"] * 0.5 ** (max(0.0, now - s["known_at"]) / FAMILIAR_HALF)
+        return s["known"] * learn.fade(now - s["known_at"], FAMILIAR_HALF)
 
     def novelty(self, s, now):
         """What is new in it: the fresh part, less what the dog already knows of it."""
