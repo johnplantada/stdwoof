@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>my-pet architecture</title>
+<title>stdwoof architecture</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -78,9 +78,9 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-num
 <main>
 
 <header>
-  <h1>How my-pet works</h1>
+  <h1>How stdwoof works</h1>
   <p>A puppy that lives in a terminal. The program is a game loop around a dog's body and a dog's brain written in code. Claude decides what the dog does, a couple of minutes at a time, from what just happened, what research says dogs are like, and what that brain says pulls at it. The brain chooses when there is no plan, and keeps sleep and pressing needs. Claude also hears the tone of what you say and gives the dog its thoughts.</p>
-  <p class="stamp">As of 11 December 2026, after the change that gave the dog's decisions back to Claude. Numbers are the defaults in the code. What has run against the real <code>claude</code> command is in <a href="testing.md">testing.md</a>.</p>
+  <p class="stamp">As of 12 December 2026. Numbers are the defaults in the code. What has run against the real <code>claude</code> command is in <a href="testing.md">testing.md</a>. The second game in this repository, the organism, is in <a href="#organism">the last section</a>; everything before it is the dog.</p>
   <nav aria-label="Sections">
     <a href="#parts">The parts</a>
     <a href="#frame">One frame</a>
@@ -95,6 +95,7 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-num
     <a href="#journal">The journal</a>
     <a href="#files">What is saved</a>
     <a href="#limits">Limits</a>
+    <a href="#organism">The organism</a>
   </nav>
 </header>
 
@@ -192,17 +193,18 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-num
     <table>
       <tr><th>File</th><th>What it owns</th><th>What it never does</th></tr>
       <tr><td><code>main.py</code></td><td>The 15-frames-a-second loop, keys and clicks, the text rows, the log panel, the settings screen, whether the window has focus, sending pictures to the terminal.</td><td>Decide what the dog does.</td></tr>
-      <tr><td><code>acts.py</code></td><td>Every act and behaviour named once, as <code>Do</code> and <code>Want</code>, with how each is told to the mind, how fast the dog goes, and the groups the rest of the code checks: busy, out, calm.</td></tr>
-      <tr><td><code>brain.py</code></td><td>The <code>Pet</code>: hunger, energy, happiness, growth, the current act, where it stands, trick strengths and training tries, what it makes of words, your attention, the bond and the greeting, saving.</td><td>Draw, read keys, or call Claude. Time is passed in.</td></tr>
+      <tr><td><code>acts.py</code></td><td>Every act and behaviour named once, as <code>Do</code> and <code>Want</code>, with how each is told to the mind, how fast the dog goes, and the groups the rest of the code checks: busy, out, calm.</td><td></td></tr>
+      <tr><td><code>brain.py</code></td><td>The <code>Pet</code>: hunger, energy, happiness, growth, the current act, where it stands, what just happened (the timeline Claude is told), following Claude's plan, trick strengths and training tries, what it makes of words, your attention, the bond and the greeting, saving.</td><td>Draw, read keys, or call Claude. Time is passed in.</td></tr>
+      <tr><td><code>things.py</code></td><td>The eight things in the room (rope, duck, bone, blanket, box, water, lamp, plant), what can be done with each, where the toys lie, and <code>check()</code>, which keeps only the steps of a plan that are on the list.</td><td>Draw, or call Claude.</td></tr>
       <tr><td><code>canine.py</code></td><td>What pulls at the dog, choosing the next act when there is no plan, arousal and habituation, feelings, boredom, drowsiness, when a thought is due, and the dog's own traits and how they drift.</td><td>Call Claude.</td></tr>
       <tr><td><code>learn.py</code></td><td>A table of what each cue (a word, a key, a smell, the time of day, a place, an act) predicts about food, praise, play, a walk or a scolding, and the words the dog knows.</td><td>Call Claude.</td></tr>
       <tr><td><code>nose.py</code></td><td>The scent map: what the room smells of, where, how strongly, and how new each smell still is to the dog.</td><td>Call Claude.</td></tr>
-      <tr><td><code>episodes.py</code></td><td>Memories as records of what happened, where, with whom and how it turned out, fading with time and firmed up in sleep.</td><td>Let a word from Claude decide anything. Claude's caption on a memory is only for the log.</td></tr>
-      <tr><td><code>mind.py</code></td><td>The calls to <code>claude</code>: what the dog does about what you said or did, what it does next and its thought, a description of who it has become, how to do something new.</td><td>Send the dog to do anything not on the list, teach it a word or a trick, or choose what is remembered.</td></tr>
+      <tr><td><code>episodes.py</code></td><td>Memories as records of what happened, where, with whom and how it turned out, fading with time and firmed up in sleep.</td><td>Let a word from Claude decide anything. Claude's caption on a memory is only for the log and for the description of who the dog has become.</td></tr>
+      <tr><td><code>mind.py</code></td><td>The calls to <code>claude</code>: what the dog does about what you said or did, what it does next and its thought, a description of who it has become, how to do something new. Also whether Claude can be asked at all: installed, and signed in (<code>trouble()</code>).</td><td>Send the dog to do anything not on the list, teach it a word or a trick, or choose what is remembered.</td></tr>
       <tr><td><code>learned.py</code></td><td>The small language for things the dog teaches itself, and the check that cleans whatever Claude writes in it.</td><td>Run anything Claude wrote as code.</td></tr>
       <tr><td><code>scene.py</code></td><td>The room, the park and learned places, the light, the meters and the bubble.</td><td>Change the dog's state.</td></tr>
       <tr><td><code>dog.py</code></td><td>The dog as a puppet: poses for every act and trick, and the picture of a pose.</td><td>Know anything about the room.</td></tr>
-      <tr><td><code>journal.py</code></td><td>Writing down everything that happens, one line each, and reading it back with <code>./pet --log</code>. Every other part calls it.</td><td>Change anything. The dog never reads it, and a failed write is dropped without a word.</td></tr>
+      <tr><td><code>journal.py</code></td><td>Writing down everything that happens, one line each, and reading it back with <code>./pet --log</code>. The screen, the body, the lower brain, memory, the mind and the saved files write to it.</td><td>Change anything. The dog never reads it, and a failed write is dropped without a word.</td></tr>
       <tr><td><code>files.py</code></td><td>Writing saved files so a power cut cannot lose them, and falling back to the backup.</td><td></td></tr>
       <tr><td><code>physics.py</code> <code>motion.py</code></td><td>The ball in flight; the dog's weight between frames: springs, lag and lean.</td><td>Change the dog's state.</td></tr>
       <tr><td><code>settings.py</code></td><td>Model, thoughts an hour, new things a day, mind, side panel and sound on or off.</td><td></td></tr>
@@ -247,7 +249,7 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-num
     </svg>
     <figcaption>Every 30 seconds, and when you quit, the loop also saves the dog and its memory.</figcaption>
   </figure>
-  <p>What you do reaches the body directly. Pressing <code>f</code> calls <code>pet.feed()</code>, which starts the act of trotting to the bowl, lays the smell of food in the bowl, stirs the lower brain, and, once the dog eats, teaches the learning table that what came just before (your key, the time of day, the bowl's spot) leads to food. Every key also tells the dog you are attending.</p>
+  <p>What you do reaches the body directly. Pressing <code>f</code> calls <code>pet.feed()</code>, which starts the act of trotting to the bowl, lays the smell of food in the bowl, stirs the lower brain, and, when the dog reaches the bowl, teaches the learning table that what came just before (a word you said, the time of day, the bowl's spot, the smell there) leads to food. The key itself is left out: it is the meal, not a sign of one. A dog that is not hungry (hunger under 15) only goes to sniff the bowl, and no smell of food is laid. Every key also tells the dog you are attending.</p>
   <p>When the body finishes an act, <code>Pet.choose()</code> takes the next step of Claude's plan. With no plan it asks the lower brain. No answer from Claude is ever waited for.</p>
 </section>
 
@@ -261,10 +263,10 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-num
       <tr><td><strong>Drive</strong></td><td>Needs and feelings: hunger pulls toward the bowl, tiredness toward the bed, the play and seeking feelings, wanting its person (more with a stronger bond). Hunger and tiredness climb very steeply near their end, so a starving or exhausted dog wins even when bored; there is no special rule for it.</td></tr>
       <tr><td><strong>Trigger</strong></td><td>What is there now: a new smell, a bowl that smells of food, you having done something in the last two minutes, whether you are attending.</td></tr>
       <tr><td><strong>Boredom</strong></td><td>Rises while an act runs (0.15 at once, 0.03 a second, at most 0.8) and halves every 3 minutes once it stops, so the dog moves on.</td></tr>
-      <tr><td><strong>Learned value</strong></td><td>What this act, and what is around it now, have been followed by before, from <a href="#learning">the learning table</a>, weighed at half a drive.</td></tr>
+      <tr><td><strong>Learned value</strong></td><td>What this act, and what is around it now, have been followed by before, from <a href="#learning">the learning table</a>, weighed at half a drive. A value below zero counts in full, however bored the dog is.</td></tr>
     </table>
   </div>
-  <p>A little noise breaks near ties. Each choice goes to the journal as a <code>decide</code> line that says who made it and, for the lower brain's, its drive, trigger, boredom and learned value. The acts it can choose are the twelve wants (nap, wander, sniff, sit, lie down, watch the window, invite play, beg, cuddle, show off, sulk, zoomies), plus waiting by the door, sneaking to the bowl, and anything it taught itself.</p>
+  <p>A little noise breaks near ties. Each choice goes to the journal as a <code>decide</code> line that says who made it and, for the lower brain's, its drive, trigger, boredom and learned value. It chooses among the fourteen behaviours in <code>acts.Want</code> (nap, wander, sniff, sit, lie down, watch the window, invite play, beg, cuddle, show off, sulk, zoomies, wait by the door, sneak to the bowl) and any ability it taught itself.</p>
   <h3>Its own traits</h3>
   <p>The breed is where the dog starts, and each dog also draws its own traits from its seed (<code>canine.Traits</code>): reactivity, sociability, boldness, food against praise, how much it minds being left, how playful it is, and how many words it could learn. How you live with it moves them: fetch makes it more playful, walks and new things it teaches itself bolder (more curious), training and petting steadier (less reactive), and your company makes it mind being left less while time alone raises it. Without what feeds them, playful, boldness and steadiness fade over about a week toward a resting point set from where that dog was born; sociability and food against praise move only slowly and do not fade. A puppy changes fastest and a grown dog slowest. The traits scale its feelings by up to 1.5 times and how easily it is stirred by 0.75 to 1.25 times, so the same day leads two dogs to do different things. When a trait goes well past the middle, the dog says so once; <code>i</code> and the description of who it has become show it, but its thoughts are not told.</p>
   <h3>Sleep</h3>
@@ -288,7 +290,7 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-num
   <h3>Training is tries, not sessions</h3>
   <ul>
     <li><strong><code>t</code> gives the cue</strong> of the trick in focus, and the dog tries. A try works about as often as the trick is strong, and at strength 0 one in ten works by luck, so there is something to reward.</li>
-    <li><strong><code>r</code> gives a treat, <code>g</code> praise,</strong> within 6 seconds of the try. A reward strengthens the trick, and a little even for a near miss (shaping). A try that works and gets nothing weakens it a little (extinction). The dog's own show-offs never weaken a trick.</li>
+    <li><strong><code>r</code> gives a treat, <code>g</code> praise,</strong> while the dog tries or within 6 seconds after. A reward strengthens the trick, and a little even for a near miss (shaping). A try that works and gets nothing weakens it a little (extinction). The dog's own show-offs never weaken a trick.</li>
     <li><strong>Five tries make a session,</strong> then it rests for the plan's rest time. A session long after the trick's last one learns at the full rate; one straight after, less (spaced training, Meyer &amp; Ladewig 2008). A trick that slipped comes back faster than it was first learned.</li>
     <li><strong>Strength sets how it looks:</strong> a fumble, then slow, then clean. The plan's levels are now equal steps of strength, and mastered is 0.9. <code>plan.toml</code> stays the order of tricks; its <code>sessions</code> numbers now set how hard each step is.</li>
   </ul>
@@ -330,7 +332,7 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-num
     </svg>
     <figcaption>With no mind, the tone is guessed from punctuation and capitals, and the thought comes from a short list.</figcaption>
   </figure>
-  <p>A trick whose name it has learned comes first. With no mind, or no answer it can use, what it does is decided in <code>Pet.make_of</code>, in this order: a stern voice is a scolding; every word of a trick's name is that trick's cue; the name of something it taught itself starts that; known words that predict a walk, food or play make it anticipate them; otherwise an excited voice invites play, a warm voice or its name brings it to you wagging, and anything else gets a tilted head. A warm voice also counts as half a pat, so the words in it are learned a little; a stern one teaches them a scolding.</p>
+  <p>A trick whose name it has learned comes first. With no mind, or no answer it can use, what it does is decided in <code>Pet.make_of</code>, in this order: a stern voice is a scolding; every word of a trick's name is that trick's cue; the name of something it taught itself starts that, if it knows every word of the name; known words that predict a walk, food or play make it anticipate them; otherwise an excited voice invites play, a warm voice or its name brings it to you wagging, and anything else gets a tilted head. A warm voice also counts as half a pat, so the words in it are learned a little; a stern one teaches them a scolding.</p>
 </section>
 
 <section id="nose">
@@ -340,7 +342,7 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-num
   <h3>Your attention</h3>
   <p>The dog knows only whether you are attending: you pressed or typed something in the last minute, and the window has focus where the terminal reports it. Begging and showing off pull four times as hard while you attend, and sneaking to the bowl four times as hard while you don't. Nothing stands for what you think: dogs track whether a person can see them, and there is no good evidence they reason about beliefs (Huber &amp; Lonardo 2023).</p>
   <h3>Memory</h3>
-  <p><code>episodes.py</code> keeps up to 200 records of what happened, where, with whom, how it turned out, and how strongly it was felt. A record halves in strength every 2 hours if hardly felt and about every 22 hours if strongly felt; the same thing again within 10 minutes strengthens one record instead of making another. A sleep of 5 minutes or more firms up what came before it, and strongly felt events with an outcome are gone over again, teaching the learning table a little more. Claude may put the newest memory into words for the log, but the record is the truth.</p>
+  <p><code>episodes.py</code> keeps up to 200 records of what happened, where, with whom, how it turned out, and how strongly it was felt. A record halves in strength every 2 hours if hardly felt and about every 22 hours if strongly felt; the same thing again within 10 minutes strengthens one record instead of making another. A sleep of 5 minutes or more firms up what came before it, and strongly felt events with an outcome are gone over again, teaching the learning table a little more. Claude may put the newest memory into words. That caption is read in the log and by the call that describes who the dog has become, and nowhere else: the record is the truth.</p>
   <h3>The bond and the greeting</h3>
   <p>The bond starts at 0.3 and grows from good things you bring; a scolding takes from it. Come back after 10 minutes or more apart and the dog greets you, more the longer you were gone (half strength at 30 minutes, levelling off after about two hours), the closer the bond, and the more it minds being left. A strong enough greeting wakes it.</p>
 </section>
@@ -389,12 +391,12 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-num
       <text class="tm" x="576" y="423">Mind off: a plain thought from a short list.</text>
       <line class="wire" x1="460" y1="418" x2="558" y2="418" marker-end="url(#a3)"/><text class="tm" x="509" y="411" text-anchor="middle">off</text>
       </svg>
-    <figcaption>The timing numbers come from the Bernese temperament in <code>canine.py</code>; the 30 an hour is a setting.</figcaption>
+    <figcaption>The 40 s, the puppy's 25 s and the idle 150 to 300 s come from the Bernese temperament in <code>canine.py</code>. The idle timer is shorter for a puppy in the same way: 94 to 188 s. The 1.5 s and 10 s are constants in <code>mind.py</code>; the 30 an hour is a setting, and the 120 s follows from it.</figcaption>
   </figure>
   <h3>What stirs the dog</h3>
-  <p>Only things you do: food, play, a walk, touch or praise, talk, training, and words it knows that promise something. Each adds to its arousal, scaled by its reactivity, which then halves every 45 seconds. The same thing again within a minute counts for half as much each time, so petting it over and over does not make it think over and over. Its own acts never stir it, so it cannot think itself into a loop.</p>
+  <p>Only things you do: food, play, a walk, touch or praise, talk, training, coming back after time apart, and words it knows that promise something. Each adds to its arousal, scaled by its reactivity, which then halves every 45 seconds. The same thing again within a minute counts for half as much each time, so petting it over and over does not make it think over and over. Its own acts never stir it, so it cannot think itself into a loop.</p>
   <h3>Wishes</h3>
-  <p>About one thought in ten may carry a wish for something new, while it may still learn that day. The code keeps a wish only if it grows from something the dog has known itself (an act it chose, eating, fetch, the park, a thing it taught itself) and has a word of that in it: from the park "a bigger park", but not a beach it has never smelt. This is a crude word check, not understanding. Teaching itself is the game's playful side, not dog science.</p>
+  <p>About one thought in ten may carry a wish for something new, while it may still learn that day. The code keeps a wish only if it grows from something the dog has known itself (a behaviour it chose, eating, fetch, the park, a smell it sniffed out, a thing in the room it used, a thing it taught itself) and has a word of that in it: from the park "a bigger park", but not a beach it has never smelt. This is a crude word check, not understanding. Teaching itself is the game's playful side, not dog science.</p>
 </section>
 
 <section id="calls">
@@ -405,7 +407,7 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-num
       <tr><th>Call</th><th>When</th><th>What comes back</th><th>What it changes</th></tr>
       <tr><td><strong>A thought</strong><br><code>narrate</code></td><td>The list above reaches the bottom.</td><td>A thought of up to 8 words; up to 12 steps for the dog to do next; rarely a wish and what it grows from.</td><td><code>pet.direct()</code> keeps the steps on its list and does them when the dog is free. The thought bubble, and a caption on the newest memory if it was told of one. A wish is checked in code before it is kept.</td></tr>
       <tr><td><strong>What you said</strong><br><code>chat</code></td><td>You press return and say something.</td><td>One of five tones, a thought of up to 8 words, and up to 12 steps for the dog to do about it.</td><td><code>pet.respond()</code> learns from the tone, does a trick it knows if you named one, and follows the steps. With no steps it acts on the known words and the tone, in code.</td></tr>
-      <tr><td><strong>How to</strong><br><code>learn</code></td><td>In the nap after a grounded wish. One per nap, three a day.</td><td>An ability (a few poses over time, a sound, an effect) or a place (sky, ground, far, near, extras).</td><td><code>learned.check()</code> cleans it, and it is kept. The dog wakes soon and does it once; after that it competes like any other act.</td></tr>
+      <tr><td><strong>How to</strong><br><code>learn</code></td><td>In the nap after a grounded wish. One per nap, three a day.</td><td>An ability (a few poses over time, a sound, an effect) or a place (sky, ground, far, near, extras).</td><td><code>learned.check()</code> cleans it, and it is kept. The dog wakes soon and does it once. After that an ability competes like any other behaviour. A place is gone to when you say its name, once the dog knows the words in it.</td></tr>
       <tr><td><strong>Who it has become</strong><br><code>reflect</code></td><td>Asleep, with at least eight new memories. Once a sleep.</td><td>A personality in a sentence or two, up to three likes and three dislikes.</td><td>Shown to you on <code>i</code> and in the news line. It never goes into another prompt or a choice.</td></tr>
     </table>
   </div>
@@ -435,13 +437,13 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-num
 
 <section id="drawing">
   <h2>Drawing</h2>
-  <p>The dog is a puppet. A pose is 14 numbers: the tilt of the body, the angle of each leg, the head, ear and tail, and how the whole dog is lifted, squashed or rolled. Every act, trick and self-taught ability is only a way of producing those numbers over time, which is why the dog can do things nobody drew. Smells are not drawn; they show only in what the dog does.</p>
+  <p>The dog is a puppet. A pose is 23 numbers (<code>dog.STAND</code>): the tilt of the body, the angle of each leg and how far it bends, the head, ear and tail, how full the chest is, where the mouth reaches for, and how the whole dog is lifted, squashed or rolled. Every act, trick and self-taught ability is only a way of producing those numbers over time, which is why the dog can do things nobody drew. Smells are not drawn; they show only in what the dog does.</p>
   <figure>
     <svg viewBox="0 0 890 120" role="img" aria-label="How a pose becomes a picture: parts are drawn large in materials, turned and stacked, cut down to pixels, coloured with light and outline, then put in the room.">
       <defs><marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
       <rect class="box" x="10" y="20" width="150" height="80" rx="8"/>
       <text class="th" x="85" y="46" text-anchor="middle">Pose</text>
-      <text class="tm" x="85" y="66" text-anchor="middle">14 numbers, a face</text>
+      <text class="tm" x="85" y="66" text-anchor="middle">23 numbers, a face</text>
       <text class="tm mono" x="85" y="84" text-anchor="middle">pose_for()</text>
       <rect class="box" x="190" y="20" width="150" height="80" rx="8"/>
       <text class="th" x="265" y="46" text-anchor="middle">Parts</text>
@@ -464,12 +466,12 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-num
       <line class="wire" x1="520" y1="60" x2="548" y2="60" marker-end="url(#a4)"/>
       <line class="wire" x1="700" y1="60" x2="728" y2="60" marker-end="url(#a4)"/>
     </svg>
-    <figcaption>The first four steps are <code>dog.draw()</code>; the last is <code>scene.frame()</code>.</figcaption>
+    <figcaption>The first step is <code>dog.pose_for()</code>, the next three are <code>dog.draw()</code>, and the last is <code>scene.frame()</code>, which calls both.</figcaption>
   </figure>
   <ul>
     <li><strong>Materials before colours.</strong> A part is drawn in materials such as coat, white and rust. Colours come last from one palette, with a plain, lit, shaded and outline colour for each.</li>
-    <li><strong>The room is drawn once.</strong> It is kept for a window size and an hour of the day. Each frame only adds the dog, the bowl, the ball and small effects.</li>
-    <li><strong>Light is a multiply.</strong> At dusk and at night the whole picture is multiplied by a light picture: dim everywhere, brighter in steps round the lamp.</li>
+    <li><strong>The room is drawn once.</strong> It is kept for a window size, an hour of the day and whether the lamp is lit. Each frame only adds the dog, the bowl, the box, the water, the toys, the ball and small effects.</li>
+    <li><strong>Light is a multiply.</strong> At dusk and at night the whole picture is multiplied by a light picture: dim everywhere, and brighter in steps round the lamp when it is lit.</li>
     <li><strong>One grid of pixels.</strong> Everything is drawn at about two pixels a unit in a scene 100 units tall, then scaled up by a whole number without smoothing.</li>
     <li><strong>Places share the park's code.</strong> The park is a built-in place. A place the dog dreams up is the same few kinds of sky, far thing and near thing in other colours.</li>
     <li><strong>Two ways to the terminal.</strong> Ghostty and kitty get a real picture. Anywhere else the picture is turned into half-block characters.</li>
@@ -478,7 +480,7 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-num
 
 <section id="journal">
   <h2>The journal</h2>
-  <p>Everything that happens is written down as it happens, one JSON object a line, in <code>~/.my-pet/log</code>. There is a file for each day and 14 days are kept. It is for you: the dog never reads it, and nothing in it goes back into a prompt.</p>
+  <p>Everything that happens is written down as it happens, one JSON object a line, in <code>~/.my-pet/log</code>. There is a file for each day. The newest 14 files are kept, and older ones are removed when the game starts. It is for you: the dog never reads it, and nothing in it goes back into a prompt.</p>
   <figure>
     <svg viewBox="0 0 890 130" role="img" aria-label="The lines one stretch of the dog's day leaves in the journal, in order: stir, decide, act, think, claude.request, claude.raw, claude.response.">
       <defs><marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
@@ -550,7 +552,7 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-num
     <li><strong>Turn it off.</strong> <code>MY_PET_LOG=0</code> runs without it. Nothing is written until the game opens it, so the tests leave no files.</li>
     <li><strong>It never stops the game.</strong> A line that cannot be written is dropped.</li>
   </ul>
-  <p class="note">The journal has been tested with a stand-in for the <code>claude</code> command, not the real one. The cost shown assumes the reply carries <code>total_cost_usd</code>; the whole reply is logged either way.</p>
+  <p class="note">The journal's own tests use a stand-in for the <code>claude</code> command. The cost shown is the reply's <code>total_cost_usd</code>, when it has one; the whole reply is logged either way.</p>
 </section>
 
 <section id="files">
@@ -559,10 +561,10 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-num
   <div class="tablewrap">
     <table>
       <tr><th>File</th><th>Holds</th><th>Written by</th></tr>
-      <tr><td><code>pet.json</code></td><td>The dog: name, needs, growth (and how much of today's 18 it has used), trick strengths and tries, its traits, what it has chosen to do before, the learning table, the scent map, where the things in the room are, the bond, what it was doing.</td><td><code>brain.save()</code>, every 30 s and on quit.</td></tr>
+      <tr><td><code>pet.json</code></td><td>The dog: name, needs, growth (and how much of today's 18 it has used), trick strengths and tries, its traits, what it has chosen to do before, the learning table, the scent map, where the things in the room are, the bond, what happened lately, whether it was asleep.</td><td><code>brain.save()</code>, every 30 s and on quit.</td></tr>
       <tr><td><code>memory.json</code></td><td>Up to 200 memory records, the last 8 lines said, and who it has become, with likes and dislikes.</td><td><code>Memory.save()</code>, with the dog.</td></tr>
-      <tr><td><code>learned.json</code></td><td>Abilities and places it taught itself, and how many it learned each day.</td><td><code>Store.save()</code>, when it learns.</td></tr>
-      <tr><td><code>settings.json</code></td><td>Model, thoughts an hour, new things a day, and the other choices on the settings screen.</td><td><code>Settings.save()</code>, when you change one.</td></tr>
+      <tr><td><code>learned.json</code></td><td>Up to 40 abilities and places it taught itself, and how many times it has tried to learn something today.</td><td><code>Store.save()</code>, when it tries and when it learns.</td></tr>
+      <tr><td><code>settings.json</code></td><td>Model, thoughts an hour, new things a day, and whether the mind, the log panel and the sound are on. The name on the settings screen is the dog's and is saved in <code>pet.json</code>.</td><td><code>Settings.save()</code>, when you change one.</td></tr>
     </table>
   </div>
   <p>All four are written by <code>files.write()</code>: the new text is flushed to the disk before it takes the old file's place, and the last good file stays beside it as <code>.bak</code>. <code>files.read()</code> falls back to that when a file is damaged.</p>
@@ -572,13 +574,115 @@ td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-num
 <section id="limits">
   <h2>Limits that keep it safe and cheap</h2>
   <ul>
-    <li><strong>Claude picks from a list.</strong> It decides what the dog does, from what pulls at the dog and the things in the room, and <code>things.check()</code> drops anything else; you, sleep and pressing needs come first. Every word it learns and every memory is decided in code. With the mind off, or after three failed calls in a row, the dog lives on by its lower brain; it leaves the things in the room alone, its worded thoughts shrink to a short list, and the top line says why.</li>
+    <li><strong>Claude picks from a list.</strong> It decides what the dog does, from what pulls at the dog and the things in the room, and <code>things.check()</code> drops anything else; you, sleep and pressing needs come first. Every word it learns and every memory is decided in code. With the mind off, Claude Code not installed or signed out, or after three failed calls in a row, the dog lives on by its lower brain; it leaves the things in the room alone, its worded thoughts shrink to a short list, and the top line says why.</li>
     <li><strong>30 calls an hour.</strong> Past that, thoughts of its own, learning and reflection wait. Talking to it always goes through, and counts toward the 30.</li>
-    <li><strong>Three new things a day.</strong> And one per nap, and only from a wish that grows from something it has known.</li>
+    <li><strong>Three new things a day.</strong> A try that fails counts as one. And one per nap, and only from a wish that grows from something it has known.</li>
     <li><strong>Nothing Claude writes is run.</strong> A learned thing is data in a small language. <code>learned.check()</code> keeps only what the language allows and clamps every number.</li>
-    <li><strong>Two minutes a call.</strong> After that the call is dropped.</li>
+    <li><strong>Two minutes a call, and 25 cents.</strong> After two minutes the call is dropped. The <code>claude</code> command is told to stop a call that has cost $0.25 (<code>--max-budget-usd</code>).</li>
     <li><strong>The numbers are choices.</strong> Reward weights, half-lives, boredom, vocabulary sizes and trait rates follow the research named beside them in the code, but none is a measurement. They are checked by behaviour tests in simulated time, not against real dogs.</li>
   </ul>
+</section>
+
+<section id="organism">
+  <h2>The organism</h2>
+  <p>A second game in the same repository, started with <code>./grow</code>. A little grey matter in a bare room makes its own body, its room and what it can do. Claude is its judgement: it decides what the organism does and what it makes, and writes each making down. The code keeps what cannot be argued with: what things cost, what its body lets it sense and do, and how often it may make. The package is <code>organism/</code>, and it is saved in <code>~/.my-organism</code>, or wherever <code>MY_ORGANISM_HOME</code> points. How to live with one is in <a href="organism.md">organism.md</a>.</p>
+  <p>Two pictures show what comes of it by chance, with no Claude: <a href="grow.gif">one organism growing from a blob</a>, each making as it happens, and <a href="organisms.png">six after five hours each</a>. <code>demo/organism_film.py</code> makes both.</p>
+  <h3>The pieces</h3>
+  <div class="tablewrap">
+    <table>
+      <tr><th>File</th><th>What it owns</th><th>What it never does</th></tr>
+      <tr><td><code>language.py</code></td><td>Everything it can make, as data: eleven kinds of part (eye, ear, mouth, leg, wing, tentacle, feeler, glow, tail, spike, lobe), its body anew, five kinds of thing for its room, an ability, and paint for its wall or floor. What each costs. The <code>check_</code> functions, which keep only what the language allows, clamp every number, hold a part or a thing to the size paid for and swap a colour it does not hold for one it does. The forms its mind fills in, each built for the one thing being made.</td><td>Run anything its mind wrote, or call Claude.</td></tr>
+      <tr><td><code>life.py</code></td><td>The <code>Organism</code> and its economy: matter, energy and ease; what its parts let it sense and do; what it is doing; the plan from its mind; what presses on it; making and unmaking; the ledger of everything it made (<code>made</code>); saving.</td><td>Draw, or call Claude. Time is passed in.</td></tr>
+      <tr><td><code>mind.py</code></td><td>The three calls (decide, write, who), what each is told, when each is asked, and the hour's budget.</td><td>Let an answer pick anything that is not on the lists made for that moment, or put a word you typed in a prompt before it has an ear.</td></tr>
+      <tr><td><code>instinct.py</code></td><td>What stands in when there is no mind: a few plain thoughts, and makings by chance, written as the same data and put through the same checker. The tests make their bodies with it.</td><td>Call Claude.</td></tr>
+      <tr><td><code>acts.py</code></td><td>Every act named once, as <code>Do</code>, with its words for the mind, the sense or limb it needs, and the groups the rest of the code checks: chosen, moving, held.</td><td></td></tr>
+      <tr><td><code>body.py</code></td><td>Drawing: a body and its parts as points, squashed, leaned, lifted, rolled and turned together by a pose, then filled in as pixels and coloured. <code>pose_for()</code> makes the pose for an act, <code>draw()</code> the picture.</td><td>Decide anything.</td></tr>
+      <tr><td><code>room.py</code></td><td>Drawing: the wall and floor as it painted them, each thing it made from its few plain shapes, the matter it was fed, small effects and the hour's light. <code>frame()</code> is the whole picture.</td><td>Decide anything.</td></tr>
+      <tr><td><code>voice.py</code></td><td>Seven fixed sounds for what happens in the room, and its call, built from the voice its mouth was made with: a shape, a pitch and a slide.</td><td>Stop the game. A sound that cannot be played is dropped.</td></tr>
+      <tr><td><code>main.py</code></td><td>The screen: the loop, the keys (space, <code>f</code>, return, <code>i</code>, <code>l</code>, <code>m</code>, <code>q</code>), the top line, the log panel, saving every 30 s and on leaving, and keeping when its mind was asked (<code>mind.json</code>).</td><td>Tell it what to be. There is no key for that.</td></tr>
+    </table>
+  </div>
+  <h3>How a making travels</h3>
+  <figure>
+    <svg viewBox="0 0 890 130" role="img" aria-label="How a making travels: something presses on the organism; Claude decides whether to make something; the organism gathers itself; Claude writes the making down; the checker keeps only what the language allows; it is paid for and entered in the ledger; it is drawn.">
+      <defs><marker id="a7" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+      <rect class="box" x="2" y="20" width="118" height="92" rx="8"/>
+      <text class="th" x="61" y="44" text-anchor="middle">Pressure</text>
+      <text class="tm" x="61" y="64" text-anchor="middle">what presses on</text>
+      <text class="tm" x="61" y="80" text-anchor="middle">it now, as a list</text>
+      <text class="tm mono" x="61" y="100" text-anchor="middle">life.py</text>
+      <rect class="ext" x="130" y="20" width="118" height="92" rx="8"/>
+      <text class="ta" x="189" y="44" text-anchor="middle">Decide</text>
+      <text class="tm" x="189" y="64" text-anchor="middle">a making or none,</text>
+      <text class="tm" x="189" y="80" text-anchor="middle">and what presses</text>
+      <text class="tm mono" x="189" y="100" text-anchor="middle">mind.py</text>
+      <rect class="box" x="258" y="20" width="118" height="92" rx="8"/>
+      <text class="th" x="317" y="44" text-anchor="middle">Gather</text>
+      <text class="tm" x="317" y="64" text-anchor="middle">it can pay, so it</text>
+      <text class="tm" x="317" y="80" text-anchor="middle">gathers itself</text>
+      <text class="tm mono" x="317" y="100" text-anchor="middle">life.py</text>
+      <rect class="ext" x="386" y="20" width="118" height="92" rx="8"/>
+      <text class="ta" x="445" y="44" text-anchor="middle">Write</text>
+      <text class="tm" x="445" y="64" text-anchor="middle">the making, in</text>
+      <text class="tm" x="445" y="80" text-anchor="middle">its language</text>
+      <text class="tm mono" x="445" y="100" text-anchor="middle">mind.py</text>
+      <rect class="box" x="514" y="20" width="118" height="92" rx="8"/>
+      <text class="th" x="573" y="44" text-anchor="middle">Check</text>
+      <text class="tm" x="573" y="64" text-anchor="middle">only what the</text>
+      <text class="tm" x="573" y="80" text-anchor="middle">language allows</text>
+      <text class="tm mono" x="573" y="100" text-anchor="middle">language.py</text>
+      <rect class="box" x="642" y="20" width="118" height="92" rx="8"/>
+      <text class="th" x="701" y="44" text-anchor="middle">Ledger</text>
+      <text class="tm" x="701" y="64" text-anchor="middle">paid for, and</text>
+      <text class="tm" x="701" y="80" text-anchor="middle">written in made</text>
+      <text class="tm mono" x="701" y="100" text-anchor="middle">life.py</text>
+      <rect class="box" x="770" y="20" width="118" height="92" rx="8"/>
+      <text class="th" x="829" y="44" text-anchor="middle">Drawn</text>
+      <text class="tm" x="829" y="64" text-anchor="middle">on its body or in</text>
+      <text class="tm" x="829" y="80" text-anchor="middle">its room</text>
+      <text class="tm mono" x="829" y="100" text-anchor="middle">room.py</text>
+      <line class="wire" x1="120" y1="66" x2="129" y2="66" marker-end="url(#a7)"/>
+      <line class="wire" x1="248" y1="66" x2="257" y2="66" marker-end="url(#a7)"/>
+      <line class="wire" x1="376" y1="66" x2="385" y2="66" marker-end="url(#a7)"/>
+      <line class="wire" x1="504" y1="66" x2="513" y2="66" marker-end="url(#a7)"/>
+      <line class="wire" x1="632" y1="66" x2="641" y2="66" marker-end="url(#a7)"/>
+      <line class="wire" x1="760" y1="66" x2="769" y2="66" marker-end="url(#a7)"/>
+    </svg>
+    <figcaption>The two boxes in rust are calls to Claude. With no mind the same road is taken by chance: <code>instinct.py</code> writes the making, and the check, the price and the ledger are the same.</figcaption>
+  </figure>
+  <ul>
+    <li><strong>Pressure.</strong> <code>Organism.pressures()</code> works out what presses on it now: tired, dull, touched, fed, the dark, a tremor it cannot hold, stuck where it is, alone and so on. The prompt lists them beside what it could make and pay for now.</li>
+    <li><strong>Decide.</strong> The answer names a making or nothing, a size, why, and the pressure it answers. One that cites nothing, or a pressure that was not offered and does not press on it now, is refused in code.</li>
+    <li><strong>Gather.</strong> <code>begin_making()</code> checks again that it has room and can pay, fixes the price and counts the making toward the day's 12. Nothing is paid yet. The organism gathers itself and waits.</li>
+    <li><strong>Write.</strong> A second call writes the making down. Its form is built for that one making, in the size chosen and the colours of matter it holds.</li>
+    <li><strong>Check.</strong> <code>language.check()</code> keeps only what the language allows. Nothing its mind writes is run.</li>
+    <li><strong>Ledger.</strong> <code>finish_making()</code> takes the matter, adds the making to its body, its room or its abilities, and writes an entry in <code>made</code>: what, its name, the size, the price, when, why, what pressed, and who wrote it.</li>
+    <li><strong>Drawn.</strong> From the next frame <code>room.frame()</code> draws it: a part through <code>body.draw()</code>, a thing or paint in the room. An ability is drawn when the organism does it.</li>
+  </ul>
+  <p>A making that fails the check, or whose call fails, costs no matter. A call is given up after two minutes, and the organism stays gathered for 150 seconds by the clock at most. It still counts toward the day's 12 and starts the wait before the next. A saved file is read back through the same checks, so it cannot say more than the language can.</p>
+  <h3>The three calls and the hour's budget</h3>
+  <div class="tablewrap">
+    <table>
+      <tr><th>Call</th><th>When</th><th>What comes back</th><th>What it changes</th></tr>
+      <tr><td><strong>What now</strong><br><code>decide</code></td><td>1.5 s after you touch it, feed it or speak, and 12 s after its last thought; when its plan is down to its last step, at most once a minute; every 4 to 7 minutes otherwise; once an hour while you are away (10 minutes with no key, or the window out of focus). Never while it rests or gathers itself.</td><td>A thought of 3 to 10 words, more the more it has made; up to 8 steps to do; a making or nothing.</td><td><code>direct()</code> keeps the steps it can do. <code>begin_making()</code> starts a making, or <code>unmake()</code> takes back one made over half an hour ago, for half its price.</td></tr>
+      <tr><td><strong>How to make</strong><br><code>write</code></td><td>Straight after a decision to make something, if the hour has a call left.</td><td>The making, as data.</td><td><code>finish_making()</code>, as above.</td></tr>
+      <tr><td><strong>Who it is</strong><br><code>who</code></td><td>After its second making, and every third after that.</td><td>A name or none, who it is in a sentence or two, and what it is becoming.</td><td><code>named()</code> keeps them, made safe. They are told back to it each time it thinks.</td></tr>
+    </table>
+  </div>
+  <p>All three go through the dog's <code>mind.ask()</code>, to Haiku unless <code>--model</code> or <code>MY_ORGANISM_MODEL</code> says otherwise. At most 60 calls are made in any hour by the clock (<code>MY_ORGANISM_THOUGHTS_PER_HOUR</code>), and 4 of those are kept back for writing makings down and saying who it is. Three thoughts may come close together; after that they are spaced through the hour. The count is by the clock at any <code>--speed</code>, and <code>mind.json</code> carries it across leaving and coming back. A making takes two calls, so with fewer than 2 an hour the mind is off.</p>
+  <p>Its mind is told only what its body can sense. With no eye it is still told what it made, but not where a thing of its own is unless it is near it, and not what the light is or whether you are there. With no ear, what you type reaches it as a tremor, told by its length, its punctuation and whether it is all in capitals, and no word of it is in a prompt. With an ear, your words are told as something that happened in the room. The call that asks who it is carries what it made and did, and none of what you typed. The most of yours that can reach it is a name the organism gave something it made.</p>
+  <p>With Claude not installed, signed out or turned off, or after three failed calls in a row, it lives on by chance (<code>instinct.py</code>), and the top line says "by instinct".</p>
+  <h3>What it shares with the dog</h3>
+  <p>The organism imports the dog's engine from <code>mypet/</code>. Nothing in <code>mypet/</code> imports the organism.</p>
+  <ul>
+    <li><strong>The call.</strong> <code>mypet.mind.ask()</code> and <code>trouble()</code>: the same <code>claude -p</code> run, the same two-minute limit, the same check that Claude is installed and signed in. The hourly count is the dog's <code>canine.per_hour()</code>.</li>
+    <li><strong>The journal.</strong> <code>mypet/journal.py</code>, writing to <code>log/</code> in the organism's own folder. <code>./grow --log</code> reads it.</li>
+    <li><strong>Saving.</strong> <code>mypet/files.py</code>, with its <code>.bak</code> beside each file. It writes <code>organism.json</code>, <code>mind.json</code> and <code>screen.json</code>.</li>
+    <li><strong>The terminal.</strong> <code>mypet/main.py</code> gives the frame rate, the window size, the kitty picture or half blocks, and the reading of keys and clicks.</li>
+    <li><strong>Sound.</strong> The dog's <code>sound.Player</code> plays the organism's sounds, which are made with the dog's sound arithmetic.</li>
+    <li><strong>Drawing.</strong> The scene's units, its whole-number scaling, its shadow and its bubble come from <code>mypet/scene.py</code>, the part of the day from <code>mypet/things.py</code>, and the easing curves from <code>mypet/dog.py</code>. The body and the room are drawn by the organism's own code.</li>
+  </ul>
+  <p class="note">The organism keeps to its own folder. Every path it saves to comes from <code>life.home()</code>, and <code>./grow</code> also sets <code>MY_PET_HOME</code> to that folder, so anything in the dog's engine that asks for a home gets the organism's.</p>
 </section>
 
 </main>

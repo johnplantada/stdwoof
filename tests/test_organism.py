@@ -1609,6 +1609,47 @@ class Mended(Home):
             o.tick(t, dt)
             self.assertTrue(lang.EDGE[0] <= o.x <= lang.EDGE[1], o.x)
 
+    def test_waking_by_itself_is_heard_and_a_touch_awake_is_only_the_touch(self):
+        o = life.Organism(now=NOON, seed=1)
+        o.energy = 5.0
+        o.start(Do.REST, NOON, None)
+        o.sounds.clear()
+        o.energy = life.WOKEN
+        o.tick(NOON + 1, 1.0)
+        self.assertEqual((Do.WAKE, ["wake"]), (o.act.name, o.sounds))
+        o.start(Do.REST, NOON + 10, None)
+        o.sounds.clear()
+        o.energy = life.FRESH + 5
+        o.touch(NOON + 11)
+        self.assertEqual((Do.WAKE, ["touch"]), (o.act.name, o.sounds))
+
+    def test_a_number_that_is_not_one_is_not_taken_for_its_limits(self):
+        for value, per_day, per_hour in (("abc", 12, 60), ("", 12, 60), ("3", 3, 3), ("-4", 0, 0), ("2.5", 12, 60)):
+            with mock.patch.dict(os.environ, {"MY_ORGANISM_MAKES_PER_DAY": value,
+                                              "MY_ORGANISM_THOUGHTS_PER_HOUR": value}):
+                self.assertEqual((per_day, per_hour), (life._per_day(), mind._per_hour()), value)
+
+    def test_rested_it_is_not_sent_to_its_bed_only_to_get_straight_up(self):
+        o, t = grown(whats=("rest-thing",))
+        bed = o.things[0]
+        o.x, o.energy = bed["x"], life.WOKEN + 1
+        o.sounds.clear()
+        o.direct([{"do": "use", "at": bed["name"]}], t)
+        t = live(o, t, 6)
+        self.assertNotIn("wake", o.sounds)
+        self.assertFalse(o.asleep())
+        o.energy = life.FRESH - 20                              # tired enough, it still may
+        o.act = life.Act(Do.PULSE, t, 0.0)
+        o.direct([{"do": "use", "at": bed["name"]}], t)
+        live(o, t, 6, until=o.asleep)
+        self.assertTrue(o.asleep())
+
+    def test_what_it_made_is_told_to_it_as_its_own_doing(self):
+        o, t = grown(whats=("eye",))
+        told = [w for _, w, own in o.timeline(t) if own and "made" in w]
+        self.assertTrue(told and all("calls it" not in w for w in told), told)
+        self.assertTrue(any("It made an eye" in n for n in o.news))
+
     def test_only_what_it_did_lately_is_kept_as_done_again(self):
         o = life.Organism(now=NOON, seed=1)
         for i in range(80):
@@ -1701,6 +1742,39 @@ class Mended(Home):
         o.start(Do.REST, NOON)
         t = live(o, NOON, 3600, until=lambda: not o.asleep())
         self.assertLess(abs((t - NOON) - 1200), 120)
+
+
+class FirstRun(Home):
+    def begin(self, per_hour, argv, waits=0.0):
+        """Start a new one as ./grow does, with nobody to draw for: (what was printed, its mind, the organism,
+        whether Claude was looked for, the time when return was pressed)."""
+        said, clock = [], [time.time()]
+
+        def answer(_):
+            clock[0] += waits                                   # the reading takes this long
+            return ""
+        with mock.patch.object(mind, "PER_HOUR", per_hour), mock.patch.object(screen.sys, "stdin") as stdin, \
+                mock.patch.object(screen.sys, "stdout") as stdout, mock.patch.object(screen, "run") as run, \
+                mock.patch.object(screen.claude, "trouble", return_value="") as trouble, \
+                mock.patch.object(screen.time, "time", lambda: clock[0]), \
+                mock.patch("builtins.input", side_effect=answer), \
+                mock.patch("builtins.print", side_effect=lambda *a, **k: said.append(" ".join(map(str, a)))):
+            stdin.isatty.return_value = stdout.isatty.return_value = True
+            screen.main(argv)
+        o, the_mind = run.call_args.args[:2]
+        return "\n".join(said), the_mind, o, trouble.called, clock[0]
+
+    def test_under_two_calls_an_hour_a_new_person_is_told_claude_is_off(self):
+        for per_hour, off in ((0, True), (1, True), (2, False)):
+            said, the_mind, _, asked, _ = self.begin(per_hour, ["--new"])
+            self.assertEqual(off, "Claude is off" in said, per_hour)
+            self.assertEqual(off, "sent to Anthropic" not in said, per_hour)
+            self.assertEqual("absent" if off else "ready", the_mind.state, per_hour)
+            self.assertEqual(not off, asked, per_hour)          # and Claude is not looked for
+
+    def test_its_first_forty_seconds_begin_at_return_not_while_you_read(self):
+        _, _, o, _, now = self.begin(60, ["--new", "--no-mind"], waits=300.0)
+        self.assertEqual((now, now - life.COOL + 40.0), (o.born, o.last_make))
 
 
 class Pasted(Screen):

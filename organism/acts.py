@@ -1,8 +1,8 @@
 """What the organism's body can be doing, named once.
 
 An act is what the body is doing this moment. life.Organism.start begins one and Organism.tick runs it; body.pose_for
-draws it; mind tells the mind of it in words. What the organism chooses among (its repertoire) is the acts in
-CHOSEN that its body allows, and the abilities it has made.
+poses it and body.draw draws it; mind tells the mind of it in words. What the organism chooses among (its repertoire)
+is the acts in CHOSEN that its body allows, and the abilities it has made.
 """
 
 from dataclasses import dataclass
@@ -10,12 +10,12 @@ from enum import StrEnum
 
 
 class Do(StrEnum):
-    PULSE = "pulse"        # swells and settles: all a new organism can do
+    PULSE = "pulse"        # swells and settles, where it is: what it starts as, and falls back to
     STILL = "still"        # does nothing at all
     GATHER = "gather"      # draws matter in faster, and tires for it
-    REST = "rest"          # asleep, where it is or on a thing to rest on
+    REST = "rest"          # asleep where it is (asleep on a thing to rest on is USE)
     WANDER = "wander"      # moves about the room with nowhere to be
-    GO = "go"              # on its way to a thing, to use it or to do an ability there
+    GO = "go"              # on its way to a thing (to use it, or to do an ability there) or to matter it was fed
     USE = "use"            # at a thing, using it (data: thing)
     WATCH = "watch"        # looks out at the presence
     LISTEN = "listen"      # holds still and listens

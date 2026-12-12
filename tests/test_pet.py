@@ -2524,6 +2524,23 @@ class Journal(unittest.TestCase):
         for name in os.listdir(d):
             self.assertEqual(stat.S_IMODE(os.stat(os.path.join(d, name)).st_mode), 0o600)
 
+    def test_fourteen_days_are_kept_todays_among_them(self):
+        d = journal.folder(self.home)
+        journal.close()
+        for name in os.listdir(d):                              # a first start on a new day, after twenty others
+            os.remove(os.path.join(d, name))
+        for day in range(1, 21):
+            with open(os.path.join(d, f"2020-01-{day:02d}.jsonl"), "w") as f:
+                f.write("{}\n")
+        journal.open(self.home)
+        journal.write("start")
+        kept = sorted(os.listdir(d))
+        self.assertEqual(journal.KEEP_DAYS, len(kept))
+        self.assertEqual(("2020-01-08.jsonl", time.strftime("%Y-%m-%d") + ".jsonl"), (kept[0], kept[-1]))
+        journal.close()
+        journal.open(self.home)                                 # and a second start that day changes nothing
+        self.assertEqual(kept, sorted(os.listdir(d)))
+
     def test_reading_the_log_prints_no_escape_code_from_it(self):
         bad = "\x1b]52;c;cHduZWQ=\x07"
         for rec in ({"kind": "claude.raw", "stderr": "one\ntwo" + bad, "command": [bad]},

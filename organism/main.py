@@ -3,7 +3,12 @@
 The screen is kept quiet. One line says what the organism calls itself and how it is; the picture is its room;
 one line says the last thing that happened; one line is the keys. You can touch it (space, or a click on it), feed
 it (f) and talk to it (return). You cannot tell it what to be. i shows who it says it is and everything it has
-made, in order; l shows its thoughts and what its mind was asked; m is the sound.
+made, in order; l shows or hides its thoughts and what its mind was asked, in a window 90 columns wide or more;
+m is the sound; q leaves.
+
+What you paste is only ever words for the talk line: a line break in it is a space, and none of it is a key.
+Beside organism.json this keeps screen.json (whether the log and the sound are on) and mind.json (when its mind
+was asked in the last hour and the thoughts it had left, so that leaving and coming back asks no more of Claude).
 
 The terminal itself (the picture as a kitty image or half blocks, keys, clicks, sizes) is mypet/main.py's.
 """
@@ -557,7 +562,7 @@ ABOUT_CLAUDE = {
         "What you type is sent only once it has made itself an ear. ./grow --no-mind turns Claude off.",
     claude.SIGNED_OUT: "Claude is meant to be its judgement, but you are signed out. Without it the organism\n"
                        "grows by chance, and nothing is sent. To add it: claude auth login, then ./grow.",
-    claude.NOT_FOUND: "Claude Code is meant to be its judgement, but it isn't installed. Without it the\n"
+    claude.NOT_FOUND: "Claude is meant to be its judgement, but Claude Code isn't installed. Without it the\n"
                       "organism grows by chance, and nothing is sent. To add it: claude.com/claude-code",
     "turned off": "Claude is off, so it grows by chance, and nothing is sent.",
 }
@@ -575,10 +580,12 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="grow", description="An organism that makes itself, in your terminal.")
     ap.add_argument("--new", action="store_true", help="begin a new organism (the old one is kept as organism.json.old)")
     ap.add_argument("--speed", type=float, default=1.0, help="run time this many times faster, to watch it grow "
-                                                             "(its mind is asked no more often than at 1)")
+                                                             f"(Claude is still asked at most {mind.PER_HOUR} times "
+                                                             "an hour by the clock)")
     ap.add_argument("--blocks", action="store_true", help="draw with half-block characters, not pictures")
     ap.add_argument("--no-mind", action="store_true", help="no Claude: it grows by chance")
-    ap.add_argument("--model", default=None, help="which Claude model is its mind (haiku, sonnet, opus, …)")
+    ap.add_argument("--model", default=None, help="which Claude model is its mind (haiku, sonnet, opus, …); "
+                                                  "without this, MY_ORGANISM_MODEL, or haiku")
     ap.add_argument("--log", action="store_true", help="read the journal as it is written: every question to "
                                                        "Claude and its answer, every making (ctrl-c stops)")
     a = ap.parse_args(argv)
@@ -599,7 +606,7 @@ def main(argv=None):
         sys.exit("The organism is already open in another window.")
     now = time.time()
     journal.open(home)
-    why_not = "turned off" if a.no_mind else claude.trouble()
+    why_not = "turned off" if a.no_mind or mind.PER_HOUR < 2 else claude.trouble()   # under two calls an hour: off
     mode = "blocks" if a.blocks else term.graphics(os.environ)
     path = os.path.join(home, "organism.json")
     try:
@@ -618,6 +625,7 @@ def main(argv=None):
             return
         if a.new:
             put_away(home)
+        now = time.time()                  # its life begins when you press return, not while you read
         o = life.Organism(now=now)
         life.save(o, now)
     the_mind = mind.Mind(why_not=why_not, model=a.model, speed=a.speed)

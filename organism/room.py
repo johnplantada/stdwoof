@@ -1,13 +1,14 @@
 """The organism's room: a bare wall and floor, and whatever the organism has made of it.
 
 frame() makes one picture of the moment, w by h pixels, in the same pixel art as the dog's room (mypet/scene.py):
-drawn small and scaled up by a whole number, 100 units tall whatever its size, the floor line at 88. The shell
-(wall and floor, as the organism has painted them) and each thing it has made are drawn once and kept; each frame
-adds the organism (body.py), the matter it was fed, the little effects, and the hour's light.
+drawn small and scaled up by a whole number, 100 units tall whatever its size, the wall meeting the floor at 60
+and the organism standing at 88. The shell (wall and floor, as the organism has painted them) and each thing it has
+made are drawn once and kept; each frame adds the organism (body.py), the matter it was fed, the little effects,
+the hour's light, and the bubble its thought is written in (main.py writes the words).
 
 Nothing here is the organism's to decide but what it made: a thing is the few plain shapes the language allows
 (language.check_thing), and the paint is a colour of matter it held and a pattern from a short list. The room is
-kept quieter than the organism: its colours are dulled, so what lives in it always stands out.
+kept quieter than the organism: its paint is dulled, so what lives in it always stands out.
 """
 
 import colorsys

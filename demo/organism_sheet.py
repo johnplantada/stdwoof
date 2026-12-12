@@ -1,17 +1,17 @@
 """Contact sheets of the organism's body, to judge how it looks: PNGs of many bodies, each on a plain room.
 
 Nothing here runs the game or calls Claude: each picture is body.draw of a body written in the organism's own
-language (language.py), in a pose from body.pose_for.
+language (language.py), in the plain pose (body.REST) or one from body.pose_for.
 
     .venv/bin/python demo/organism_sheet.py            every sheet, into demo/film/
     .venv/bin/python demo/organism_sheet.py DIR        somewhere else
 
-creatures.png   the bare blob and nine hand-written bodies, as different as the language lets them be
+creatures.png   the bare blob and nine hand-written bodies, chosen to be unlike each other
 acts-*.png      one body through every act, four moments of each
 random.png      24 bodies made by chance (instinct.creature)
 styles.png      every style of every kind of part, on one plain body
 pulse.png       the bare blob pulsing, ten moments of it
-small.png       the hand-written bodies as small as a small terminal shows them
+small.png       the ten bodies of creatures.png small, at 1.3 and 1 pixels a unit
 """
 
 import os

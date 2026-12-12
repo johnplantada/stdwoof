@@ -90,8 +90,9 @@ def open(home):
         os.chmod(_dir, 0o700)          # what you say to the dog is in here: for you only
     except OSError:
         pass
-    days = sorted(f for f in os.listdir(_dir) if f.endswith(".jsonl"))
-    for old in days[:-KEEP_DAYS]:
+    today = time.strftime("%Y-%m-%d") + ".jsonl"           # today's file may not be there yet: it is one of the 14
+    days = sorted(f for f in os.listdir(_dir) if f.endswith(".jsonl") and f != today)
+    for old in days[:-(KEEP_DAYS - 1)]:
         try:
             os.remove(os.path.join(_dir, old))
         except OSError:
@@ -201,7 +202,7 @@ def show(home, last=40, follow=True, out=print):
     d = folder(home)
     days = sorted(f for f in os.listdir(d) if f.endswith(".jsonl")) if os.path.isdir(d) else []
     if not days:
-        out(f"No journal yet in {d}. Start your pet first.")
+        out(f"No journal yet in {d}. Start the game first.")
         return
     path = os.path.join(d, days[-1])
     out(f"{DIM}{path}{OFF}")

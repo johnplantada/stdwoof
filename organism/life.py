@@ -8,12 +8,14 @@ decides what it does next and what it makes, and writes each making down in the 
   feeds it, and comes from things it made to feed it. It can only make what it can pay for.
 - The body. What it can do and sense comes from the parts it has made (language.grants): with no mover it stays
   where it is; with no eye it is not told what is in the room; with no ear, words reach it only as a tremor.
-- Time. It tires and must rest; its ease wears down alone and in the dark; a making is followed by a wait
-  before the next, longer each time in a day.
+- Time. It tires and must rest; its ease wears down, faster at night with no light; a making is followed by a
+  wait before the next, longer each time in a day.
 
 Time is always passed in. tick() is called every frame; touch(), feed() and hear() are what the presence can do;
-direct(), begin_making(), finish_making() and fail_making() are how its mind acts on it. With no mind it chooses
-for itself (instinct.py). Everything is kept in organism.json, and what was made is checked again when it is read.
+direct(), begin_making(), finish_making(), fail_making() and named() are how its mind acts on it. When its mind
+has left it nothing to do it chooses for itself (choose()), and with no mind it makes by chance (by_chance(),
+instinct.py). What it is, what it has made and what happened lately are kept in organism.json, and what was made is
+checked again when it is read.
 """
 
 import os
@@ -58,7 +60,15 @@ AGED = 1200.0              # seconds in one place before being rooted presses on
 UNSEEN_S = 90.0            # seconds after something it could not see that being blind presses on it
 PLAN_S = 300.0             # seconds within which it may go over what its mind last decided once more, before it drifts
 COOL, COOLER = 90.0, 60.0  # seconds after a making before the next, and how many more for each one made today
-PER_DAY = int(os.environ.get("MY_ORGANISM_MAKES_PER_DAY", "12"))
+def _per_day(default=12):
+    """Makings a day at most: MY_ORGANISM_MAKES_PER_DAY if it is a whole number, held to 0 or more."""
+    try:
+        return max(0, int(os.environ.get("MY_ORGANISM_MAKES_PER_DAY", default)))
+    except ValueError:
+        return default
+
+
+PER_DAY = _per_day()
 UNMAKE_AFTER = 1800.0      # seconds before something it made can be unmade
 MAKE_MOST = 150.0          # seconds it will wait, gathered, for its mind to write a making down
 STEP_S = 12.0              # seconds a step of doing something lasts
@@ -67,7 +77,7 @@ FELT = 0.25                # how far its feelers reach
 AWAY_MOST = 24 * 3600.0
 THERE_S = 600.0            # seconds after the presence last did anything that it is still there
 RECENT, RECENT_OWN, RECENT_S = 14, 5, 1800.0
-WORDS, MOST_WORDS = 3, 10  # words in a thought at the start, and at most; one more for each thing it has made
+WORDS, MOST_WORDS = 3, 10  # words in a thought at the start, and at most; one more for each part, thing and ability
 LEANINGS = (("stillness", "restlessness"), ("inward", "outward"), ("softness", "edges"), ("dimness", "brightness"),
             ("one", "many"))
 USE_S = {"rest": None, "feed": 5.0, "light": 5.0, "play": 6.0, "plain": 5.0}
@@ -458,6 +468,8 @@ class Organism:
         elif do == Do.USE:
             if not (thing and self.can_reach(thing)):
                 return False
+            if thing["use"] == "rest" and self.energy >= WOKEN:      # rested: it would only get straight up again
+                return False
             self._go(thing["x"], now, then=("use", thing))
             words = f"went to your {thing['name']}"
         elif do == Do.REST:
@@ -588,6 +600,7 @@ class Organism:
         elif a.name == Do.REST or (a.name == Do.USE and a.seconds is None):
             if self.energy >= WOKEN:
                 self.start(Do.WAKE, now, 1.5)
+                self.sounds.append("wake")
         elif a.name == Do.MAKE:
             self._making(now)
         elif a.done(now):
@@ -863,7 +876,7 @@ class Organism:
         self.sounds.append("bloom")
         self.start(Do.BLOOM, now, 1.5)
         called = "" if name in (what, "body") else f", and calls it {name}"
-        self.happened(f"made {self._article(what)}{called}", now, own=True)
+        self.happened(f"made {self._article(what)}" + (f", and call it {name}" if called else ""), now, own=True)
         self.tell(f"It made {self._article(what)}{called}." + (f" ({m['why']})" if m["why"] else ""))
         journal.write("made", entry=entry, making=clean, raw=raw, matter=round(self.matter, 1))
         return entry

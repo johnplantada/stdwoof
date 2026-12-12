@@ -10,7 +10,7 @@ Form is free; function comes from fixed lists. A part's kind says what it grants
 a leg walks), and its shape, size, colour, place and number are the organism's own. A thing in the room is a few
 plain shapes, and its use (to rest on, to feed from, to light, to play with) is one of a few.
 
-Sizes are in the scene's units: the room is 100 units tall and the floor line is at 88. Angles round a body go
+Sizes are in the scene's units: the room is 100 units tall and the organism stands 88 down it. Angles round a body go
 anticlockwise from the front: 0 is the front (the way it faces), 90 the top, 180 the back, 270 underneath.
 """
 

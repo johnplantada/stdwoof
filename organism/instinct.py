@@ -1,10 +1,10 @@
 """What the organism does with no mind to judge for it: chance, within its language.
 
 The organism is meant to be its own author, with Claude as its judgement. When Claude cannot be asked (not
-installed, signed out, turned off, or the hour's calls are used up), the organism still lives: it picks what to
-do by its needs, and now and then makes something by chance. Every making here is written as raw data and goes
-through the same checker as one its mind wrote (language.check), so this is also what the tests use to make
-bodies of every kind.
+installed, signed out, turned off, or three failures in a row), the organism still lives: it picks what to do by
+its needs and leanings (life.Organism.choose), has a bare thought from THOUGHTS, and now and then makes something
+by chance (life.Organism.by_chance). Every making here is written as raw data and goes through the same checker as
+one its mind wrote (language.check), so this is also what the tests use to make bodies of every kind.
 """
 
 import random

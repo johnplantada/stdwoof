@@ -1187,7 +1187,7 @@ def pose_for(spec, act, age, t, moving=False, pace=0.0, data=None):
         u = min(1.0, age / 1.5)
         p.update(sink=1 - ease(u / 0.35), squash=-0.2 * env(u, 0.45, 0.7), spread=0.7 * env(u, 0.4, 0.75),
                  reach=0.8 * env(u, 0.4, 0.75), blink=1.0 if u < 0.25 else 0.0)
-    else:                       # PULSE: all a new blob can do. It swells and settles, and its edge is never still
+    else:                       # PULSE. It swells and settles, and its edge is never still
         p.update(squash=-0.1 * swell, breath=0.5 + 0.5 * swell, wiggle=0.35, lean=1.5 * math.sin(0.5 * t + seed))
 
     if look.gait == "flap" and p["sink"] < 0.5 and not p["swing"]:     # held in the air, its wings keep beating,

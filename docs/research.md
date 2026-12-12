@@ -1,4 +1,4 @@
-# The research it leans on
+# The research the dog leans on
 
 - Lucas et al. 1977 (PubMed 203958): pointer dogs' sleep, a cycle of about 83 minutes.
 - Kis et al. 2017 and Iotchev & Kis 2017: sleep after learning helps dogs remember.
@@ -7,6 +7,8 @@
 - Andics et al. 2016: dogs take in words and intonation apart.
 - Cook et al. 2016: the caudate responds to praise much as to food.
 - Blumberg 1996 (MIT): action selection from drives, triggers and a level of interest.
+- Panksepp: feelings as a few systems all mammals share (seeking, play, care, panic). The code names him with no year
+  or paper.
 - Jones & Gosling 2005, Fratkin et al. 2013: dog personality traits, fairly stable but not fixed.
 - Scott & Fuller 1965: puppies are shaped most in their early weeks.
 - Fugazza et al. 2021: a rare few dogs learn hundreds of words. Fugazza et al. 2016: dogs' memory of
@@ -24,9 +26,12 @@ Claude is told the main ones in plain words, to work out what the dog would do n
 [mypet/mind.py](../mypet/mind.py). They are my summaries, not quotes.
 
 The numbers are my choices, not measurements. The Bernese temperament comes from breed descriptions,
-not studies. The docstrings in `canine.py`, `brain.py`, `learn.py`, `nose.py` and `episodes.py` say which idea came from where.
+not studies. The docstrings and comments in `canine.py`, `brain.py`, `learn.py`, `nose.py` and `episodes.py` in
+`mypet/` say which idea came from where. Andics et al. 2016 and Horowitz 2009 are named only in `HOW_DOGS_ARE`.
 The Topal, Rehn & Keeling, Call, McGaugh, Horowitz 2009 and Wilson & McNaughton citations are from memory, not from
 papers read while building this.
 
 Two longer write-ups, to open in a browser: [dog-mind-report.html](research/dog-mind-report.html) and
 [dog-mind-changes.html](research/dog-mind-changes.html).
+
+The organism (`./grow`) rests on no research: its numbers are design choices.

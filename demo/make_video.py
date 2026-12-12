@@ -65,12 +65,12 @@ CAPTIONS = [
     (0, "Biscuit lives in a little room in your terminal."),
     (2.5, "space pets them."),
     (6, "f fills the bowl. They trot over and eat."),
-    (16.5, "t is one training session. Spin is still new, so it comes out slow and wobbly."),
-    (22.5, "After a session they rest before the next. The bar shows sessions toward the next level."),
+    (16.5, "t asks for the trick in focus, once. Spin is still new, and this try goes wrong."),
+    (22.5, "r or g in the next few seconds rewards a try. The bar is how strong the trick is."),
     (27, "return opens the talk line. Claude Haiku is the dog's mind and decides how they take it."),
-    (39, "They know Sit, so asking for it gets a sit."),
+    (39, "They know Sit as a trick, but not yet the word. Haiku goes by the gist, and they sit."),
     (50, "They don't know English, but they know a tired voice."),
-    (61, "Offer a walk and you get a walk."),
+    (61, "Ask about a walk and they race about, then wait by the door."),
     (82, "Later that night: s sends them to bed."),
 ]
 KEYS = ([(3, " "), (6.5, "f"), (17, "t")] + typed(27.5, "want to play ball?") + typed(39.5, "sit!")

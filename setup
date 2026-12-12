@@ -1,6 +1,8 @@
 #!/bin/sh
-# Get this computer ready for your puppy: look for what it needs, and install what is missing, each only
-# if you say yes to the command shown. ./pet runs this the first time. Run it again whenever you like.
+# Get this computer ready for the dog and the organism: look for what they need, and install what is missing,
+# each only if you say yes to the command shown. Then, without asking, make .venv here and put Pillow in it, if
+# that is not done yet (it needs the internet, this once). ./pet and ./grow run this the first time. Run it again
+# whenever you like.
 #
 #   ./setup            look, ask, install
 #   ./setup --check    only look
@@ -12,7 +14,7 @@ check="" ghostty=yes claude=yes
 for a in "$@"; do
   case "$a" in
     --check) check=yes ;;
-    --blocks) ghostty="" ;;                    # ./pet passes on what it was given
+    --blocks) ghostty="" ;;                    # ./pet and ./grow pass on what they were given
     --no-mind) claude="" ;;
   esac
 done
@@ -47,7 +49,7 @@ find_python() {
   fi
 }
 
-echo "What your puppy needs:"
+echo "What your puppy needs, and the organism too:"
 echo
 
 # -- Python: it cannot live without it
@@ -76,13 +78,13 @@ in_pictures() {                                # this terminal, or one round it,
 has_ghostty() { have ghostty || [ -d "$apps/Ghostty.app" ] || [ -d "${HOME:-}/Applications/Ghostty.app" ]; }
 if [ -n "$ghostty" ]; then
   if in_pictures; then good "A terminal that shows real pictures"
-  elif has_ghostty; then good "Ghostty (open it, and run ./pet there)"
+  elif has_ghostty; then good "Ghostty (open it, and start again there)"
   else
-    missing "Ghostty, a free terminal. In it your puppy is a real picture, not coloured blocks."
+    missing "Ghostty, a free terminal. In it the game is a real picture, not coloured blocks."
     if mac && have brew; then
       if agree "Install it?" "brew install --cask ghostty" y; then
         brew install --cask ghostty
-        if has_ghostty; then good "Ghostty (open it, and run ./pet there)"; else echo "    That did not work; see above."; fi
+        if has_ghostty; then good "Ghostty (open it, and start again there)"; else echo "    That did not work; see above."; fi
       fi
     elif mac; then
       if agree "Open its download page?" "open https://ghostty.org/download" y; then open https://ghostty.org/download; fi
@@ -100,7 +102,7 @@ signed_out() {
 }
 if [ -n "$claude" ]; then
   if ! have claude; then
-    missing "Claude Code, if you like. It puts your puppy's thoughts into words, and needs a Claude account."
+    missing "Claude Code, if you like. It lets Claude be the game's mind, and needs a Claude account."
     if mac && have brew; then get="brew install --cask claude-code"
     else get="curl -fsSL https://claude.ai/install.sh | bash"
     fi
@@ -120,7 +122,7 @@ fi
 echo
 
 if [ -z "$python" ]; then
-  echo "Your puppy can't come without Python 3.11 or newer. Run ./setup again, or see python.org/downloads." >&2
+  echo "It can't come without Python 3.11 or newer. Run ./setup again, or see python.org/downloads." >&2
   exit 1
 fi
 [ -z "$check" ] || exit 0
@@ -134,4 +136,4 @@ if ! { [ -x "$venv/bin/python" ] && new_enough "$venv/bin/python" && "$venv/bin/
     exit 1
   fi
 fi
-if [ -n "${FROM_PET:-}" ]; then echo; else echo "Ready. Run ./pet"; fi
+if [ -n "${FROM_PET:-}" ]; then echo; else echo "Ready. Run ./pet or ./grow"; fi

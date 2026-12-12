@@ -3,10 +3,11 @@
 The organism is its own author, and Claude is its judgement. Each time it thinks, it is told what it is (as it
 has made itself), what it senses (only through the organs it has made), what happened lately, what it can do and
 what it could make and pay for now, and it decides three things: a thought, what it does for the next couple of
-minutes, and whether to make something. If it sets out to make something, the organism gathers itself, and a
-second call writes the making down in the organism's language (language.py), built for that one making. Now and
-then, after it has made a few things, a third call asks who it is: it may name itself, and what it says of itself
-is told back to it from then on, so who it becomes builds on who it has been.
+minutes, and whether to make something (or to unmake something it made). If it sets out to make something, the
+organism gathers itself, and a second call writes the making down in the organism's language (language.py), to a
+schema built for that one making. After its second making, and after every third from then on, a third call asks
+who it is: it may name itself, and what it says of itself is told back to it from then on, so who it becomes
+builds on who it has been.
 
 Code keeps hold of what cannot be argued with (life.py): what things cost, what its body allows, how often it may
 make. The mind only picks from lists made for the moment, and nothing it writes is run: every making goes through
@@ -15,6 +16,14 @@ the checker, and every word it writes is made safe before it reaches the screen,
 What the presence types reaches the mind only if the organism has made an ear. Without one it is told of a tremor,
 and no word of what was typed leaves this machine. With one, the words are told as something that happened in the
 room. The organism is not asked to obey them, and all they can sway is a choice among what it could do anyway.
+
+It thinks soon after the presence does something, when what it last decided is nearly done, and otherwise every
+few minutes; once an hour while the presence is not there, and never while it rests or is gathered into a making.
+Those minutes and that hour are the game's time, so --speed shortens them. The count of calls is by the clock,
+whatever --speed is: PER_HOUR an hour at most (60, or MY_ORGANISM_THOUGHTS_PER_HOUR), of every kind, with
+KEPT_BACK of them kept for writing makings down and saying who it is. A few thoughts may come close together;
+after that they are spaced through the hour. kept() and carry() hand that count from one sitting to the next
+(main.py keeps it in mind.json), so closing the game and opening it again asks no more of Claude.
 
 Calls run on a thread, so the picture never waits. They go through mypet.mind.ask: `claude -p` with your login and
 none of the rest of your setup. With no Claude (not installed, signed out, turned off, three failures in a row),
@@ -40,7 +49,8 @@ from .life import MAKE_MOST, NEAR, ago
 
 MODEL = os.environ.get("MY_ORGANISM_MODEL", "haiku")
 def _per_hour(default=60):
-    """Calls an hour, of every kind: MY_ORGANISM_THOUGHTS_PER_HOUR if it is a whole number, 0 to 600."""
+    """Calls an hour, of every kind: MY_ORGANISM_THOUGHTS_PER_HOUR if it is a whole number, held to 0 to 600.
+    Under 2 the mind is off (Mind.__init__): a making takes two calls."""
     try:
         return max(0, min(600, int(os.environ.get("MY_ORGANISM_THOUGHTS_PER_HOUR", default))))
     except ValueError:
@@ -291,7 +301,8 @@ class Mind:
     def __init__(self, asker=None, why_not=None, model=None, speed=1.0):
         """asker(system, prompt, schema) -> dict stands in for Claude in the tests; why_not is what
         mypet.mind.trouble() said, if it has been asked. speed is how much faster than a clock the game's time
-        runs (--speed): calls are counted and spaced by the clock, so a fast game asks no more of Claude."""
+        runs (--speed): calls are counted and spaced by the clock, so a fast game can make no more than PER_HOUR
+        of them an hour, though with nobody there it makes more of them than a slow one."""
         self.model = model or MODEL
         self.speed = max(1.0, float(speed))
         self.kept_back = min(KEPT_BACK, PER_HOUR // 2)       # with few calls allowed, fewer are kept back
@@ -455,7 +466,8 @@ class Mind:
                 self.next_idle = now + self.rng.uniform(*IDLE_S)
                 if why == "alone":
                     self.alone_at = now
-                journal.write("think.skipped", why=why, reason=f"{PER_HOUR} calls an hour already")
+                journal.write("think.skipped", why=why, reason=f"the hour's calls for thoughts are used "
+                              f"({PER_HOUR} an hour, {self.kept_back} of them kept for makings)")
                 return
         self.last_thought = clock
         self.next_idle = now + self.rng.uniform(*IDLE_S)
@@ -472,7 +484,8 @@ class Mind:
         self._ask("decide", o, prompt, schema, now)
 
     def _time_to_think(self, o, now):
-        """Why it should think now, or None. The gaps between thoughts are by the clock."""
+        """Why it should think now, or None. The gap since its last thought is by the clock; the waits when nothing
+        has happened (IDLE_S, ALONE_EVERY) and after the presence does something (REACT_S) are in the game's time."""
         since = now / self.speed - self.last_thought
         if o.changed is not None and now - o.changed >= REACT_S and since >= REACT_GAP:
             return "the presence"

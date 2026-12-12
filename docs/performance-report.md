@@ -1,6 +1,14 @@
 # my-pet performance report
 
-**Date:** 7 Dec 2026. **Code:** `04d093b` on main.
+**Date:** 7 December 2026. **Code:** `04d093b` on main.
+
+This report covers the dog only (`mypet/`, started with `./pet`). The organism (`organism/`, `./grow`) has not been
+profiled.
+
+Since `04d093b` the game has gained sound, things in the room, a rare visitor in the background and a mind that decides
+what the dog does. None of that is measured here. Links go to the code as it is on 12 December 2026.
+
+Items 4 to 12 and 14 to 16 were read against the code on 12 December 2026. None of their fixes is in it.
 
 ## How this was measured
 
@@ -19,7 +27,7 @@
 ## Bottom line
 
 - **The game is not slow.**
-  - Today's code costs about **4 ms of CPU per frame**: **5.5–6% of one fast core**.
+  - The code measured costs about **4 ms of CPU per frame**: **5.5–6% of one fast core**.
   - It sends about **280 KB/s** to the terminal.
   - Ghostty spends about as much again decoding and drawing those frames.
 - **The 21% CPU seen earlier was not a bug.** That copy did the same work on the Mac's slow efficiency cores (see [The 21% puzzle](#the-21-puzzle)).
@@ -44,16 +52,16 @@ Gains don't add up linearly, because several fixes cut the same work. "Exact" me
 | 4 | [Still scenes redrawn and resent at 15 fps](#4-still-scenes-are-redrawn-and-resent-15-times-a-second) | sleep 5.8% → 2.0%, bytes −66%, Ghostty −62–69% | S | no (5 fps idle) | yes |
 | 5 | [Puppet rebuilt every frame](#5-the-puppet-is-rebuilt-from-scratch-every-frame) | sleep 6.2% → 2.3% alone; 0.7% with #4 | S | yes, with the better fix | yes |
 | 6 | [Picture drawn at 1.3× the art grid](#6-the-picture-is-drawn-at-13-the-arts-own-grid) | −29–31% CPU and bytes, every state | XS | no (design call) | yes |
-| 7 | [Per-frame drawing extras](#7-smaller-exact-drawing-wins) | 0.1–0.5 ms each | XS–S | yes | yes |
+| 7 | [Per-frame drawing extras](#7-smaller-exact-drawing-wins) | 0.1–0.5 ms each | XS–S | 6 of 8 | yes |
 | 8 | [Roll-over spins backward after the trick](#8-roll-over-spins-the-dog-backward-afterwards) | −47% trick cost and a visible glitch fixed | XS | yes | yes |
 | 9 | [Blocks mode rewrites every row, at 4× resolution](#9-blocks-mode-fallback-terminals) | −50–89% bytes, −0.3–0.9 ms | S–M | yes | yes |
 | 10 | [Frame loop runs at 14.2 fps; first frame waits](#10-the-frame-loop-drifts-to-142-fps) | exact 15 fps, picture 71 ms sooner | XS | n/a | yes |
 | 11 | [A stalled terminal freezes the game](#11-a-terminal-that-stops-reading-freezes-the-game) | robustness | S–M | n/a | yes |
 | 12 | [Window drag rebuilds every cache](#12-a-window-drag-rebuilds-every-cache) | +190 MB → +17 MB footprint per drag | S | yes | yes |
-| 13 | **Done.** [Saves: no fsync, corrupt file crashes startup](#13-saves-can-lose-or-brick-the-pet) | durability | S | n/a | yes |
+| 13 | **Done** (`bd4b9d6`). [Saves: no fsync, corrupt file crashes startup](#13-saves-can-lose-or-brick-the-pet) | durability | S | n/a | yes |
 | 14 | [Journal grows 5–6 MB/day](#14-the-journal-grows-without-limit) | 14 days in 3–7 MB, not ~80 MB | S | n/a | yes |
 | 15 | [Time lost across Mac sleep](#15-mac-sleep-loses-time) | correctness | S | n/a | yes |
-| 16 | [Small leftovers](#16-small-leftovers) | negligible today | XS | yes | yes |
+| 16 | [Small leftovers](#16-small-leftovers) | negligible when measured | XS | yes | yes |
 
 Suggested order:
 
@@ -95,7 +103,7 @@ Suggested order:
 
 ## 1. Mind calls carry Claude Code's whole context
 
-**The issue.** [`mind.ask`](../mypet/mind.py#L299) runs a full `claude -p` and adds the dog's prompt with `--append-system-prompt`. Each call therefore loads:
+**The issue.** [`mind.ask`](../mypet/mind.py#L410) runs a full `claude -p` and adds the dog's prompt with `--append-system-prompt`. Each call therefore loads:
 
 - Claude Code's default system prompt and all its tools
 - your MCP servers, skills and plugins
@@ -107,7 +115,9 @@ That comes to about 35K input tokens, of which the dog's own text is 1.4–2%. A
 
 - Median cost: $0.179 per call.
 - 97% of the dollars are cache writes for Claude Code's context.
-- At the settings cap of 70 thoughts/h this would be about $12/h.
+- At the settings cap of 70 thoughts/h this would be about $12/h. (Note, 12 December 2026: 70 is not a limit in the
+  code. The Thoughts an hour setting stops at 120, at `04d093b` and now. Whether the test copy was set to 70 is not
+  known.)
 - Up to 2.1 s of each call's latency is spent outside the API, starting MCP servers.
 
 **Fix.** Build a minimal context in `mind.ask`:
@@ -130,8 +140,11 @@ claude -p --model M --effort low --output-format json --json-schema SCHEMA \
 
 **Status: done in `65036c3`.**
 
-- The call uses the flags above, with the guard raised to `--max-budget-usd 0.25`. A review of the CLI's code found that a call reaching the cap is still paid for and its answer dropped, so the cap sits well above a normal call.
+- The call ([`mind.command`](../mypet/mind.py#L400)) uses the flags above, with the guard raised to `--max-budget-usd 0.25`. A review of the CLI's code found that a call reaching the cap is still paid for and its answer dropped, so the cap sits well above a normal call.
 - One real haiku narration returned its structured answer in 2.3 s, with about 2,000 input tokens and 111 output tokens. It cost $0.00045 at list price, against $0.0105 measured earlier for a full-setup haiku call. That's one call, not an average.
+- That call was made on `65036c3`. Since `14cd769` and `4bf6203` (10 and 11 December 2026) the same call also asks what
+  the dog does next. Its cost has not been taken again here. Later calls are listed in
+  [What a call costs](testing.md#what-a-call-costs).
 - Opus has not been measured with the new setup. The CLI's price table puts it at about $0.02–0.04 a call.
 
 ---
@@ -157,13 +170,18 @@ claude -p --model M --effort low --output-format json --json-schema SCHEMA \
 
 - Left alone for 2 hours: 22 calls before, 6 after. Most of the 6 come in the first 10 minutes, then one an hour.
 - With someone there: 25 calls, unchanged.
-- The chat calls are still open.
+- These counts are from `65036c3`. Since `4bf6203` (11 December 2026) the mind is also asked when you do something, and
+  when the dog's plan is done or on its last step while someone is there. Both stay under the hourly cap. The counts
+  have not been taken again here.
+- The chat calls were left as they were. Read again on 12 December 2026: at `04d093b` both calls were already added
+  to the hour's count, and the cap never refused them. Since `4bf6203` a sentence makes one call, not two. It is still
+  counted and still never refused.
 
 ---
 
 ## 3. Mind spend is invisible, and `--no-mind` isn't sticky
 
-**The issue.** `--no-mind` only calls `turn(False)` once at startup ([main.py:859](../mypet/main.py#L859)).
+**The issue.** `--no-mind` only calls `turn(False)` once at startup (`main.py:859` in `04d093b`).
 
 - The Settings screen still offers Mind.
 - Toggling it saves `mind: true` to `settings.json` and starts making calls.
@@ -181,7 +199,7 @@ The test copy was started with `--no-mind`. Its mind was switched on in Settings
 
 **Status: done in `65036c3`.**
 
-- `--no-mind` locks the mind off for the run, the way environment variables lock other settings. Settings shows "set by --no-mind" and neither turns it on nor saves it.
+- `--no-mind` locks the mind off for the run ([main.py:952](../mypet/main.py#L952)), the way environment variables lock other settings. Settings shows "set by --no-mind" and neither turns it on nor saves it.
 - The Mind row shows the cost of this run's calls once one has been made.
 - The confirmation step was left out on purpose. The lock covers the case that actually cost money, and a confirmation would add a step to the default.
 
@@ -189,7 +207,7 @@ The test copy was started with `--no-mind`. Its mind was switched on in Settings
 
 ## 4. Still scenes are redrawn and resent 15 times a second
 
-**The issue.** `run()` always calls `step` and then `draw`, and `draw` always renders and sends the whole picture ([main.py:329–335](../mypet/main.py#L329)).
+**The issue.** `run()` always calls `step` and then `draw`, and `draw` always renders and sends the whole picture ([main.py:367–374](../mypet/main.py#L367)).
 
 - Nothing throttles when the dog is asleep or the window loses focus.
 - Still acts (sleep, lie, sit, idle, sad) were about 81% of the live dog's time.
@@ -226,7 +244,7 @@ The test copy was started with `--no-mind`. Its mind was switched on in Settings
 
 ## 5. The puppet is rebuilt from scratch every frame
 
-**The issue.** [`dog.draw`](../mypet/dog.py#L811) runs every frame, even when the pose repeats. Asleep, 97% of poses repeat. Each frame it:
+**The issue.** [`dog.draw`](../mypet/dog.py#L853) runs every frame, even when the pose repeats. Asleep, 97% of poses repeat. Each frame it:
 
 - rotates about 16 part canvases at SS=4 (about 1 Mpx)
 - builds a `point(SOLID)` mask for each part and pastes it
@@ -238,7 +256,7 @@ The test copy was started with `--no-mind`. Its mind was switched on in Settings
 **Fix.** Memoize inside `dog.draw`:
 
 - Key: the pose rounded to 0.5° (other floats to 0.01), plus `face.eyes`, `face.mouth`, `face.ball`, `ppu`, `grown` and `coat`.
-- **Better variant (from the verifier):** on a miss, draw the *exact* pose and store it under the rounded key. Hit rates and savings are the same. Moving frames (wander, fetch, eat) then differ from today by 0 px. With the profiler's version, which draws the rounded pose, they differed by 375–534 px.
+- **Better variant (from the verifier):** on a miss, draw the *exact* pose and store it under the rounded key. Hit rates and savings are the same. Moving frames (wander, fetch, eat) then differ from the code measured by 0 px. With the profiler's version, which draws the rounded pose, they differed by 375–534 px.
 - Use an `OrderedDict` LRU of 64–128 entries. Storing layers cropped to their bbox saves memory.
 
 **Gain (measured)**
@@ -260,7 +278,7 @@ The test copy was started with `--no-mind`. Its mind was switched on in Settings
 
 ## 6. The picture is drawn at 1.3× the art's own grid
 
-**The issue.** [`MAX_PX_H = 260`](../mypet/main.py#L39), while the art is designed at `ART_K = 2.0` px per unit, which gives 200. Every full-frame step and every byte sent pays for 30% more rows and columns, and the terminal scales the picture up anyway.
+**The issue.** [`MAX_PX_H = 260`](../mypet/main.py#L40), while the art is designed at `ART_K = 2.0` px per unit, which gives 200. Every full-frame step and every byte sent pays for 30% more rows and columns, and the terminal scales the picture up anyway.
 
 **Fix.** Set `MAX_PX_H = round(100 * scene.ART_K)`, which is 200. That makes the art's density the single source of truth.
 
@@ -281,18 +299,19 @@ The test copy was started with `--no-mind`. Its mind was switched on in Settings
 
 ## 7. Smaller exact drawing wins
 
-Each of these is byte-identical to today's output and verified.
+Each of these is verified. Six are byte-identical to the output of the code measured. The two that are not say so in
+their row.
 
 | Issue | Fix | Gain |
 |---|---|---|
 | `paint()` colours the whole 286×224 layer although the dog fills a fraction of it | Inside `draw()`, paint only the bbox crop plus ≥3 px of empty margin. Paste it back into a full-size layer so `scene.py` is unchanged. Fall back when the crop reaches an edge. | 0.45–0.55 ms/frame |
 | Every part is rotated, masked and pasted every frame | In `_paste`, cache (rotated part, mask) keyed on the part plus the angle rounded to 0.5°. Bound the cache at about 8–12 MB. Not exact: it uses the rounded angle. | −24% idle, −28% sleep, −15% wander |
 | Part canvases are bigger than the circle they turn in | In `_paste`, crop the *rotated* part to its bbox before the mask and paste. The proposed crop around the pivot **breaks odd-sided sheets**; don't use it. | ~0.2 ms/frame |
-| Night stars: `_cycle` processes the whole frame to recolour 11 pixels ([scene.py:106](../mypet/scene.py#L106)) | Compute `mask.getbbox()` at the top of `_cycle` and work on the crop. About 4 lines. | 0.27 ms/frame at night |
-| Dusk/night light multiplies the whole frame ([scene.py:966](../mypet/scene.py#L966)) | Cache the lit room and multiply only the drawn boxes. Defer this one: it needs box tracking for little gain. | 0.1–0.25 ms |
-| Asleep, the bed rim is pasted through a full-frame RGBA mask ([scene.py:366](../mypet/scene.py#L366)) | Have `bed_front` return the cropped rim and its offset. | 0.12 ms (live size) to 0.4 ms (wide) |
+| Night stars: `_cycle` processes the whole frame to recolour 11 pixels ([scene.py:104](../mypet/scene.py#L104)) | Compute `mask.getbbox()` at the top of `_cycle` and work on the crop. About 4 lines. | 0.27 ms/frame at night |
+| Dusk/night light multiplies the whole frame ([scene.py:1188](../mypet/scene.py#L1188)) | Cache the lit room and multiply only the drawn boxes. Defer this one: it needs box tracking for little gain. | 0.1–0.25 ms |
+| Asleep, the bed rim is pasted through a full-frame RGBA mask ([scene.py:358](../mypet/scene.py#L358)) | Have `bed_front` return the cropped rim and its offset. | 0.12 ms (live size) to 0.4 ms (wide) |
 | On walks, three full-width strips are alpha-pasted each frame | Paste the sky as opaque RGB. Keep only the rows inside each strip's alpha bbox. | 0.35–0.55 ms per walking frame |
-| SS=4 supersampling ([dog.py:97](../mypet/dog.py#L97)) | SS=3 is safe (143 tests pass) but changes 6.6–7.9% of the dog's edge pixels. **This is a look call.** | −16% while moving |
+| SS=4 supersampling ([dog.py:98](../mypet/dog.py#L98)) | SS=3 is safe (143 tests pass) but changes 6.6–7.9% of the dog's edge pixels. **This is a look call.** | −16% while moving |
 
 ---
 
@@ -300,7 +319,7 @@ Each of these is byte-identical to today's output and verified.
 
 This one is a visual bug as well as a cost.
 
-**The issue.** Roll-over ends at `roll = -360` ([dog.py:451](../mypet/dog.py#L451)). When the next act starts, the spring treats −360 → 0 as a jump and turns the dog back a full turn over about 23 frames: −309, −223, −148…
+**The issue.** Roll-over ends at `roll = -360` ([dog.py:452](../mypet/dog.py#L452)). When the next act starts, the spring treats −360 → 0 as a jump and turns the dog back a full turn over about 23 frames: −309, −223, −148…
 
 **Fix**
 
@@ -319,7 +338,7 @@ This only matters outside kitty-protocol terminals.
 
 **The issues**
 
-- [`block_rows`](../mypet/main.py#L104) rebuilds and rewrites all 22–40 picture rows every frame through a per-cell Python loop, though only 4–10 rows change. That comes to 650–740 KB/s of escape codes, 2–2.3× kitty's bytes.
+- [`block_rows`](../mypet/main.py#L105) rebuilds and rewrites all 22–40 picture rows every frame through a per-cell Python loop, though only 4–10 rows change. That comes to 650–740 KB/s of escape codes, 2–2.3× kitty's bytes.
 - The scene is drawn at 4× the cell resolution and then box-reduced. In tall windows it is upscaled ×2 and immediately shrunk again.
 
 **Fix, in three safe steps**
@@ -336,7 +355,7 @@ This only matters outside kitty-protocol terminals.
 
 ## 10. The frame loop drifts to 14.2 fps
 
-**The issue.** `frame_end = last + 1/FPS` ([main.py:777](../mypet/main.py#L777)) sets each deadline from the moment `select` actually woke, and macOS wakes about 4 ms late.
+**The issue.** `frame_end = last + 1/FPS` ([main.py:856](../mypet/main.py#L856)) sets each deadline from the moment `select` actually woke, and macOS wakes about 4 ms late.
 
 - The rate settles at 14.16 fps.
 - Under a lower QoS class it falls to about half.
@@ -384,7 +403,7 @@ This only matters outside kitty-protocol terminals.
 **Fix**
 
 - Debounce: during a drag, update the text layout at once but keep the picture size until 150–200 ms after the last `SIGWINCH`. The terminal scales the old picture meanwhile. That is about 20 lines.
-- Rewrite `_checker` ([scene.py:91](../mypet/scene.py#L91)) with `bytes` slicing instead of a per-pixel generator. The cold build goes from 2.3–7.1 ms to about 0.01 ms. Then drop its `lru_cache`.
+- Rewrite `_checker` ([scene.py:89](../mypet/scene.py#L89)) with `bytes` slicing instead of a per-pixel generator. The cold build goes from 2.3–7.1 ms to about 0.01 ms. Then drop its `lru_cache`.
 - Optional backstop: `os.environ.setdefault("PILLOW_BLOCK_SIZE", "256k")` before PIL is first imported.
 - Caches: release the `_place` strips when the dog comes back in, and lower `head_part` from 64 to 16 entries. This only matters in stress cases such as growth plus many resizes, where caches hold about 25 MB.
 
@@ -412,7 +431,7 @@ Separately, unchanged state is rewritten every 30 s with the slow pure-Python `j
 
 **Effort.** Small.
 
-**Status: done, in `mypet/files.py`, with three changes from the fix above.**
+**Status: done in `bd4b9d6` (10 December 2026), as `write` and `read` in `mypet/files.py`, with three changes from the fix above.**
 
 - On a Mac it uses `F_FULLFSYNC`, because `fsync` leaves the data in the drive's own cache. It took 4.7 ms (median) for a 12 KB file, against 0.05 ms for `fsync`.
 - A damaged file never replaces the good `.bak`; it is kept as `.damaged`. If `pet.json` and its `.bak` are both damaged, the game says so and stops.
@@ -431,13 +450,13 @@ Separately, unchanged state is rewritten every 30 s with the slow pure-Python `j
 
 `journal.show` then reads `.jsonl.gz` files with `gzip.open`.
 
-**Gain (measured).** Closed days shrink by 90–97%, so 14 days fit in 3–7 MB. Dropping the fixed word fields from `decide` lines would cut today's file by another 20%.
+**Gain (measured).** Closed days shrink by 90–97%, so 14 days fit in 3–7 MB. Dropping the fixed word fields from `decide` lines would cut a day's file by another 20%.
 
 ---
 
 ## 15. Mac sleep loses time
 
-**The issue.** `Pet.tick` clamps `dt` to 1 s ([brain.py:1145](../mypet/brain.py#L1145)). If the Mac sleeps with the game open, needs and traits advance 1 s for the whole gap, while timers and memory fade jump the full gap.
+**The issue.** `Pet.tick` clamps `dt` to 1 s ([brain.py:1387](../mypet/brain.py#L1387)). If the Mac sleeps with the game open, needs and traits advance 1 s for the whole gap, while timers and memory fade jump the full gap.
 
 **Fix.** In `Game.step`, detect a gap in *real* time (`dt > 5 s`) and hand it to `pet.away(...)`, as a reload already does.
 
@@ -449,7 +468,7 @@ Separately, unchanged state is rewritten every 30 s with the slow pure-Python `j
 
 ## 16. Small leftovers
 
-All are verified, exact and negligible today.
+All are verified, exact and negligible in the code measured.
 
 - **Side panel re-wraps its text every frame** (0.25 ms per frame while the panel is shown). In `Game.panel_lines`, memoize on `(rows, width, len(log))` plus the identity of the last entry.
 - **`Episodes.tidy` is O(n²)** at the 200-memory cap ([episodes.py:101](../mypet/episodes.py#L101)). Replace `any(r is k …)` with an `id()` set. It is exactly equivalent and goes from 0.35 to 0.06 ms per new memory.

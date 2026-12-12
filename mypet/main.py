@@ -890,13 +890,17 @@ def run(pet, memory, the_mind, speed, mode, prefs=None, soon=False):
 
 # What a new person is told about Claude before they name their dog, by what mind.trouble() said.
 ABOUT_CLAUDE = {
-    "": "Claude puts its thoughts into words, through your own login. For that, what it is\n"
-        "doing and what you type to it are sent to Anthropic. ./pet --no-mind turns this off.",
-    mind.SIGNED_OUT: "Claude can put its thoughts into words, but you are signed out. To add them, run\n"
-                     "claude auth login, then ./pet. Your puppy is fine without, and nothing is sent.",
-    mind.NOT_FOUND: "Claude Code can put its thoughts into words, but it isn't installed. Your puppy is\n"
-                    "fine without, and nothing is sent. To add it later: claude.com/claude-code",
-    "turned off": "Claude is off, so its thoughts are simple ones, and nothing is sent.",
+    "": "Claude decides what your puppy does and puts its thoughts into words, through\n"
+        "your own login. For that, what it is doing and what you type to it are\n"
+        "sent to Anthropic. ./pet --no-mind turns this off.",
+    mind.SIGNED_OUT: "Claude can decide what your puppy does and put its thoughts into words, but you\n"
+                     "are signed out. To add it, run claude auth login, then ./pet. Your puppy is fine\n"
+                     "without, and nothing is sent.",
+    mind.NOT_FOUND: "Claude can decide what your puppy does and put its thoughts into words, but\n"
+                    "Claude Code isn't installed. Your puppy is fine without, and nothing is sent.\n"
+                    "To add it later: claude.com/claude-code",
+    "turned off": "Claude is off, so your puppy chooses for itself and its thoughts are simple\n"
+                  "ones, and nothing is sent.",
 }
 
 
