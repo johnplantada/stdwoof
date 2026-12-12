@@ -1,0 +1,9 @@
+#!/bin/sh
+# Start the organism. The first time, ./setup looks for what it needs and offers to install what is missing.
+here="$(cd "$(dirname "$0")" && pwd)"
+python="$here/.venv/bin/python"
+PATH="$PATH:${HOME:-}/.local/bin"              # where Claude Code may have put itself
+if ! "$python" -c 'import sys, PIL; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then
+  FROM_PET=1 "$here/setup" "$@" || exit 1
+fi
+cd "$here" && exec "$python" -m organism "$@"

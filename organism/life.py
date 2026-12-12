@@ -1,0 +1,1090 @@
+"""The organism's life: its needs, what it senses, what it does, and how it makes itself. Draws nothing.
+
+It starts as a little grey matter in a bare room. What it becomes is its own doing: its mind (mind.py, Claude)
+decides what it does next and what it makes, and writes each making down in the organism's language
+(language.py). This file is the world those decisions happen in. It keeps what cannot be argued with:
+
+- Matter. Every making costs matter, by what it is and how big. Matter seeps in slowly, comes when the presence
+  feeds it, and comes from things it made to feed it. It can only make what it can pay for.
+- The body. What it can do and sense comes from the parts it has made (language.grants): with no mover it stays
+  where it is; with no eye it is not told what is in the room; with no ear, words reach it only as a tremor.
+- Time. It tires and must rest; its ease wears down alone and in the dark; a making is followed by a wait
+  before the next, longer each time in a day.
+
+Time is always passed in. tick() is called every frame; touch(), feed() and hear() are what the presence can do;
+direct(), begin_making(), finish_making() and fail_making() are how its mind acts on it. With no mind it chooses
+for itself (instinct.py). Everything is kept in organism.json, and what was made is checked again when it is read.
+"""
+
+import os
+import random
+import re
+import time
+
+from mypet import files, journal
+from mypet.things import phase
+
+from . import instinct
+from . import language as lang
+from .acts import ACTS, CHOSEN, HELD, MOVING, Do
+
+# -------------------------------------------------------------- the numbers ----
+# Design choices, not findings: they set the pace of a life.
+
+START = {"matter": 60.0, "energy": 90.0, "ease": 60.0}
+MATTER_H = 12.0            # matter that seeps in an hour, at an ease of 50
+FEEDER_H = 4.0             # more from each thing that feeds it, up to FEEDERS of them
+FEEDERS = 3
+GATHER = 2.5               # how much faster matter seeps in while it gathers
+ENERGY_H = 10.0            # energy an hour awake; EFFORT times that while moving, gathering or doing an ability
+EFFORT = 3.0
+REST_H = 240.0             # energy an hour at rest (a full rest in 20 minutes); RESTED times that on a thing to rest on
+RESTED = 1.5
+EASE_H = 24.0              # ease an hour; DARK times that at night with no light, ASLEEP times that at rest
+DARK, ASLEEP = 1.5, 0.3
+TIRED, WOKEN = 15.0, 95.0  # energy it falls to rest at, and wakes at
+DULL = 25.0                # ease under which it is dull
+SPILLING = 90.0            # matter over which it is spilling
+FEEDS = (12.0, 6.0, 3.0, 1.0)   # what each feeding in a row is worth
+FED_S = 3600.0             # seconds unfed after which a feeding is worth the most again
+MOUTHFUL = 1.5             # how much more a feeding is worth to a thing with a mouth
+NEW_COLOUR = 0.35          # the chance that what it is fed is of a colour it does not hold yet
+TOUCH, TOUCH_S = 4.0, 60.0 # ease from a touch, and the seconds until another is worth as much
+VOICE, TREMOR = 5.0, 1.0   # ease from being spoken to, with an ear and without
+MADE = 4.0                 # ease from making something
+DOZE = 25.0                # energy under which it may choose to rest of itself
+FRESH = 60.0               # energy over which its mind is not offered rest, and a touch wakes it
+AGED = 1200.0              # seconds in one place before being rooted presses on one that leans to restlessness
+UNSEEN_S = 90.0            # seconds after something it could not see that being blind presses on it
+PLAN_S = 300.0             # seconds within which it may go over what its mind last decided once more, before it drifts
+COOL, COOLER = 90.0, 60.0  # seconds after a making before the next, and how many more for each one made today
+PER_DAY = int(os.environ.get("MY_ORGANISM_MAKES_PER_DAY", "12"))
+UNMAKE_AFTER = 1800.0      # seconds before something it made can be unmade
+MAKE_MOST = 150.0          # seconds it will wait, gathered, for its mind to write a making down
+STEP_S = 12.0              # seconds a step of doing something lasts
+NEAR = 0.08                # how near a thing must be to use it without moving, as a share of the room
+FELT = 0.25                # how far its feelers reach
+AWAY_MOST = 24 * 3600.0
+THERE_S = 600.0            # seconds after the presence last did anything that it is still there
+RECENT, RECENT_OWN, RECENT_S = 14, 5, 1800.0
+WORDS, MOST_WORDS = 3, 10  # words in a thought at the start, and at most; one more for each thing it has made
+LEANINGS = (("stillness", "restlessness"), ("inward", "outward"), ("softness", "edges"), ("dimness", "brightness"),
+            ("one", "many"))
+USE_S = {"rest": None, "feed": 5.0, "light": 5.0, "play": 6.0, "plain": 5.0}
+PLAY, SUP = 8.0, 5.0       # ease from playing with a thing, matter from feeding at one with a mouth
+AGAIN_S = 600.0            # seconds within which doing the same thing again is worth half as much each time
+# Names nothing it makes may take: they mean something else where its mind picks from a list.
+RESERVED = frozenset(str(d) for d in Do) | {"here", "nothing", "body", "wall", "floor", lang.UNMAKE}
+# Acts a mote of matter landing near it draws it out of.
+IDLE = frozenset({Do.PULSE, Do.STILL, Do.GATHER, Do.WANDER, Do.WATCH, Do.LISTEN, Do.FEEL, Do.SHINE})
+
+
+def home():
+    return os.environ.get("MY_ORGANISM_HOME") or os.path.join(os.path.expanduser("~"), ".my-organism")
+
+
+def ident(text):
+    """What a making is known by in the ledger, from a saved file: letters and digits only."""
+    return re.sub(r"[^a-z0-9]", "", str(text or ""))[:12]
+
+
+def clamp(v, lo=0.0, hi=100.0):
+    return max(lo, min(hi, v))
+
+
+def day(now):
+    return time.strftime("%Y-%m-%d", time.localtime(now))
+
+
+def ago(seconds):
+    if seconds < 8:
+        return "just now"
+    if seconds < 90:
+        return f"{round(seconds / 5) * 5:.0f} seconds ago"
+    return f"{round(seconds / 60):.0f} minutes ago"
+
+
+class Act:
+    """What the body is doing now. seconds None: until its handler ends it."""
+
+    def __init__(self, name, now, seconds=None, **data):
+        self.name, self.t0, self.seconds, self.data = name, now, seconds, data
+
+    def age(self, now):
+        return now - self.t0
+
+    def done(self, now):
+        return self.seconds is not None and now - self.t0 >= self.seconds
+
+
+class Organism:
+    def __init__(self, now=None, seed=None):
+        now = time.time() if now is None else now
+        self.seed = random.randrange(1 << 30) if seed is None else int(seed)
+        self.born = now
+        self.rng = random.Random(self.seed)
+        born = random.Random(f"born-{self.seed}")      # what it is born with never depends on what happens after
+        self.name, self.who, self.wants = "", "", ""
+        self.matter, self.energy, self.ease = START["matter"], START["energy"], START["ease"]
+        self.body = dict(lang.BODY0)
+        self.parts, self.things, self.abilities = [], [], []
+        self.wall, self.floor = dict(lang.WALL0), dict(lang.FLOOR0)
+        self.colours = [lang.FIRST] + born.sample(sorted(c for c in lang.COLOURS if c != lang.FIRST), 2)
+        self.apt = {w: round(born.uniform(*lang.APT), 2) for w in lang.WHATS}
+        self.leanings = {a: round(born.uniform(-1, 1), 2) for a, _ in LEANINGS}
+        self.made = []                 # everything it has made, in order: the ledger
+        self.ever = {}                 # group -> how many it has ever made in it, for the price
+        self.serial = 0
+        self.described = 0             # how many things it had made when it last said who it is
+        self.plan, self.plan_at = [], float("-inf")    # what its mind last decided, and when
+        self.again = 0                 # how many more times it may go over that
+        self.moved_at = now            # when it was last somewhere else
+        self.today = [day(now), 0]     # the day, and the makings begun in it
+        self.last_make = now - COOL + 40.0             # its first making may come 40 seconds into its life
+        self.fed = []                  # when it was fed, lately
+        self.last_touch = float("-inf")
+        self.used = {}                 # what it did -> (times lately, when), for doing it again being worth less
+        self.deeds = {}                # what it did -> how often, ever
+        self.x, self.face, self.to, self.v = 0.5, 1, None, 0.0
+        self.act = Act(Do.PULSE, now, 4.0)
+        self.errand, self.why = [], {}
+        self.making = None             # what it has gathered itself to make, while its mind writes it down
+        self.unfinished = False        # a making that came to nothing, until the next one works
+        self.recent = []               # what happened lately: the timeline its mind is told
+        self.bubble, self.later = None, None
+        self.news, self.log = [], []
+        self.motes = []                # matter it was fed, falling or lying: {"x", "colour", "at", "worth"}
+        self.sounds = []               # sounds to be played, for the screen to take
+        self.flash = None              # (what, when): something to show for a moment (a touch, a making)
+        self.seen_at, self.focused = now, None
+        self.changed = None            # when the presence last did something its mind has not thought about
+        self.did_at = float("-inf")    # when the presence last did anything
+        self._grants = None
+
+    # ------------------------------------------------------------ its body ----
+
+    def grants(self):
+        """What its parts let it do and sense (language.grants)."""
+        if self._grants is None:
+            self._grants = lang.grants(self.parts)
+        return self._grants
+
+    def spec(self):
+        """Its body as body.draw takes it."""
+        return {"body": self.body, "parts": self.parts}
+
+    def asleep(self):
+        return self.act.name == Do.REST or (self.act.name == Do.USE and self.act.data["thing"]["use"] == "rest")
+
+    def moving(self):
+        return self.to is not None and abs(self.to - self.x) > 1e-3
+
+    def held(self):
+        """How many things it has made and still has."""
+        return len(self.parts) + len(self.things) + len(self.abilities)
+
+    def words(self):
+        """How many words a thought of its may have: a few at first, more as it makes more of itself."""
+        return min(MOST_WORDS, WORDS + self.held())
+
+    def there(self, now):
+        """Whether the presence is there."""
+        return self.focused is not False and now - self.seen_at < THERE_S
+
+    def lit(self, now):
+        """Whether it has light: by day, or from a thing that gives light, or from its own glow."""
+        return (phase(time.localtime(now).tm_hour) != "night" or self.grants()["light"]
+                or any(t["use"] == "light" for t in self.things))
+
+    def can_reach(self, thing):
+        return self.grants()["speed"] > 0 or abs(thing["x"] - self.x) <= NEAR + 1e-9
+
+    def senses(self, thing):
+        """Whether it knows a thing of its own is there: it made it, so it does, but where it is it knows only
+        with an eye, or with feelers when it is near."""
+        g = self.grants()
+        return g["see"] or abs(thing["x"] - self.x) <= (FELT if g["feel"] else NEAR) + 1e-9
+
+    def leaning(self):
+        """How it leans, in words: its two strongest leanings, then the rest, which it leans toward a little."""
+        ranked = sorted(zip(LEANINGS, self.leanings.values()), key=lambda p: -abs(p[1]))
+        strong = [f"{'strongly ' if abs(v) > 0.6 else ''}toward {hi if v > 0 else lo}" for (lo, hi), v in ranked[:2]]
+        weak = [hi if v > 0 else lo for (lo, hi), v in ranked[2:]]
+        return " and ".join(strong) + ", and a little toward " + ", ".join(weak)
+
+    # --------------------------------------------------------- telling of it ----
+
+    def jot(self, kind, words):
+        """A line for the side panel's log."""
+        self.log.append((time.time(), kind, words))
+        del self.log[:-200]
+        journal.write("screen." + kind, words=words)
+
+    def tell(self, words):
+        """News for the person: not something the organism knows of."""
+        self.news.append(words)
+        del self.news[:-20]
+        self.jot("news", words)
+
+    def say(self, words, now, seconds=4.0, thought=False):
+        self.bubble = (words, now, now + seconds, thought)
+        self.jot("thinks" if thought else "says", words)
+
+    def happened(self, words, now, own=False):
+        """Something happened that the organism knows of: it goes on the timeline its mind is told. What it did
+        itself runs together into one entry."""
+        last = self.recent[-1] if self.recent else None
+        if own and last and last["own"]:
+            if last["words"][-1] != words:
+                last["words"] = (last["words"] + [words])[-RECENT_OWN:]
+            last["at"] = now
+        elif last and not own and not last["own"] and last["words"] == [words]:
+            last["times"], last["at"] = last["times"] + 1, now
+        else:
+            self.recent.append({"at": now, "words": [words], "own": own, "times": 1})
+            del self.recent[:-RECENT]
+
+    def timeline(self, now):
+        """What happened lately, oldest first, as (seconds ago, words, whether it was its own doing)."""
+        out = []
+        for e in self.recent:
+            if now - e["at"] > RECENT_S:
+                continue
+            words = ("you " + ", then ".join(e["words"])) if e["own"] else e["words"][0]
+            if e["times"] > 1:
+                words += f" ({e['times']} times)"
+            out.append((max(0.0, now - e["at"]), words, e["own"]))
+        return out
+
+    # ----------------------------------------------- what the presence can do ----
+
+    def seen(self, now):
+        self.seen_at = now
+        if self.focused is False:      # a key only comes from a window that has focus
+            self.focused = True
+
+    def window_focus(self, on, now):
+        self.focused = on
+        if on:
+            self.seen_at = now
+
+    def _stirred(self, now):
+        self.changed = self.did_at = self.seen_at = now
+
+    def touch(self, now):
+        """The presence touches it."""
+        fresh = max(0.0, min(1.0, (now - self.last_touch) / TOUCH_S))
+        self.last_touch = now
+        self._eased(TOUCH * fresh)
+        self.happened("the presence touched you" if self.grants()["see"] else "something touched you", now)
+        self.flash = ("touch", now)
+        self.sounds.append("touch")
+        self._stirred(now)
+        journal.write("touch", ease=round(self.ease, 1), fresh=round(fresh, 2))
+        if self.asleep() and self.energy > FRESH:            # tired, it stirs and sleeps on
+            self.start(Do.WAKE, now, 1.5)
+        elif self.act.name not in HELD and not self.asleep():
+            self.start(Do.TOUCHED, now, 1.2)
+
+    def feed(self, now):
+        """The presence feeds it: a mote of matter falls into the room, near it. It is worth less each time in a
+        row, and now and then is of a colour the organism does not hold yet."""
+        self.fed = [t for t in self.fed if now - t < FED_S] + [now]
+        worth = FEEDS[min(len(self.fed), len(FEEDS)) - 1]
+        new = [c for c in sorted(lang.COLOURS) if c not in self.colours]
+        fresh = new and len(self.colours) < lang.MOST_COLOURS and self.rng.random() < NEW_COLOUR
+        colour = self.rng.choice(new) if fresh else self.rng.choice(self.colours)
+        spread = 0.2 if self.grants()["speed"] > 0 else 0.02
+        x = clamp(self.x + self.rng.uniform(-spread, spread), *lang.EDGE)
+        self.motes.append({"x": round(x, 3), "colour": colour, "at": now, "worth": worth})
+        if len(self.motes) > 6:                              # only so much lies about: the least of it goes
+            self.motes.remove(min(self.motes, key=lambda m: m["worth"]))
+        self.sounds.append("mote")
+        self._stirred(now)
+        journal.write("feed", worth=worth, colour=colour, x=round(x, 3))
+
+    def hear(self, words, now):
+        """The presence says something. With an ear the organism has the words; without, only a tremor, and no
+        word of what was said goes anywhere. Returns what reached it: {"heard", "words"}."""
+        words = journal.line(words, 200)
+        heard = self.grants()["hear"]
+        self._eased((VOICE if heard else TREMOR) * 0.5 ** self._again("spoken", now))
+        reached = lang.few_words(words, 40, 200) if heard else lang.tremor(words)
+        self.happened(f"a voice: {reached}" if heard else reached, now)
+        self.flash = ("sound", now)
+        self._stirred(now)
+        journal.write("heard", ear=heard, reached=reached)
+        if heard and self.act.name not in HELD and not self.asleep():
+            self.start(Do.LISTEN, now, 3.0)
+        return {"heard": heard, "words": reached}
+
+    # ------------------------------------------------------------ its needs ----
+
+    def needs(self, dt, now):
+        asleep = self.asleep()
+        seep = MATTER_H * (0.5 + self.ease / 100) * (GATHER if self.act.name == Do.GATHER else 1.0)
+        seep += FEEDER_H * min(FEEDERS, sum(t["use"] == "feed" for t in self.things))
+        self.matter = clamp(self.matter + seep * dt / 3600)
+        if asleep:
+            on_thing = self.act.name == Do.USE
+            self.energy = clamp(self.energy + REST_H * (RESTED if on_thing else 1.0) * dt / 3600)
+        else:
+            effort = EFFORT if self.moving() or self.act.name in (Do.GATHER, Do.DO) else 1.0
+            self.energy = clamp(self.energy - ENERGY_H * effort * dt / 3600)
+        wear = EASE_H * (1.0 if self.lit(now) else DARK) * (ASLEEP if asleep else 1.0)
+        self.ease = clamp(self.ease - wear * dt / 3600)
+
+    def away(self, seconds, now):
+        """Time passed with the window closed: matter seeps in at half the rate, it rests, its ease wears down."""
+        seconds = max(0.0, min(AWAY_MOST, seconds))
+        self.matter = clamp(self.matter + 0.5 * MATTER_H * seconds / 3600)
+        self.energy = clamp(self.energy + REST_H * seconds / 3600)
+        self.ease = max(min(self.ease, 25.0), self.ease - EASE_H * ASLEEP * seconds / 3600)
+        if seconds >= 3600:
+            self.last_make = min(self.last_make, now - 10 * COOL)     # it may make something soon after waking
+            self.happened("you woke; a long stillness has passed", now)
+        journal.write("away", seconds=round(seconds), matter=round(self.matter, 1), ease=round(self.ease, 1))
+
+    def _eased(self, by):
+        """Its ease changed. What eases it eases it less the more at ease it already is (by half at 50, not at all
+        at 100), so its ease settles where what it has to ease it meets what wears it down: higher the more it
+        has, and not simply full whenever anyone is there."""
+        if by > 0:
+            by *= (100.0 - self.ease) / 100.0
+        self.ease = clamp(self.ease + by)
+
+    def _again(self, what, now):
+        """How many times it has done this lately, before this time: each halves what it is worth."""
+        n, at = self.used.get(what, (0, now))
+        if now - at > AGAIN_S:
+            n = 0
+        self.used[what] = (n + 1, now)
+        return n
+
+    # ------------------------------------------------------ what it can do ----
+
+    def repertoire(self, now=None):
+        """What it may choose to do now, as {name: what that is}: the acts its body allows, and its abilities."""
+        g = self.grants()
+        out = {}
+        for do in CHOSEN:
+            need = ACTS[do].needs
+            if need and not g[need]:
+                continue
+            if do == Do.USE and not any(self.can_reach(t) for t in self.things):
+                continue
+            if do == Do.REST and self.energy > FRESH:
+                continue
+            out[str(do)] = ACTS[do].means
+        for a in self.abilities:
+            if a["at"] == "here" or any(t["name"] == a["at"] and self.can_reach(t) for t in self.things):
+                out[a["name"]] = f"{a['words']} (your own)"
+        return out
+
+    def places(self):
+        """The things of its own it can get to."""
+        return [t["name"] for t in self.things if self.can_reach(t)]
+
+    def thing(self, name):
+        return next((t for t in self.things if t["name"] == name), None)
+
+    def ability(self, name):
+        return next((a for a in self.abilities if a["name"] == name), None)
+
+    def why_not_direct(self):
+        """Why its mind cannot send it anywhere just now, or ""."""
+        if self.asleep():
+            return "at rest"
+        if self.energy < TIRED:
+            return "too tired"
+        if self.act.name == Do.MAKE:
+            return "gathered into a making"
+        return ""
+
+    def direct(self, steps, now):
+        """Its mind's plan for the next couple of minutes: steps of {"do", "at"}. Only what it can do is kept."""
+        can, places = self.repertoire(now), self.places()
+        clean, last = [], None
+        for s in steps if isinstance(steps, list) else []:
+            if not isinstance(s, dict):
+                continue
+            do, at = str(s.get("do", "")), str(s.get("at", "here"))
+            if do not in can or do == last:
+                continue
+            if at not in places:
+                at = "here"
+            if do == Do.USE and at == "here":
+                continue
+            clean.append({"do": do, "at": at})
+            last = do
+        clean = clean[:8]
+        journal.write("direct", steps=clean, refused=self.why_not_direct())
+        if self.why_not_direct():
+            return []
+        self.errand = list(clean)
+        self.plan, self.plan_at, self.again = list(clean), now, 1 if clean else 0
+        if clean and self.act.name not in HELD | {Do.GO, Do.DO, Do.USE}:
+            self._next_step(now)
+        return clean
+
+    def _next_step(self, now):
+        by = "its mind"
+        if not self.errand and self.again and now - self.plan_at < PLAN_S:
+            # It goes over what it last decided once more: what it may still do, and never back to rest.
+            self.again -= 1
+            can = self.repertoire(now)
+            self.errand = [dict(s, again=True) for s in self.plan
+                           if s["do"] in can and s["do"] != Do.REST and not self._bed(s)]
+        while self.errand:
+            step = self.errand.pop(0)
+            if self._behave(step["do"], step["at"], now, "its plan" if step.get("again") else by):
+                return True
+        return False
+
+    def _bed(self, step):
+        thing = self.thing(step["at"]) if step["do"] == Do.USE else None
+        return bool(thing and thing["use"] == "rest")
+
+    def _behave(self, do, at, now, by):
+        """Set out to do one thing. Returns whether it could."""
+        ability = self.ability(do)
+        thing = self.thing(at) if at != "here" else None
+        if ability:
+            thing = self.thing(ability["at"]) if ability["at"] != "here" else None
+            if ability["at"] != "here" and not (thing and self.can_reach(thing)):
+                return False
+            self._go(thing["x"] if thing else self.x, now, then=("do", ability))
+            words = f"did your {ability['name']}"
+        elif do == Do.USE:
+            if not (thing and self.can_reach(thing)):
+                return False
+            self._go(thing["x"], now, then=("use", thing))
+            words = f"went to your {thing['name']}"
+        elif do == Do.REST:
+            if thing and thing["use"] == "rest" and self.can_reach(thing):
+                self._go(thing["x"], now, then=("use", thing))
+            else:
+                self.start(Do.REST, now)
+            words = "rested"
+        elif do == Do.WANDER:
+            if not self.grants()["speed"]:
+                return False
+            self.to = clamp(self.x + self.rng.choice((-1, 1)) * self.rng.uniform(0.15, 0.4), *lang.EDGE)
+            self.start(Do.WANDER, now)
+            words = ACTS[Do.WANDER].done
+        elif do in ACTS and Do(do) in CHOSEN:
+            need = ACTS[Do(do)].needs
+            if need and not self.grants()[need]:
+                return False
+            self.start(Do(do), now, 2.5 if do == Do.CALL else STEP_S)
+            if do == Do.CALL:
+                self.sounds.append("call")
+            words = ACTS[Do(do)].done
+        else:
+            return False
+        self.why = {"does": do, "at": at, "by": by}
+        if by == "its mind":                                # what it chose to do, not what it drifted into
+            self.deeds[do] = self.deeds.get(do, 0) + 1
+        self.happened(words, now, own=True)
+        journal.write("decide", does=do, at=at, by=by)
+        return True
+
+    def start(self, name, now, seconds=None, **data):
+        if name not in MOVING:
+            self.to = None
+        self.act = Act(name, now, seconds, **data)
+        journal.write("act", name=str(name), seconds=seconds)
+        return self.act
+
+    def _go(self, x, now, then):
+        """Go to x and then do something there: ("use", thing), ("do", ability) or ("eat", mote). With no way to
+        move it does it where it is."""
+        if self.grants()["speed"] > 0 and abs(x - self.x) > 0.02:
+            self.to = clamp(x, *lang.EDGE)
+            self.start(Do.GO, now, then=then)
+        else:
+            self._arrive(then, now)
+
+    def _arrive(self, then, now):
+        what, it = then
+        if what == "use":
+            self.start(Do.USE, now, USE_S[it["use"]], thing=it)
+        elif what == "do":
+            self.start(Do.DO, now, it["seconds"], ability=it)
+            if it["sound"]:
+                self.sounds.append("call")
+        elif what == "eat":
+            self.start(Do.EAT, now, 1.5, mote=it)
+
+    def _mote(self, now):
+        """A mote of matter that has landed where it can get to, or None."""
+        far = self.grants()["speed"] > 0
+        return next((m for m in self.motes if now - m["at"] >= 0.8 and (far or abs(m["x"] - self.x) <= NEAR + 1e-9)), None)
+
+    def choose(self, now):
+        """What it does when what it was doing is done: what cannot wait, then its mind's plan, then its own
+        choice."""
+        mote = self._mote(now)
+        if mote:
+            self._go(mote["x"], now, then=("eat", mote))
+            return
+        if self.energy < TIRED:
+            self.errand = []
+            bed = next((t for t in self.things if t["use"] == "rest" and self.can_reach(t)), None)
+            self._behave(Do.REST, bed["name"] if bed else "here", now, "its body")
+            return
+        if self._next_step(now):
+            return
+        can = self.repertoire(now)
+        can[str(Do.REST)] = ACTS[Do.REST].means
+        toys = [t for t in self.things if self.can_reach(t) and t["use"] != "rest"]
+        if not toys:
+            can.pop(str(Do.USE), None)
+        lean = self.leanings
+        restless, outward, bright = lean["stillness"], lean["inward"], lean["dimness"]      # each -1 to 1
+        pull = {Do.PULSE: 1.0, Do.STILL: 0.5 * (1 - 0.6 * restless), Do.GATHER: 1.2 if self.matter < 50 else 0.3,
+                Do.REST: max(0.0, (DOZE - self.energy) / 10), Do.WANDER: 1.0 + 0.6 * restless,
+                Do.USE: 1.5 if self.ease < 50 else 0.6, Do.WATCH: (1.2 if self.there(now) else 0.2) * (1 + 0.5 * outward),
+                Do.LISTEN: 0.4 * (1 - 0.5 * outward), Do.CALL: 0.5 * (1 + 0.6 * outward), Do.FEEL: 0.8 * (1 - 0.4 * outward),
+                Do.SHINE: (0.6 if self.lit(now) else 1.5) * (1 + 0.6 * bright)}
+        own = 0.8 * (1 + 0.4 * restless)                    # an ability of its own
+        names = [n for n in can if pull.get(n, own) > 0]
+        do = self.rng.choices(names, [pull.get(n, own) for n in names])[0]
+        at = "here"
+        if do == Do.REST:                                    # worn enough to lie down, it lies on what it made for it
+            at = next((t["name"] for t in self.things if t["use"] == "rest" and self.can_reach(t)), "here")
+        if do == Do.USE:
+            wanted = "play" if self.ease < 50 else None
+            at = next((t["name"] for t in toys if t["use"] == wanted), self.rng.choice(toys)["name"])
+        if not self._behave(do, at, now, "itself"):
+            self.start(Do.PULSE, now, STEP_S)
+
+    # ------------------------------------------------------------ each frame ----
+
+    def tick(self, now, dt):
+        dt = max(0.0, dt)
+        if dt > 60.0:                                       # the machine slept with the window open
+            self.away(dt, now)
+            dt = 0.0
+        self.needs(dt, now)
+        if self.bubble and now >= self.bubble[2]:
+            self.bubble = None
+        if self.later and not self.bubble and now >= self.later[1]:
+            self.say(self.later[0], now, 4.5, thought=True)
+            self.later = None
+        if self.flash and now - self.flash[1] > 2.0:
+            self.flash = None
+        self._steer(dt, now)
+        a = self.act
+        if a.name in IDLE and self._mote(now):              # matter has come: it goes to it at once
+            self.choose(now)
+        elif a.name in MOVING:
+            if not self.moving():
+                self.to = None
+                if a.name == Do.GO:
+                    self._arrive(a.data["then"], now)
+                else:
+                    self.choose(now)
+        elif a.name == Do.REST or (a.name == Do.USE and a.seconds is None):
+            if self.energy >= WOKEN:
+                self.start(Do.WAKE, now, 1.5)
+        elif a.name == Do.MAKE:
+            self._making(now)
+        elif a.done(now):
+            self._ended(a, now)
+
+    def _steer(self, dt, now):
+        """Move toward where it is going, easing in and out."""
+        speed = self.grants()["speed"]
+        if self.to is None or speed <= 0:
+            self.v = 0.0
+            return
+        gap = self.to - self.x
+        if abs(gap) < 1e-3:
+            self.x, self.v = self.to, 0.0
+            return
+        self.face = 1 if gap > 0 else -1
+        want = self.face * min(speed, max(0.02, abs(gap) * 3))
+        self.v += (want - self.v) * min(1.0, dt * 6)
+        step = self.v * dt
+        if abs(step) >= abs(gap):
+            self.x, self.v = self.to, 0.0
+        else:
+            self.x = clamp(self.x + step, *lang.EDGE)
+        self.moved_at = now
+
+    def _ended(self, a, now):
+        """An act has run its time: what it did comes of it, and it chooses again."""
+        if a.name == Do.EAT:
+            self._ate(a.data["mote"], now)
+        elif a.name == Do.DO:
+            ab = a.data["ability"]
+            k = 0.5 ** self._again("do:" + ab["name"], now)
+            self._eased(ab["needs"]["ease"] * k)             # for better or worse, less each time
+            self.energy = clamp(self.energy + min(0.0, ab["needs"]["energy"]) * k)     # it costs; it never restores
+        elif a.name == Do.USE:
+            use = a.data["thing"]["use"]
+            if use == "play":
+                self._eased(PLAY * 0.5 ** self._again("play", now))
+                self.energy = clamp(self.energy - 3.0)
+            elif use == "feed" and self.grants()["voice"] and not self._again("sup", now):
+                self.matter = clamp(self.matter + SUP)
+            elif use in ("light", "plain"):
+                self._eased(2.0 * 0.5 ** self._again(use, now))
+        elif a.name == Do.WATCH and self.there(now):        # the small things each sense is for
+            self._eased(1.5 * 0.5 ** self._again("watch", now))
+        elif a.name == Do.CALL:
+            self._eased(2.0 * 0.5 ** self._again("call", now))
+            self.energy = clamp(self.energy - 1.0)
+        elif a.name == Do.SHINE and phase(time.localtime(now).tm_hour) == "night":
+            self._eased(2.0 * 0.5 ** self._again("shine", now))
+        elif a.name == Do.FEEL and any(abs(t["x"] - self.x) <= FELT for t in self.things):
+            self._eased(1.0 * 0.5 ** self._again("feel", now))
+        self.choose(now)
+
+    def _ate(self, mote, now):
+        if mote not in self.motes:
+            return
+        self.motes.remove(mote)
+        worth = mote["worth"] * (MOUTHFUL if self.grants()["voice"] else 1.0)
+        self.matter = clamp(self.matter + worth)
+        self._eased(2.0)
+        new = mote["colour"] not in self.colours and len(self.colours) < lang.MOST_COLOURS
+        if new:
+            self.colours.append(mote["colour"])
+            self.tell(f"It holds {mote['colour']} now.")
+        self.happened(f"matter came to you: {mote['colour']}" + (", a colour you did not hold" if new else ""), now)
+        self.sounds.append("absorb")
+        self.changed = now
+        journal.write("ate", worth=round(worth, 1), colour=mote["colour"], new=new, matter=round(self.matter, 1))
+
+    # ---------------------------------------------------- making itself ----
+
+    def _made_today(self, now):
+        if self.today[0] != day(now):
+            self.today = [day(now), 0]
+        return self.today[1]
+
+    def may_make(self, now):
+        """Why it cannot make anything just now, or ""."""
+        if self.making:
+            return "already making something"
+        if self.asleep():
+            return "at rest"
+        n = self._made_today(now)
+        if n >= PER_DAY:
+            return "enough made for today"
+        wait = self.last_make + COOL + COOLER * n - now
+        return "still settling from the last making" if wait > 0 else ""
+
+    def _room_for(self, what):
+        group = lang.WHATS[what].group
+        if group == lang.PARTS:
+            if what == "mouth" and any(p["kind"] == "mouth" for p in self.parts):
+                return False
+            if what == "lobe" and sum(p["kind"] == "lobe" for p in self.parts) >= lang.MOST_LOBES:
+                return False
+            return len(self.parts) < lang.MOST_PARTS
+        if group == lang.THINGS:
+            sides = ("floor",) if what == "rest-thing" else ("floor", "wall")
+            return len(self.things) < lang.MOST_THINGS and any(self._spots(on) for on in sides)
+        if group == lang.ABILITIES:
+            return len(self.abilities) < lang.MOST_ABILITIES
+        return True
+
+    def _spots(self, on):
+        """Where a new thing could stand on this side of the room. With no way to move, only within its reach."""
+        within = None if self.grants()["speed"] else (self.x, NEAR)
+        return lang.spots(on, self.things, within)
+
+    def _stand(self, what, raw, clean, size):
+        """A new thing put where there is room for it: beside it if it cannot move, and on the other side of the
+        room (floor or wall) if the side it was written for is full. Raises ValueError if there is nowhere."""
+        if not self._spots(clean["on"]) and what != "rest-thing" and isinstance(raw, dict):
+            other = "wall" if clean["on"] == "floor" else "floor"
+            name = clean["name"]
+            clean = dict(lang.check_thing(dict(raw, on=other), clean["use"], self.colours, size), name=name)
+        free = self._spots(clean["on"])
+        if not free:
+            raise ValueError("there is no room left for it" if self.grants()["speed"] else "there is no room beside it")
+        return dict(clean, x=min(free, key=lambda x: abs(x - clean["x"])))
+
+    def price(self, what, size="small"):
+        return lang.price(what, size, self.ever.get(lang.WHATS[what].group, 0), self.apt.get(what, 1.0))
+
+    def affordable(self, now):
+        """What it could make now, as {what: {size: price}}: what it has room for and matter enough for. Empty
+        while it may not make anything."""
+        if self.may_make(now):
+            return {}
+        out = {}
+        for what, w in lang.WHATS.items():
+            if not self._room_for(what):
+                continue
+            sizes = lang.SIZES if w.group in lang.SIZED else lang.SIZES[:1]
+            prices = {s: self.price(what, s) for s in sizes}
+            prices = {s: p for s, p in prices.items() if p <= self.matter}
+            if prices:
+                out[what] = prices
+        return out
+
+    def unmakeable(self, now):
+        """The names of what it made long enough ago to unmake."""
+        if self.may_make(now):
+            return []
+        old = {e["id"] for e in self.made if now - e["at"] >= UNMAKE_AFTER and not e.get("unmade")}
+        return [m["name"] for m in self.parts + self.things + self.abilities if m["id"] in old]
+
+    def pressures(self, now):
+        """What presses on it now, in its own terms: what a making must answer."""
+        g, out = self.grants(), []
+        if self.matter >= SPILLING:
+            out.append("spilling with matter")
+        if self.energy < 35:
+            out.append("tired")
+        if self.ease < DULL + 15:
+            out.append("dull")
+        lately = [w for s, w, own in self.timeline(now) if not own and s < 300]
+        if any("touched" in w for w in lately):
+            out.append("touched")
+        if any(w.startswith("matter came") for w in lately):
+            out.append("fed")
+        if any(w.startswith("a tremor") for w in lately):
+            out.append("a tremor you cannot hold")
+        if any(w.startswith("a voice") for w in lately):
+            out.append("a voice")
+        if not self.lit(now) and g["see"]:                   # without an eye it does not know it is dark
+            out.append("the dark")
+        beyond = any(not self.can_reach(t) for t in self.things)
+        if not g["speed"] and (beyond or (self.leanings["stillness"] > 0 and now - self.moved_at > AGED)):
+            out.append("stuck where you are")                # something is out of its reach, or it is restless
+        fresh = UNSEEN_S if self.changed is None else max(UNSEEN_S, now - self.changed + 1)   # till it is thought on
+        unseen = [w for s, w, own in self.timeline(now) if not own and s < fresh
+                  and (w.startswith("something") or w.startswith("matter came"))]
+        if not g["see"] and unseen:                          # something has just happened that it could not see
+            out.append("blind to the room")
+        if now - max(self.did_at, self.born) > 900:
+            out.append("alone")
+        if self.unfinished:
+            out.append("a making that came to nothing")
+        if self.wants:
+            out.append("what you want to become")
+        out.append("restless")
+        return out
+
+    def begin_making(self, what, size, why, moved_by, now, target=""):
+        """It sets out to make something (or unmake target). Returns whether it may: it must be something it can
+        pay for now. It then gathers itself (Do.MAKE) until finish_making or fail_making."""
+        if what == lang.UNMAKE:
+            return self.unmake(target, now)
+        prices = self.affordable(now).get(what)
+        if not prices:
+            journal.write("make.refused", what=what, reason=self.may_make(now) or "cannot pay for it, or no room")
+            return False
+        size = size if size in prices else min(prices, key=prices.get)              # else the cheapest
+        self.today[1] += 1
+        self.making = {"what": what, "size": size, "price": prices[size], "since": now,
+                       "why": lang.few_words(why, 8, 60), "moved_by": lang.few_words(moved_by, 6, 40)}
+        self.errand, self.plan = [], []
+        self.start(Do.MAKE, now)
+        self.sounds.append("gather")
+        journal.write("make.begin", **self.making)
+        self.tell(f"It gathers itself to make {self._article(what)}.")
+        return True
+
+    @staticmethod
+    def _article(what):
+        w = what.replace("-thing", " thing") if what != "plain-thing" else "thing"
+        return {"body": "itself anew", "wall": "its wall anew", "floor": "its floor anew"}.get(
+            what, ("an " if w[0] in "aeiou" else "a ") + w)
+
+    def _making(self, now):
+        m = self.making
+        if not m:
+            self.start(Do.PULSE, now, 2.0)
+        elif "raw" in m and now - m["since"] >= 4.0:          # one made by chance, with no mind to write it
+            self.finish_making(m["raw"], now, by="instinct")
+        elif now - m["since"] > m.get("most", MAKE_MOST):    # its mind, once asked, is given as long as a call can take
+            self.fail_making("it took too long", now)
+
+    def _unique(self, name):
+        taken = {m["name"] for m in self.parts + self.things + self.abilities}
+        short = " ".join(name.split()[:2])[:18].strip()      # with a number after it, still a name of three words
+        for extra in ("", " two", " three", " four", " five", " six", " seven", " eight", " nine", " ten"):
+            called = f"{short}{extra}" if extra else name
+            if called not in taken | RESERVED:
+                return called
+        raise ValueError(f"it already has enough called {name}")
+
+    def finish_making(self, raw, now, by="its mind"):
+        """What it gathered itself to make, written down (raw): checked, paid for, and now part of it. Returns the
+        ledger's entry, or None if it came to nothing."""
+        m = self.making
+        if not m:
+            return None
+        what, size = m["what"], m["size"]
+        try:
+            if m["price"] > self.matter + 1e-6:
+                raise ValueError("it no longer has the matter")
+            group, clean = lang.check(what, raw, self.colours, size, lang.hosts_of(self.parts),
+                                      [t["name"] for t in self.things], self.grants()["voice"])
+            self.serial += 1
+            ident = f"m{self.serial}"
+            if group == lang.PARTS:
+                self.parts.append(dict(clean, name=self._unique(clean["name"]), id=ident))
+                name = self.parts[-1]["name"]
+            elif group == lang.THINGS:
+                if not self.grants()["speed"]:              # it cannot go to it, so it makes it beside it
+                    clean["x"] = clamp(self.x + self.rng.choice((-0.06, 0.06)), *lang.EDGE)
+                clean = self._stand(what, raw, clean, size)
+                self.things.append(dict(clean, name=self._unique(clean["name"]), id=ident))
+                name = self.things[-1]["name"]
+            elif group == lang.ABILITIES:
+                self.abilities.append(dict(clean, name=self._unique(clean["name"]), id=ident))
+                name = self.abilities[-1]["name"]
+            elif group == lang.BODY:
+                self.body, name = clean, "body"
+            else:
+                setattr(self, what, clean)
+                name = what
+        except ValueError as e:
+            journal.write("make.rejected", what=what, error=str(e), raw=raw)
+            self.fail_making(str(e), now)
+            return None
+        self._grants = None
+        self.matter = clamp(self.matter - m["price"])
+        self.ever[lang.WHATS[what].group] = self.ever.get(lang.WHATS[what].group, 0) + 1
+        entry = {"id": ident, "what": what, "name": name, "size": size, "paid": m["price"], "at": now,
+                 "why": m["why"], "moved_by": m["moved_by"], "by": by}
+        self.made.append(entry)
+        self.making, self.unfinished, self.last_make = None, False, now
+        self._eased(MADE)
+        self.flash = ("bloom", now)
+        self.sounds.append("bloom")
+        self.start(Do.BLOOM, now, 1.5)
+        called = "" if name in (what, "body") else f", and calls it {name}"
+        self.happened(f"made {self._article(what)}{called}", now, own=True)
+        self.tell(f"It made {self._article(what)}{called}." + (f" ({m['why']})" if m["why"] else ""))
+        journal.write("made", entry=entry, making=clean, raw=raw, matter=round(self.matter, 1))
+        return entry
+
+    def fail_making(self, reason, now):
+        """A making came to nothing: nothing is paid, and it must wait as after any making."""
+        m, self.making = self.making, None
+        if not m:
+            return
+        self.unfinished, self.last_make = True, now
+        journal.write("make.failed", what=m["what"], reason=reason)
+        self.tell(f"It could not make {self._article(m['what'])} ({reason}).")
+        self.happened("gathered yourself to make something, and it came to nothing", now, own=True)
+        if self.act.name == Do.MAKE:
+            self.start(Do.PULSE, now, 3.0)
+
+    def unmake(self, name, now):
+        """Take back something it made: it is gone, and part of what it cost returns."""
+        if name not in self.unmakeable(now):
+            journal.write("make.refused", what=lang.UNMAKE, target=name, reason="nothing of that name to unmake")
+            return False
+        was = lang.hosts_of(self.parts)                      # what its parts sat on, by name, before
+        lobes = [p for p in self.parts if p["kind"] == "lobe"]
+        for held in (self.parts, self.things, self.abilities):
+            gone = next((m for m in held if m["name"] == name), None)
+            if gone:
+                held.remove(gone)
+                break
+        if gone.get("kind") == "lobe":                       # what sat on it sits on the body now; the lobes
+            i = 1 + lobes.index(gone)                        # after it are each known by the name before theirs
+            for p in self.parts:
+                if p["on"] == was[i]:
+                    p["on"] = "body"
+                elif p["on"] in was[i + 1:]:
+                    p["on"] = was[was.index(p["on"]) - 1]
+        for a in self.abilities:
+            if a["at"] == name:
+                a["at"] = "here"
+        entry = next((e for e in self.made if e["id"] == gone["id"]), None) or {"paid": 0.0}
+        entry["unmade"] = now
+        self.matter = clamp(self.matter + lang.BACK * entry["paid"])
+        self.today[1] = self._made_today(now) + 1
+        self.last_make, self._grants = now, None
+        self.errand = [s for s in self.errand if name not in (s["do"], s["at"])]
+        self.plan = [s for s in self.plan if name not in (s["do"], s["at"])]
+        if not self.grants()["speed"]:                       # what lies out of its reach now is lost to it
+            self.motes = [m for m in self.motes if abs(m["x"] - self.x) <= NEAR + 1e-9]
+        doing = self.act.data
+        if ((self.act.name in MOVING and not self.grants()["speed"])           # it can no longer get there
+                or gone in (doing.get("thing"), doing.get("ability"), doing.get("then", (None, None))[1])):
+            self.start(Do.PULSE, now, 1.0)                   # what it was doing was done with what is gone
+        self.flash = ("unmake", now)
+        self.sounds.append("unmake")
+        self.happened(f"unmade your {name}", now, own=True)
+        self.tell(f"It unmade its {name}.")
+        journal.write("unmade", name=name, back=lang.BACK * entry["paid"])
+        return True
+
+    def by_chance(self, now, chance=0.5):
+        """With no mind to judge: now and then it makes something it can pay for, by chance, leaning to what it
+        lacks. Returns whether it began."""
+        can = self.affordable(now)
+        if not can or self.rng.random() > chance:
+            return False
+        g = self.grants()
+        lack = {"eye": not g["see"], "ear": not g["hear"], "mouth": not g["voice"],
+                "leg": not g["speed"], "wing": not g["speed"], "tentacle": not g["speed"]}
+        edges, many = self.leanings["softness"], self.leanings["one"]          # each -1 to 1
+        taste = {"spike": 1 + 0.6 * edges, "lobe": 1 - 0.6 * edges, "tail": 1 - 0.3 * edges,
+                 "feeler": 1 + 0.4 * many, "tentacle": 1 + 0.4 * many}
+        weights = [(3.0 if lack.get(w) else 1.0) * taste.get(w, 1.0) for w in can]
+        what = self.rng.choices(list(can), weights)[0]
+        size = self.rng.choice(list(can[what]))
+        if not self.begin_making(what, size, "", "restless", now):
+            return False
+        self.making["raw"] = instinct.raw(what, self.rng, self.colours, lang.hosts_of(self.parts),
+                                          [t["name"] for t in self.things])
+        return True
+
+    def named(self, name, who, wants):
+        """Who it says it is: its mind's words, made safe."""
+        name = lang.word(name, 16).split(" ")[0]
+        if name and name != self.name:
+            self.tell(f"It calls itself {name}." if not self.name else f"It calls itself {name} now.")
+            self.name = name
+        said = lang.few_words(who, 34, 240)
+        if said and len(said) < len(journal.line(who, 2000).strip()) and "." in said[:-1]:
+            said = said[:said[:-1].rindex(".") + 1]          # too long: it is kept up to its last whole sentence
+        self.who = said or self.who
+        self.wants = lang.few_words(wants, 12, 90)
+        journal.write("who", name=self.name, who=self.who, wants=self.wants)
+
+    # ---------------------------------------------------------------- keeping ----
+
+    def to_dict(self, now):
+        return {"v": 1, "seed": self.seed, "born": self.born, "name": self.name, "who": self.who, "wants": self.wants,
+                "matter": self.matter, "energy": self.energy, "ease": self.ease, "x": self.x, "face": self.face,
+                "body": self.body, "parts": self.parts, "things": self.things, "abilities": self.abilities,
+                "wall": self.wall, "floor": self.floor, "colours": self.colours, "apt": self.apt,
+                "leanings": self.leanings, "made": self.made, "ever": self.ever, "serial": self.serial,
+                "described": self.described,
+                "today": self.today, "last_make": self.last_make, "fed": self.fed, "deeds": self.deeds,
+                "unfinished": self.unfinished, "recent": self.recent,
+                "used": {k: list(v) for k, v in self.used.items() if now - v[1] <= AGAIN_S},
+                "moved_at": self.moved_at, "motes": self.motes, "did_at": self.did_at if self.did_at > float("-inf") else None,
+                "last_touch": self.last_touch if self.last_touch > float("-inf") else None, "asleep": self.asleep(), "last_seen": now}
+
+    @classmethod
+    def from_dict(cls, d, now):
+        """An organism from its saved file. Everything it made is checked again, as when it was made, so a file
+        cannot say more than the language can."""
+        o = cls(now=float(d["born"]), seed=int(d["seed"]))
+        o.rng = random.Random(o.seed ^ int(now))
+        o.name = lang.word(d.get("name"), 16)
+        o.who, o.wants = lang.few_words(d.get("who"), 34, 240), lang.few_words(d.get("wants"), 12, 90)
+        for need in ("matter", "energy", "ease"):
+            setattr(o, need, lang._num(d, need, 0.0, 100.0, START[need]))
+        o.x, o.face = lang._num(d, "x", *lang.EDGE, 0.5), -1 if d.get("face") == -1 else 1
+        held = [c for c in d.get("colours", []) if c in lang.COLOURS][:lang.MOST_COLOURS]
+        o.colours = list(dict.fromkeys([lang.FIRST] + held)) if held else o.colours
+        o.apt = {w: lang._num(d.get("apt") or {}, w, *lang.APT, o.apt[w]) for w in lang.WHATS}
+        o.leanings = {a: lang._num(d.get("leanings") or {}, a, -1.0, 1.0, o.leanings[a]) for a, _ in LEANINGS}
+
+        def kept(raw, check):
+            """One saved making, checked again and under a name nothing else has; None if it does not hold."""
+            try:
+                clean = check(raw)
+                name = o._unique(lang.word(raw.get("name")) or clean.get("name") or "thing")
+                return dict(clean, name=name, id=ident(raw.get("id")) or f"x{len(o.parts + o.things + o.abilities)}")
+            except (ValueError, AttributeError, TypeError):
+                return None
+
+        try:
+            o.body = lang.check_body(d.get("body"), o.colours)
+        except ValueError:
+            pass
+        for raw in (d.get("parts") or [])[:lang.MOST_PARTS]:
+            kind = raw.get("kind") if isinstance(raw, dict) else None
+            part = kept(raw, lambda r: lang.check_part(r, kind, o.colours, "large", lang.hosts_of(o.parts)))
+            if part:
+                o.parts.append(part)
+        for raw in (d.get("things") or [])[:lang.MOST_THINGS]:
+            use = raw.get("use") if isinstance(raw, dict) else None
+            thing = kept(raw, lambda r: lang.check_thing(r, use, o.colours))
+            if thing:
+                o.things.append(thing)
+        names = [t["name"] for t in o.things]
+        for raw in (d.get("abilities") or [])[:lang.MOST_ABILITIES]:
+            ability = kept(raw, lambda r: lang.check_ability(r, names, True))
+            if ability:
+                o.abilities.append(ability)
+        for where in ("wall", "floor"):
+            if isinstance(d.get(where), dict) and d[where].get("colour"):
+                try:
+                    setattr(o, where, lang.check_paint(d[where], where, o.colours))
+                except ValueError:
+                    pass
+        for e in (d.get("made") if isinstance(d.get("made"), list) else [])[-200:]:
+            if not isinstance(e, dict) or e.get("what") not in lang.WHATS:
+                continue
+            entry = {"id": ident(e.get("id")), "what": e["what"], "name": lang.word(e.get("name")),
+                     "size": e.get("size") if e.get("size") in lang.SIZES else lang.SIZES[0],
+                     "paid": lang._num(e, "paid", 0.0, 1000.0, 0.0), "at": lang._num(e, "at", 0.0, now, now),
+                     "why": lang.few_words(e.get("why"), 8, 60), "moved_by": lang.few_words(e.get("moved_by"), 6, 40),
+                     "by": lang.word(e.get("by"), 12)}
+            if isinstance(e.get("unmade"), (int, float)):
+                entry["unmade"] = min(float(e["unmade"]), now)
+            o.made.append(entry)
+        ever = d.get("ever") if isinstance(d.get("ever"), dict) else {}
+        o.ever = {g: int(lang._num(ever, g, 0, 1000, 0)) for g in (lang.PARTS, lang.BODY, lang.THINGS, lang.ABILITIES,
+                                                                   lang.PAINT) if g in ever}
+        o.serial = int(lang._num(d, "serial", 0, 1e9, len(o.made)))
+        o.described = int(lang._num(d, "described", 0, 1e9, 0))
+        today = d.get("today")
+        if isinstance(today, list) and len(today) == 2 and today[0] == day(now):
+            o.today = [today[0], int(today[1])]
+        else:
+            o.today = [day(now), 0]
+        o.last_make = lang._num(d, "last_make", float("-inf"), now, now - COOL)
+        o.fed = [min(float(t), now) for t in (d.get("fed") if isinstance(d.get("fed"), list) else [])
+                 if isinstance(t, (int, float)) and not isinstance(t, bool)][-8:]
+        deeds = d.get("deeds") if isinstance(d.get("deeds"), dict) else {}
+        o.deeds = {lang.word(k, 28): int(lang._num(deeds, k, 0, 1e9, 0)) for k in list(deeds)[:60] if lang.word(k, 28)}
+        o.unfinished = bool(d.get("unfinished"))
+        for e in (d.get("recent") if isinstance(d.get("recent"), list) else [])[-RECENT:]:
+            if isinstance(e, dict) and isinstance(e.get("words"), list) and e["words"]:
+                o.recent.append({"at": lang._num(e, "at", 0.0, now, now),
+                                 "words": [journal.line(w, 240) for w in e["words"]][-RECENT_OWN:],
+                                 "own": bool(e.get("own")), "times": int(lang._num(e, "times", 1, 999, 1))})
+        for m in (d.get("motes") if isinstance(d.get("motes"), list) else [])[-6:]:
+            if isinstance(m, dict):
+                o.motes.append({"x": round(lang._num(m, "x", *lang.EDGE, o.x), 3),
+                                "colour": m["colour"] if isinstance(m.get("colour"), str)
+                                and m["colour"] in lang.COLOURS else lang.FIRST,
+                                "at": lang._num(m, "at", 0.0, now, now), "worth": lang._num(m, "worth", 0.0, FEEDS[0], 0.0)})
+        for key, v in list((d.get("used") if isinstance(d.get("used"), dict) else {}).items())[:60]:
+            if isinstance(key, str) and len(key) <= 40 and isinstance(v, list) and len(v) == 2:
+                o.used[key] = (int(lang._num({"n": v[0]}, "n", 0, 1000, 0)), lang._num({"at": v[1]}, "at", 0.0, now, now))
+        o.moved_at = lang._num(d, "moved_at", 0.0, now, now)
+        o.did_at = lang._num(d, "did_at", float("-inf"), now, float("-inf"))
+        o.last_touch = lang._num(d, "last_touch", float("-inf"), now, float("-inf"))
+        apart = max(0.0, now - lang._num(d, "last_seen", 0.0, now, now))
+        o.away(apart, now)
+        o.act = Act(Do.REST, now) if d.get("asleep") and o.energy < WOKEN else Act(Do.PULSE, now, 2.0)
+        o.seen_at = now
+        return o
+
+
+def save(o, now, where=None):
+    files.write(os.path.join(where or home(), "organism.json"), o.to_dict(now))
+
+
+def load(now, where=None):
+    """The saved organism, or None if there is none. Raises files.Damaged if it cannot be read."""
+    try:
+        d = files.read(os.path.join(where or home(), "organism.json"))
+    except FileNotFoundError:
+        return None
+    except RecursionError as e:                              # a file nested too deep to read
+        raise files.Damaged(str(e)) from e
+    try:
+        return Organism.from_dict(d, now)
+    except (KeyError, TypeError, ValueError, AttributeError, ArithmeticError, RecursionError) as e:
+        raise files.Damaged(str(e)) from e

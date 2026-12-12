@@ -66,6 +66,12 @@ your Claude usage. The dog makes at most 30 an hour (a setting); your chat count
 **What stays.** Your dog lives in `~/.my-pet/`, with a journal of everything that happens, what you say included,
 kept for 14 days. Only your user account can read it.
 
+## The organism
+
+This branch has a second game: `./grow`. A little grey matter in a bare room makes itself: its body, its room and what
+it can do. Claude is its judgement, and the game is the physics it judges within, so no two come out alike. It may
+become something like a dog, or something nobody has a word for. See [The organism](docs/organism.md).
+
 ## Read more
 
 - [Living with your dog](docs/guide.md): the screen, sound, settings, options, saves and the journal
