@@ -78,6 +78,7 @@ import time
 from dataclasses import dataclass
 
 from . import journal, learn
+from .acts import Want
 
 
 @dataclass(frozen=True)
@@ -345,8 +346,8 @@ SNIFF_BASE = 0.4             # how much the floor draws the nose with nothing ne
 BOWL_SMELL = 0.2             # how much more the bowl draws a dog when it smells of food. A design choice.
 LEARNED = 0.5                # how much what it has learned weighs against its drives, which are at most 1
 # What a behaviour goes after, and where: what it has learned about that outcome there adds to its value.
-SEEKS = {"beg-food": ("food", "bowl"), "sneak-food": ("food", "bowl"), "cuddle": ("praise", "door"), "invite-play": ("play", None),
-         "show-off": ("praise", None), "wait-door": ("walk", "door")}
+SEEKS = {Want.BEG_FOOD: ("food", "bowl"), Want.SNEAK_FOOD: ("food", "bowl"), Want.CUDDLE: ("praise", "door"), Want.INVITE_PLAY: ("play", None),
+         Want.SHOW_OFF: ("praise", None), Want.WAIT_DOOR: ("walk", "door")}
 
 
 # -- your attention. Design choices, after Call et al. 2003 and the Huber & Lonardo 2023 review.
@@ -555,36 +556,36 @@ class Canine:
         def capped(v):
             return min(1.0, v)
         return {
-            "beg-food": (food, "hunger", (1.0 - BOWL_SMELL + BOWL_SMELL * bowl) * watched,
+            Want.BEG_FOOD: (food, "hunger", (1.0 - BOWL_SMELL + BOWL_SMELL * bowl) * watched,
                          ("the bowl smells of food" if bowl >= 0.3 else "the bowl is over there")
                          + ("" if seen else ", but no one is watching")),
             # Sneaking: the bowl while no one is watching. Hunger pulls, and so does a smelly bowl a little
             # even when it is fed; an empty bowl that smells of nothing hardly draws it at all.
-            "sneak-food": (max(food, SCAVENGE * f["seeking"] * bold), "hunger, or the smell of the bowl",
+            Want.SNEAK_FOOD: (max(food, SCAVENGE * f["seeking"] * bold), "hunger, or the smell of the bowl",
                            (0.2 + 0.8 * bowl) * unwatched,
                            ("no one is watching" if not seen else "its person is watching")
                            + (", and the bowl smells of food" if bowl >= 0.3 else "")),
-            "nap": (max(tired, 0.5 * f["rest"]), "tiredness", 1.0, "its bed is right there"),
-            "lie-down": (capped(0.7 * f["rest"] + 0.2 + 0.2 * calm), "wanting a rest", 1.0,
+            Want.NAP: (max(tired, 0.5 * f["rest"]), "tiredness", 1.0, "its bed is right there"),
+            Want.LIE_DOWN: (capped(0.7 * f["rest"] + 0.2 + 0.2 * calm), "wanting a rest", 1.0,
                          "a quiet room" if calm > 0.5 else "a comfy spot"),
-            "sit": (0.3, "nothing much to do", 1.0 - 0.5 * a, "it is quiet"),
-            "wander": (capped(0.5 * f["seeking"] + 0.1), "wanting to look about", 0.8, "the room"),
-            "sniff": (capped(f["seeking"]), "wanting to sniff about", SNIFF_BASE + (1 - SNIFF_BASE) * pull, smell),
-            "watch-window": (capped(0.4 * f["seeking"] * bold), "curiosity", 1.0 if day else 0.3,
+            Want.SIT: (0.3, "nothing much to do", 1.0 - 0.5 * a, "it is quiet"),
+            Want.WANDER: (capped(0.5 * f["seeking"] + 0.1), "wanting to look about", 0.8, "the room"),
+            Want.SNIFF: (capped(f["seeking"]), "wanting to sniff about", SNIFF_BASE + (1 - SNIFF_BASE) * pull, smell),
+            Want.WATCH_WINDOW: (capped(0.4 * f["seeking"] * bold), "curiosity", 1.0 if day else 0.3,
                              "daylight at the window" if day else "the dark window"),
-            "invite-play": (capped(f["play"]), "wanting to play", you,
+            Want.INVITE_PLAY: (capped(f["play"]), "wanting to play", you,
                             "its person is here" if you == 1 else "its person is quiet"),
-            "cuddle": (capped(f["care"] * social * (BOND_PULL[0] + BOND_PULL[1] * bond)), "wanting its person",
+            Want.CUDDLE: (capped(f["care"] * social * (BOND_PULL[0] + BOND_PULL[1] * bond)), "wanting its person",
                        0.6 + 0.4 * you,
                        "its person is here" if you == 1 else "missing its person"),
-            "show-off": (capped(0.5 * f["play"] + 0.4 * (1 - tr.food_vs_praise)), "wanting praise",
+            Want.SHOW_OFF: (capped(0.5 * f["play"] + 0.4 * (1 - tr.food_vs_praise)), "wanting praise",
                          (1.0 if known else 0.0) * watched,
                          "a trick it knows, and its person is watching" if seen else "a trick it knows"),
-            "sulk": (capped(f["panic"]), "loneliness", 1.0, "no one about"),
-            "zoomies": (capped(f["play"] * energy * bold), "bursting energy", 0.2 + 0.8 * a,
+            Want.SULK: (capped(f["panic"]), "loneliness", 1.0, "no one about"),
+            Want.ZOOMIES: (capped(f["play"] * energy * bold), "bursting energy", 0.2 + 0.8 * a,
                         "all stirred up" if a >= 0.3 else "a quiet room"),
             # Waiting for a walk is worth little until it has learned when walks come (learned_value).
-            "wait-door": (capped(0.05 + 0.1 * energy), "wanting a walk", 0.5 + 0.5 * (you == 1), "the way out"),
+            Want.WAIT_DOOR: (capped(0.05 + 0.1 * energy), "wanting a walk", 0.5 + 0.5 * (you == 1), "the way out"),
         }
 
     def values(self, pet, now, choices, own=()):

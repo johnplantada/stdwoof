@@ -16,7 +16,8 @@ from functools import lru_cache
 
 from PIL import Image, ImageChops, ImageDraw
 
-from . import brain, chippy, dog, learned, motion, things
+from . import acts, brain, chippy, dog, learned, motion, things
+from .acts import Do
 from .things import phase
 
 GROUND = 88            # where feet stand, in units from the top
@@ -498,7 +499,7 @@ def _toys(d, pet, w, k, near):
 
 def _using(pet):
     """The toy it has its mouth on while that toy stays on the floor, or None."""
-    step = pet.act.data.get("step") if pet.act.name == "use" else None
+    step = pet.act.data.get("step") if pet.act.name == Do.USE else None
     return step["thing"] if step and step["do"] in ("squeak", "chew") else None
 
 
@@ -967,9 +968,9 @@ def head(pet, w, h):
     """About where the dog's head is, in pixels: what its words and thoughts point at."""
     k, s = h / 100, dog_size(pet)
     px, _ = where(pet, w, h)
-    face = 1 if pet.act.name in brain.OUT else pet.face
-    step = pet.act.data.get("step") if pet.act.name == "use" else None
-    if pet.asleep() or pet.act.name in ("lie", "sleep") or (step and step["do"] in ("chew", "snuggle")):
+    face = 1 if pet.act.name in acts.OUT else pet.face
+    step = pet.act.data.get("step") if pet.act.name == Do.USE else None
+    if pet.asleep() or pet.act.name in (Do.LIE, Do.SLEEP) or (step and step["do"] in ("chew", "snuggle")):
         return px + 16 * k * s * face, (GROUND - 18 * s) * k
     return px + 16 * k * s * face, (GROUND - 34 * s) * k
 
@@ -977,7 +978,7 @@ def head(pet, w, h):
 def where(pet, w, h):
     """Where the dog stands, in pixels from the left, and the share of the width that is."""
     k = h / 100
-    if pet.act.name in brain.OUT:
+    if pet.act.name in acts.OUT:
         return w * 0.45, 0.45
     x = _x(pet.x, w, k)
     return x, x / w
@@ -1018,7 +1019,7 @@ def _pace(pet, moving, walking):
         return True
     if not moving:
         return False
-    top = brain.SPEED.get(pet.act.name)
+    top = acts.SPEED.get(pet.act.name)
     if not top or not hasattr(pet, "v"):
         return True
     return max(0.3, min(1.0, abs(pet.v) / top))
@@ -1044,8 +1045,8 @@ def _stride(pet):
 def _frame(pet, now, t, w, h, moving, hud=False, bubble=None, guest=None):
     k = h / 100
     hour = time.localtime(now).tm_hour
-    walking = pet.act.name in brain.OUT
-    place = pet.act.data["thing"] if pet.act.name == "visit" else None
+    walking = pet.act.name in acts.OUT
+    place = pet.act.data["thing"] if pet.act.name == Do.VISIT else None
     if walking:
         go = pet.act.age(now) * 26 * k
         spec = json.dumps(place or PARK, sort_keys=True)
@@ -1065,10 +1066,10 @@ def _frame(pet, now, t, w, h, moving, hud=False, bubble=None, guest=None):
         if guest:
             _guest(im, guest, w, k)
     d = ImageDraw.Draw(im, "RGBA")
-    at_bowl = not walking and pet.act.name in ("eat", "sneak")
+    at_bowl = not walking and pet.act.name in (Do.EAT, Do.SNEAK)
     nudge = 0.0
     step = pet.act.data.get("step") if not walking else None      # what it does with a thing in the room
-    use = step["do"] if step and pet.act.name == "use" else None
+    use = step["do"] if step and pet.act.name == Do.USE else None
     if not walking:
         if use != "tug":
             _cord(d, w, k)
@@ -1079,8 +1080,8 @@ def _frame(pet, now, t, w, h, moving, hud=False, bubble=None, guest=None):
         _water(d, w, k, t, use == "drink")
         if use != "drink":
             _water_front(d, w, k)
-        eating = pet.act.name in ("go-eat", "eat")
-        full = 1.0 if pet.act.name == "go-eat" else max(0.0, 1 - pet.act.age(now) / pet.act.seconds) if eating else 0.0
+        eating = pet.act.name in (Do.GO_EAT, Do.EAT)
+        full = 1.0 if pet.act.name == Do.GO_EAT else max(0.0, 1 - pet.act.age(now) / pet.act.seconds) if eating else 0.0
         nudge = 0.35 * k * max(0.0, math.sin(t * 13)) if at_bowl else 0.0      # it rocks as the dog laps
         _bowl(d, w, k, full, nudge)
         if not at_bowl:
@@ -1089,19 +1090,19 @@ def _frame(pet, now, t, w, h, moving, hud=False, bubble=None, guest=None):
     s = dog_size(pet)
     q = k * s
     how = pet.act.data.get("how")
-    if pet.act.name == "trick":
+    if pet.act.name == Do.TRICK:
         pose, face = dog.trick_pose(pet.act.data["move"], how, pet.act.age(now), t)
-    elif pet.act.name == "do":
+    elif pet.act.name == Do.DO:
         pose, face = dog.learned_pose(pet.act.data["thing"], pet.act.age(now), t)
     else:
-        carrying = pet.act.name == "fetch" and pet.act.data.get("stage") == "bring"
+        carrying = pet.act.name == Do.FETCH and pet.act.data.get("stage") == "bring"
         speed = 26 / s if walking else abs(getattr(pet, "v", 0.0)) * (w - 2 * MARGIN * k) / q
         pose, face = dog.pose_for("use-" + use if use else pet.act.name, pet.act.age(now), t, _pace(pet, moving, walking), ball=carrying,
                                   grown=pet.grown(), stride=_stride(pet), going=speed)
     px, _ = where(pet, w, h)
     if at_bowl and pose["aim"] > 0:       # the mouth goes into the bowl, below its rim
         pose = dict(pose, ax=(_x(brain.BOWL_X, w, k) - px) * pet.face / q, ay=-2.2 / s)
-    if use in ("squeak", "drink") or pet.act.name == "pick":      # its mouth to the toy, or the water
+    if use in ("squeak", "drink") or pet.act.name == Do.PICK:      # its mouth to the toy, or the water
         thing = step["thing"]
         ahead = (_x(pet.house.x(thing), w, k) - px) * pet.face / q
         up = -2.6 if use == "drink" else 2 - BOX_H if thing in pet.house.boxed else -1.5
@@ -1154,7 +1155,7 @@ def _frame(pet, now, t, w, h, moving, hud=False, bubble=None, guest=None):
         _toys(d, pet, w, k, near=True)
     if at_bowl:                           # the bowl's near side hides the muzzle
         _bowl_front(d, w, k, nudge)
-        if pet.act.name == "eat":
+        if pet.act.name == Do.EAT:
             _kibble(d, w, k, t, -pet.face)
     if pet.asleep() and abs(pet.x - brain.BED_X) < 0.03:
         front = bed_front(w, h)
@@ -1177,7 +1178,7 @@ def _frame(pet, now, t, w, h, moving, hud=False, bubble=None, guest=None):
             if 0 < ph < 1:
                 _heart(d, head_x + (i * 6 - 3) * k, head_y - ph * 16 * k, 2.4 * k, int(255 * (1 - ph)))
 
-    if pet.act.name == "do" and pet.act.data["thing"]["effect"] != "none":
+    if pet.act.name == Do.DO and pet.act.data["thing"]["effect"] != "none":
         _effect(d, pet.act.data["thing"]["effect"], px, GROUND * k, pet.act.age(now), k * s, t, pet.face)
     if place and place["extras"]:
         _weather(d, place["extras"], w, h, k, t)

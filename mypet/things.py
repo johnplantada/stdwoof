@@ -2,7 +2,7 @@
 
 Claude decides what the dog does next (mind.py), in up to MOST_STEPS steps. A step is either something to do
 with a thing here (the thing, what to do with it and, for a carry, where to) or one of the dog's own
-behaviours (brain.WANTS, and what it taught itself), which has no thing. check() keeps only the steps on the
+behaviours (acts.WANTS, and what it taught itself), which has no thing. check() keeps only the steps on the
 list, so Claude picks and never writes behaviour. The body (brain.Pet.direct) then does them when it is
 free: sleep, pressing needs and whatever its person starts all come first.
 

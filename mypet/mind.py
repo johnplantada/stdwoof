@@ -51,6 +51,7 @@ import threading
 import time
 
 from . import brain, canine, episodes, files, journal, learn, learned, things
+from .acts import ACTS, BEHAVIOURS, BUSY, WANTS, Do
 
 MODEL = os.environ.get("MY_PET_MODEL", "haiku")
 PER_HOUR = int(os.environ.get("MY_PET_THOUGHTS_PER_HOUR", "30"))   # calls of its own an hour, at most
@@ -69,17 +70,14 @@ AWAY_S = 600.0                    # seconds after your last key, click or return
 ALONE_EVERY = 3600.0              # seconds between idle thoughts that still go to the mind while nobody is there
 
 # Thoughts with no mind to word them: a few plain ones, by what it set out to do.
-PLAIN = {"beg-food": "food?", "nap": "so sleepy", "lie-down": "comfy", "sit": "…", "wander": "what's over there",
-         "sniff": "sniff sniff", "watch-window": "something out there?", "invite-play": "play? play?",
-         "cuddle": "my person", "show-off": "look at me", "sulk": "all alone", "zoomies": "zoom!",
-         "walk": "walk!", "food": "dinner!", "play": "ball!", "touch": "♥", "wait-door": "walk? walk?",
-         "feed": "food?", "comfort": "my person", "scolded": "uh oh", "puzzled": "?", "praise": "good me",
-         "sneak-food": "bowl… quiet…", "greet": "you're back!"}
+PLAIN = {b: row.plain for b, row in BEHAVIOURS.items()} | {
+    "walk": "walk!", "food": "dinner!", "play": "ball!", "touch": "♥", "feed": "food?", "comfort": "my person",
+    "scolded": "uh oh", "puzzled": "?", "praise": "good me", "greet": "you're back!"}
 
 NARRATE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["thought", "does", "dream", "grows_from"],
                   "properties": {
                       "thought": {"type": "string", "description": "The dog's state as a thought: at most 8 words, lowercase."},
-                      "does": things.schema(wants=brain.WANTS),    # deciding() puts in what it can do now
+                      "does": things.schema(wants=WANTS),    # deciding() puts in what it can do now
                       "dream": {"type": "string", "description": "Usually empty. Only when the prompt allows it: a new thing "
                                                                "to do or place to go, a few words, like 'dig in the rug'."},
                       "grows_from": {"type": "string", "description": "If there is a dream: the thing it has known that "
@@ -99,7 +97,7 @@ CHAT_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["to
                    "tone": {"type": "string", "enum": list(brain.TONES),
                             "description": "How its person said it, as a dog hears a voice."},
                    "thought": NARRATE_SCHEMA["properties"]["thought"],
-                   "does": things.schema(wants=brain.WANTS)}}
+                   "does": things.schema(wants=WANTS)}}
 
 REFLECT_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["personality", "likes", "dislikes"],
                   "properties": {
@@ -193,17 +191,11 @@ def local_tone(words):
 
 
 def doing(pet):
-    return {"sleep": "asleep", "eat": "eating", "fetch": "playing fetch", "walk": "out on a walk",
-            "trick": "doing a trick", "wander": "wandering about", "sit": "sitting", "lie": "lying down",
-            "sniff": "sniffing around", "watch": "watching the window", "sulk": "sulking",
-            "happy": "wagging", "do": f"doing their own thing ({pet.act.data.get('thing', {}).get('name', '')})",
-            "go-do": "trotting off to do their own thing", "go-door": "trotting to the door",
-            "go-sniff": f"following its nose to a smell of {pet.act.data.get('kind', 'something')}",
-            "go-sneak": "creeping to its bowl", "sneak": "licking its bowl", "go-greet": "running to its person",
-            "greet": "greeting its person",
-            "go-thing": "trotting to something in the room", "pick": "picking up a toy",
-            "use": "busy with something in the room", "go-put": "carrying a toy in its mouth",
-            "visit": f"at the {pet.act.data.get('thing', {}).get('name', 'park')}"}.get(pet.act.name, "standing about")
+    """What it is doing now, in a few words: 'trotting to the door'."""
+    data = pet.act.data
+    named = data.get("thing", {}).get("name")
+    return ACTS.get(pet.act.name, ACTS[Do.IDLE]).words.format(thing=named or "", place=named or "park",
+                                                               kind=data.get("kind", "something"))
 
 
 # What the mind is told about dogs, to reason from: the findings the rest of the game leans on (docs/research.md), in
@@ -245,13 +237,7 @@ def narrator(pet):
 
 
 # What each behaviour is, for the mind: from the bare names it guessed, and went wandering to get to you.
-MEANS = {"nap": "goes to its bed for a long sleep", "wander": "strolls about with nowhere to be",
-         "sniff": "follows its nose to a smell", "sit": "sits where it is", "lie-down": "lies down to rest, awake",
-         "watch-window": "looks out of the window", "invite-play": "bows to its person, asking for a game",
-         "beg-food": "goes to its bowl and whines for food", "cuddle": "goes straight to its person and leans on them",
-         "show-off": "does a trick it knows", "sulk": "shrinks away, ears back, and keeps apart",
-         "zoomies": "tears about the room", "wait-door": "goes to the door and waits to be let out",
-         "sneak-food": "creeps to its bowl, hoping no one sees"}
+MEANS = {b: row.means for b, row in BEHAVIOURS.items()}
 
 
 def pulls(pet, now):
@@ -291,7 +277,7 @@ def reasons(pet, now):
                 f"and {why.get('does', '')}"]
     elif why.get("by") == "its mind":
         does = why.get("does", "")
-        bits = [f"it felt like it: it {brain.does_words(does) if does in brain.WANTS or does.startswith('learned:') else does}"]
+        bits = [f"it felt like it: it {brain.does_words(does) if does in WANTS or does.startswith('learned:') else does}"]
     elif why.get("by") == "its person":
         bits = [f"its person just started this ({why.get('does', '')})"]
     elif why:
@@ -835,7 +821,7 @@ class Mind:
             self.memory.add(f"taught themself to {thing['name']}", now, feel=0.6, who="itself")
         if pet.asleep() and pet.nap_until is not None:
             pet.nap_until = min(pet.nap_until, now + 15)    # it wakes up soon, knowing how
-        if pet.act.name in brain.BUSY:
+        if pet.act.name in BUSY:
             pet.intent = ("learned", thing["name"])
         else:
             pet.do_learned(thing, now)

@@ -3,7 +3,7 @@
 What has been tested, what has been measured, and what nobody has tried yet. Each entry is true as of
 its date.
 
-**In short:** 216 tests pass in about 20 seconds (11 December 2026). They use a stand-in for Claude and
+**In short:** 220 tests pass in about 20 seconds (11 December 2026). They use a stand-in for Claude and
 simulated time. The mind, the things in the room and teaching itself have each also run with real Haiku. Nobody
 has lived with the dog for a day yet, and how it moves has not been judged in a real window.
 

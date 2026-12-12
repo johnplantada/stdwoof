@@ -15,7 +15,7 @@ import stat
 
 from PIL import ImageChops
 
-from mypet import brain, canine, chippy, dog, episodes, files, journal, learn, learned, main, mind, motion, nose, physics, scene, settings, sound, things
+from mypet import acts, brain, canine, chippy, dog, episodes, files, journal, learn, learned, main, mind, motion, nose, physics, scene, settings, sound, things
 
 PLAN = brain.load_plan(brain.PLAN_FILE)
 
@@ -641,19 +641,19 @@ class BrainDecides(unittest.TestCase):
         p = self.pet(50, hunger=60, energy=70, happy=70)
         c = p.canine
         c.bored["sniff"] = (0.4, 0)
-        v = c.values(p, 0, brain.WANTS)["sniff"]
+        v = c.values(p, 0, acts.WANTS)["sniff"]
         self.assertAlmostEqual(v["value"], (v["drive"] * v["trigger"] + v["learned"]) * (1 - v["boredom"]), places=2)
         self.assertAlmostEqual(v["boredom"], 0.4)
         for learned, counts in ((0.5, 0.3), (-0.5, -0.5)):     # boredom dulls what paid off, never a scolding
             c.learned_value = lambda b, pet, now: learned
-            v = c.values(p, 0, brain.WANTS)["sniff"]
+            v = c.values(p, 0, acts.WANTS)["sniff"]
             self.assertAlmostEqual(v["value"], v["drive"] * v["trigger"] * 0.6 + counts, places=2)
-        self.assertEqual(set(c.values(p, 0, brain.WANTS)), set(brain.WANTS))    # every behaviour has a drive
+        self.assertEqual(set(c.values(p, 0, acts.WANTS)), set(acts.WANTS))    # every behaviour has a drive
 
     def test_the_learned_value_hook_can_tip_the_choice(self):
         p = self.pet(51)
         p.canine.learned_value = lambda b, pet, now: 5.0 if b == "sit" else 0.0
-        self.assertEqual(p.canine.choose(p, 0, brain.WANTS)[0], "sit")
+        self.assertEqual(p.canine.choose(p, 0, acts.WANTS)[0], "sit")
 
     def test_a_dog_whose_play_has_paid_off_does_not_bow_for_ever(self):
         for seed in range(5):
@@ -693,13 +693,13 @@ class BrainDecides(unittest.TestCase):
     def test_needs_win_without_any_special_rule(self):
         for seed in range(20):
             p = self.pet(60 + seed, hunger=90, energy=80)
-            for b in brain.WANTS:
+            for b in acts.WANTS:
                 p.canine.bored[b] = (1.0, 0)          # bored of everything, begging included
-            self.assertEqual(p.canine.choose(p, 0, brain.WANTS)[0], "beg-food")
+            self.assertEqual(p.canine.choose(p, 0, acts.WANTS)[0], "beg-food")
             p = self.pet(60 + seed, hunger=20, energy=10)
-            self.assertEqual(p.canine.choose(p, 0, brain.WANTS)[0], "nap")
+            self.assertEqual(p.canine.choose(p, 0, acts.WANTS)[0], "nap")
         p = self.pet(59, hunger=40, energy=80)
-        picks = {p.canine.choose(p, 0, brain.WANTS)[0] for _ in range(20)}
+        picks = {p.canine.choose(p, 0, acts.WANTS)[0] for _ in range(20)}
         self.assertNotIn("beg-food", picks)            # not hungry: it does not beg
 
     def test_left_alone_it_moves_between_behaviours(self):
@@ -1144,7 +1144,7 @@ class ItLearns(unittest.TestCase):
         before = p.canine.learned_value(did, p, 1)
         p.praise(1)
         self.assertGreater(p.canine.learned_value(did, p, 2), before)
-        self.assertGreater(p.canine.values(p, 2, brain.WANTS)[did]["learned"], 0)
+        self.assertGreater(p.canine.values(p, 2, acts.WANTS)[did]["learned"], 0)
 
     def test_an_old_save_gets_strengths_and_the_words_of_its_tricks(self):
         with tempfile.TemporaryDirectory() as d:
@@ -1247,18 +1247,18 @@ class Nose(unittest.TestCase):
 
     def test_a_new_smell_draws_the_nose_and_the_reasons_say_so(self):
         p = self.pet(92, hunger=40, energy=90)
-        plain = p.canine.values(p, 0, brain.WANTS)["sniff"]
+        plain = p.canine.values(p, 0, acts.WANTS)["sniff"]
         p.nose.lay("park", brain.DOOR_X, 1.0, 0)
-        smelly = p.canine.values(p, 0, brain.WANTS)["sniff"]
+        smelly = p.canine.values(p, 0, acts.WANTS)["sniff"]
         self.assertGreater(smelly["trigger"], plain["trigger"])
         self.assertGreater(smelly["value"], plain["value"])
         self.assertIn("smell of park", smelly["trigger_words"])
         p.why = dict(smelly, does="sniff", by="itself")
         self.assertIn("smell of park", mind.reasons(p, 0))
         hungry = self.pet(93, hunger=75, energy=90)
-        before = hungry.canine.values(hungry, 0, brain.WANTS)["beg-food"]["trigger"]
+        before = hungry.canine.values(hungry, 0, acts.WANTS)["beg-food"]["trigger"]
         hungry.nose.lay("food", brain.PLACE_X["bowl"], 1.0, 0)
-        self.assertGreater(hungry.canine.values(hungry, 0, brain.WANTS)["beg-food"]["trigger"], before)
+        self.assertGreater(hungry.canine.values(hungry, 0, acts.WANTS)["beg-food"]["trigger"], before)
 
     def test_smell_leads_seeking_after_a_walk(self):
         """After a walk, more than half of seeking time goes to new scent sources (Horowitz & Franks
@@ -1606,7 +1606,7 @@ class DesignTable(unittest.TestCase):
                             p.nose.lay("food", brain.PLACE_X["bowl"], bowl, 1000)
                         p.seen_at = p.canine.last_you = 1000 if attend else 0
                         for _ in range(10):
-                            b = p.canine.choose(p, 1000, brain.WANTS)[0]
+                            b = p.canine.choose(p, 1000, acts.WANTS)[0]
                             beg, sneak, n = beg + (b == "beg-food"), sneak + (b == "sneak-food"), n + 1
             return beg / n, sneak / n
         (beg_on, sneak_on), (beg_off, sneak_off) = shares(True), shares(False)
@@ -1688,7 +1688,7 @@ class Things(unittest.TestCase):
     def finish(self, p, t, limit=90.0):
         """Tick until nothing its mind sent it to do is left; returns the time."""
         end = t + limit
-        while (p.errand or p.act.name in brain.THING_ACTS) and t < end:
+        while (p.errand or p.act.name in acts.HOLDING) and t < end:
             t += 0.1
             p.tick(t, 0.1)
         self.assertLess(t, end)
@@ -1785,7 +1785,7 @@ class Things(unittest.TestCase):
         p.direct([step_("duck", "squeak")], self.NOON)
         p.act = brain.Act("idle", self.NOON, 0.1)
         p.choose(self.NOON + brain.ERRAND_S + 1)
-        self.assertNotIn(p.act.name, brain.THING_ACTS)
+        self.assertNotIn(p.act.name, acts.HOLDING)
         self.assertEqual(p.errand, [])
 
     def test_a_tossed_toy_flies_and_lands_in_the_room(self):
@@ -1857,7 +1857,7 @@ class Things(unittest.TestCase):
                             p.growth = growth
                             p.direct([step_(thing, do, to)], self.NOON)
                             t = self.NOON
-                            while p.act.name in brain.THING_ACTS:
+                            while p.act.name in acts.HOLDING:
                                 t += 0.5
                                 p.tick(t, 0.5)
                                 self.assertEqual(scene.frame(p, t, t, w, h, p.moving()).size, (w, h))
@@ -1913,14 +1913,14 @@ class MindDecides(unittest.TestCase):
         self.assertEqual(got[4][0], "itself")
 
     def test_every_behaviour_can_be_decided_on(self):
-        for want in brain.WANTS:
+        for want in acts.WANTS:
             p = self.pet(hunger=70, energy=40)
             p.training["Sit"] = {"strength": 0.9, "best": 0.9, "tries": 20}
-            p.offers = lambda now: dict.fromkeys(brain.WANTS)
+            p.offers = lambda now: dict.fromkeys(acts.WANTS)
             self.assertTrue(p.direct([want_(want)], self.NOON), want)
             self.assertEqual((p.why["by"], p.why["does"]), ("its mind", want))
             self.assertNotEqual(p.act.name, "idle")
-            self.assertIn(brain.WANT_WORDS[want][0], mind.reasons(p, self.NOON))
+            self.assertIn(acts.BEHAVIOURS[want].doing, mind.reasons(p, self.NOON))
 
     def test_it_can_decide_on_an_ability_it_taught_itself(self):
         p = self.pet()
@@ -1944,7 +1944,7 @@ class MindDecides(unittest.TestCase):
 
     def test_it_does_not_repeat_itself(self):
         steps = things.check([want_("sit"), want_("sit"), want_("sniff"), want_("sit"), want_("sniff"), want_("sit")],
-                             brain.WANTS)
+                             acts.WANTS)
         self.assertEqual([s["do"] for s in steps], ["sit", "sniff", "sit", "sniff"])
 
     def test_a_new_plan_comes_after_what_is_left_of_the_last(self):
@@ -1979,7 +1979,7 @@ class MindDecides(unittest.TestCase):
 
         def plan(prompt, schema):
             does = schema["properties"]["does"]["items"]["properties"]["do"]["enum"]
-            some = [d for d in does if d in brain.WANTS and d != "nap"]
+            some = [d for d in does if d in acts.WANTS and d != "nap"]
             r.shuffle(some)
             return [want_(d) for d in (some * 2)[:things.MOST_STEPS]]
         p = self.pet()
@@ -2431,6 +2431,31 @@ class Keys(unittest.TestCase):
         self.assertEqual(main.keys(b"\x1b[<0;10;5M\x1b[<0;10;5m"), [("click", 9, 4)])
 
 
+
+class Names(unittest.TestCase):
+    """Every act and behaviour is named once, in acts.py, and everything that goes by name keeps to it."""
+
+    def test_every_act_is_run_drawn_and_told(self):
+        for d in acts.Do:
+            handler = hasattr(brain.Pet, "_" + d.value.replace("-", "_"))
+            self.assertTrue(handler or d in acts.STILL, f"{d} has no handler and is not a still act")
+            self.assertIn(d, acts.ACTS, d)
+        self.assertEqual(set(acts.ACTS), set(acts.Do))
+        self.assertTrue(set(sound.WHILE) <= {d.value for d in acts.Do} | {k for k in sound.WHILE if k.startswith("use-")})
+
+    def test_every_act_it_is_started_with_is_one_it_knows(self):
+        src = "".join(open(os.path.join(os.path.dirname(brain.__file__), f), encoding="utf-8").read()
+                      for f in os.listdir(os.path.dirname(brain.__file__)) if f.endswith(".py"))
+        self.assertNotRegex(src, r'\.start\("')            # by name from acts.Do, never a bare string
+        self.assertNotRegex(src, r'\.want\("')
+
+    def test_every_behaviour_has_words_and_a_drive(self):
+        self.assertEqual(set(acts.BEHAVIOURS), set(acts.Want))
+        p = brain.Pet("Rex", brain.load_plan(brain.PLAN_FILE), now=0, seed=1)
+        self.assertEqual(set(p.canine.values(p, 0, acts.WANTS)), set(acts.WANTS))
+        self.assertEqual(acts.Do.GO_EAT, "go-eat")           # saved and logged as the plain name
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -2694,7 +2719,7 @@ class Movement(unittest.TestCase):
         p.x, p.to = 0.2, 0.7
         p.start("go-watch", 0, None)
         p.tick(0.1, 0.1)
-        self.assertLess(abs(p.v), brain.SPEED["go-watch"])            # not at full speed at once
+        self.assertLess(abs(p.v), acts.SPEED["go-watch"])            # not at full speed at once
         t, most = 0.1, 0.0
         while p.moving() and t < 20:
             t += 1 / 15

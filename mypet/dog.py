@@ -14,6 +14,7 @@ import math
 from functools import lru_cache
 
 from PIL import Image, ImageChops, ImageDraw, ImageOps
+from .acts import MOVING, OUT, Do
 
 
 # What each pixel of the dog is made of. A part is drawn in these, not in colours: the colours come
@@ -473,70 +474,69 @@ def pose_for(act, age, t, moving, how="good", ball=False, grown=0.5, stride=None
     and going, its speed in units a second, its feet keep time with the ground."""
     f = Face(blink(t), ball=ball)
     pace = 1.0 if moving is True else max(0.0, min(1.0, float(moving or 0)))
-    if act == "trick" and how:
+    if act == Do.TRICK and how:
         return None, f
-    if act in ("wander", "go-eat", "go-bed", "sniff-bowl", "fetch", "go-watch", "go-beg", "cuddle", "zoomies",
-               "go-do", "go-door", "go-sniff", "go-sneak", "go-greet", "go-thing", "go-put") and moving:
-        fast = act in ("fetch", "zoomies", "go-greet")
+    if act in MOVING and moving:
+        fast = act in (Do.FETCH, Do.ZOOMIES, Do.GO_GREET)
         p = gait(STAND, t, 15 if fast else 9, 38 if fast else 24, pace, stride, going, Look(grown).leg)
-        if act in ("sniff-bowl", "go-sniff", "go-sneak"):
+        if act in (Do.SNIFF_BOWL, Do.GO_SNIFF, Do.GO_SNEAK):
             p["head"] = -20
-        if act == "go-sneak":                 # low and quiet: tail down, no wag
+        if act == Do.GO_SNEAK:                 # low and quiet: tail down, no wag
             return dict(p, tail=96), Face(blink(t), "shut")
         return wag(p, t, 1.4 if fast else 0.8), Face(blink(t), "open" if fast and not ball else "shut", ball=ball)
-    if act in ("walk", "visit"):
+    if act in OUT:
         p = gait(STAND, t, 10, 28, 1.0, stride, going, Look(grown).leg)
         return wag(p, t, 1.2), Face("happy" if (t % 3) < 1.2 else blink(t), "open")
-    if act == "sit":
+    if act == Do.SIT:
         return wag(dict(SIT, breath=breathing(t)), t, 0.4), f
-    if act == "listen":
+    if act == Do.LISTEN:
         tilt = 16 * math.sin(min(age, 1.2) * 1.3) if age < 1.2 else 16 + 3 * math.sin(t * 2)
         return wag(dict(SIT, head=-4 + tilt, ear=-tilt * 0.4), t, 0.5), Face("open")
-    if act == "watch":
+    if act == Do.WATCH:
         return wag(dict(SIT, head=10 + 4 * math.sin(t * 0.7)), t, 0.25), f
-    if act == "invite":
+    if act == Do.INVITE:
         k = env(age / 3.0, 0.15, 0.85)
         return wag(blend(STAND, BOW, k), t, 2.0, lerp(38, 60, k)), Face("happy" if k > 0.5 else "open", "open")
-    if act == "sulk":
+    if act == Do.SULK:
         return dict(DOWN, head=-14, ear=-10, tail=104), Face("closed" if (t % 5) < 3 else "open")
-    if act == "lie":
+    if act == Do.LIE:
         return wag(dict(DOWN, breath=breathing(t)), t, 0.3), f
-    if act == "sleep":                        # chin on its paws, and only the chest moving: slow and deep
+    if act == Do.SLEEP:                        # chin on its paws, and only the chest moving: slow and deep
         breath = 0.5 + 0.5 * math.sin(t * 1.5)
         p = dict(DOWN, ear=14, tail=104, breath=breath, head=1.5 * breath, **chin_on_paws(grown))
         return p, Face("closed", zzz=True)
-    if act == "stretch":
+    if act == Do.STRETCH:
         k = env(age / 1.8, 0.3, 0.7)
         return blend(STAND, BOW, k), Face("closed" if k > 0.5 else "open", "open" if k > 0.5 else "shut")
-    if act == "eat":                          # mouth in the bowl (the scene says where): lap, lap, chew
+    if act == Do.EAT:                          # mouth in the bowl (the scene says where): lap, lap, chew
         lap = math.sin(t * 13)
         p = dict(STAND, aim=1.0, head=4 * lap, tail=50, ear=3 * lap)
         return wag(p, t, 1.2), Face("closed", "open" if lap > 0.3 else "shut")
-    if act in ("sniff",):
+    if act == Do.SNIFF:
         p = dict(STAND, head=-30 + 4 * math.sin(t * 16))
         return wag(p, t, 0.5), f
-    if act == "happy":
+    if act == Do.HAPPY:
         p = dict(STAND, head=12)
         p["lift"] = abs(math.sin(t * 9)) * 2.5
         return wag(p, t, 2.0, 50), Face("happy", "open", ball=ball)
-    if act == "sneak":                        # licking the bowl, head down, glancing up now and then
+    if act == Do.SNEAK:                        # licking the bowl, head down, glancing up now and then
         u = t % 3
         up = ease(u / 0.15) if u < 0.5 else 1 - ease((u - 0.5) / 0.15)
         lap = math.sin(t * 12)
         p = dict(STAND, aim=1 - up, head=lerp(4 * lap, -10, up), tail=96)
         return p, Face("open" if up > 0.5 else "closed", "shut" if up > 0.5 or lap < 0.3 else "open")
-    if act == "greet":                        # jumps up, tail going, then leans in
+    if act == Do.GREET:                        # jumps up, tail going, then leans in
         if age < 3.0:
             p = dict(STAND, head=20)
             p["lift"] = abs(math.sin(t * 6)) * 6
         else:
             p = dict(STAND, head=6)
         return wag(p, t, 2.6, 60), Face("happy", "open")
-    if act == "pick":                         # down to a toy on the floor (the scene says where)
+    if act == Do.PICK:                         # down to a toy on the floor (the scene says where)
         return wag(dict(STAND, aim=1.0), t, 1.0), Face(blink(t), "open" if age < 0.5 else "shut")
     if act.startswith("use-"):
         return thing_pose(act[4:], age, t, grown)
-    if act == "sad":
+    if act == Do.SAD:
         p = dict(DOWN, head=-18, ear=-12, tail=100)
         return p, Face("open")
     p = dict(STAND, breath=breathing(t))

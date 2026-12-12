@@ -33,7 +33,7 @@ import zlib
 
 from PIL import Image
 
-from . import brain, canine, chippy, files, journal, learned, mind, scene, settings, sound
+from . import acts, brain, canine, chippy, files, journal, learned, mind, scene, settings, sound
 
 FPS = 15
 MAX_PX_H = 260                # the picture is never drawn taller than this; the terminal scales it up
@@ -279,7 +279,7 @@ class Game:
         tw = max(len(x) for x in lines)
         hx, hy = scene.head(p, self.px_w, self.px_h)
         hc, hr = hx / self.px_w * C, hy / self.px_h * band
-        face = 1 if p.act.name in brain.OUT else p.face
+        face = 1 if p.act.name in acts.OUT else p.face
         col = round(hc - tw / 2 + face * min(6, tw / 3))
         col = max(2, min(C - tw - 2, col))
         bottom = min(band - 1, int(hr) - 2)          # the last row of words; a row is left for the tail
@@ -758,7 +758,7 @@ class Game:
 
     def room_seen(self):
         """Whether the room is on the screen, and nothing says you are looking elsewhere."""
-        return self.setting is None and self.pet.act.name not in brain.OUT and self.pet.focused is not False
+        return self.setting is None and self.pet.act.name not in acts.OUT and self.pet.focused is not False
 
     def save(self):
         brain.save(self.pet, self.now())
