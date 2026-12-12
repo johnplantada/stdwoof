@@ -27,6 +27,7 @@ import time
 import wave
 
 from . import brain
+from .acts import Do
 
 RATE = 22050
 VOICES = 4                # most sounds at once; one more than this is dropped
@@ -392,7 +393,7 @@ class Ears:
         fresh = p.act is not self.act
         was, age = (-1.0 if fresh else self.age), p.act.age(now)
         self.act, self.age = p.act, age
-        speaking = p.act.name == "trick" and p.act.data["move"] == "speak" and p.act.data["how"] != "fumble"
+        speaking = p.act.name == Do.TRICK and p.act.data["move"] == "speak" and p.act.data["how"] != "fumble"
 
         b = p.bubble
         if b is not self.bubble and (not b or now >= b[1]):      # a bubble can be set to start a little later
@@ -404,9 +405,9 @@ class Ears:
             full = brain.MOVES["speak"] * (1.4 if p.act.data["how"] == "slow" else 1.0)
             if any(was < full * u <= age for u in BARKS_AT):
                 out.append("bark")
-        elif p.act.name == "go-eat" and fresh and p.act.data.get("fill") is not None:
+        elif p.act.name == Do.GO_EAT and fresh and p.act.data.get("fill") is not None:
             out.append("pour")
-        doing = f"use-{p.act.data['step']['do']}" if p.act.name == "use" else p.act.name
+        doing = f"use-{p.act.data['step']['do']}" if p.act.name == Do.USE else p.act.name
         if doing in WHILE:
             name, first, every, until = WHILE[doing]
             if age >= first and age < until and (was < first or (age - first) // every > (was - first) // every):

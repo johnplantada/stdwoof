@@ -15,7 +15,7 @@ import os
 import re
 import time
 
-from . import brain, files
+from . import brain, files, journal
 
 PER_DAY = int(os.environ.get("MY_PET_LEARN_PER_DAY", "3"))
 MOST = 40                      # things kept; the oldest go first
@@ -57,15 +57,9 @@ def rgb(hexed):
     return tuple(int(hexed[i:i + 2], 16) for i in (1, 3, 5))
 
 
-def words(text, most):
-    """Text safe to put on the screen: printable, one line, short. Escape codes never get through."""
-    text = "".join(ch for ch in str(text or "") if ch.isprintable())
-    return " ".join(text.split())[:most]
-
-
 def name_of(text):
     """A name the dog can be asked for: lowercase letters, spaces and hyphens."""
-    return re.sub(r"[^a-z -]", "", words(text, 40).lower()).strip(" -")[:24]
+    return re.sub(r"[^a-z -]", "", journal.line(text, 40).lower()).strip(" -")[:24]
 
 
 def _num(d, key, lo, hi, default):
@@ -94,7 +88,7 @@ def check(raw):
     name = name_of(raw.get("name"))
     if len(name) < 2:
         raise ValueError("it needs a name")
-    out = {"kind": kind, "name": name, "words": words(raw.get("words"), 60) or name}
+    out = {"kind": kind, "name": name, "words": journal.line(raw.get("words"), 60) or name}
     needs = raw.get("needs") if isinstance(raw.get("needs"), dict) else {}
     out["needs"] = {k: round(_num(needs, k, lo, hi, 0.0), 1) for k, (lo, hi) in NEEDS.items()}
     if kind == "ability":
@@ -116,7 +110,7 @@ def check(raw):
         clean[0]["at"], clean[-1]["at"] = 0.0, 1.0
         out.update(keys=clean, seconds=round(_num(raw, "seconds", 1.5, 10.0, 4.0), 1),
                    wag=round(_num(raw, "wag", 0.0, 2.0, 0.6), 2), go=_one(raw.get("go"), GO, "stay"),
-                   effect=_one(raw.get("effect"), EFFECTS, "none"), sound=words(raw.get("sound"), 24))
+                   effect=_one(raw.get("effect"), EFFECTS, "none"), sound=journal.line(raw.get("sound"), 24))
     else:
         sky = raw.get("sky") if isinstance(raw.get("sky"), dict) else {}
         far = raw.get("far") if isinstance(raw.get("far"), dict) else {}

@@ -3,7 +3,7 @@
 What has been tested, what has been measured, and what nobody has tried yet. Each entry is true as of
 its date.
 
-**In short:** 215 tests pass in about 18 seconds (11 December 2026). They use a stand-in for Claude and
+**In short:** 234 tests pass in about 20 seconds (12 December 2026). They use a stand-in for Claude and
 simulated time. The mind, the things in the room and teaching itself have each also run with real Haiku. Nobody
 has lived with the dog for a day yet, and how it moves has not been judged in a real window.
 
@@ -22,8 +22,7 @@ has lived with the dog for a day yet, and how it moves has not been judged in a 
   guesses. The two trait systems (each dog's seeded traits, and the four that drifted with how it was
   lived with) were merged into one on 7 December 2026, and the merged rates have run only there too.
 - **Learning by reward, trials and the word filter** (7 December 2026): stand-ins only, not real Haiku or
-  a real window. Talking now makes two calls (the tone, then a thought) where it made one; neither has
-  been timed.
+  a real window.
 - **Attention, memory, the bond and greeting** (7 December 2026): stand-ins and simulated time only, not
   real Haiku or a real window. That includes the focus reports, which depend on the terminal.
 - **The nose** (7 December 2026): simulated time only.
@@ -45,18 +44,20 @@ for learning, is a design choice, not a measurement.
 | Setup | With pretend programs in place of the real installers: yes, no, nobody there to ask, only looking, with and without Homebrew, signed out, and a setup that broke off. |
 | The screen | Where the bubble goes, the meters, clicks, and the stars and sea cycling their colours. |
 | Choosing | The value formula, boredom, needs winning without a special rule, moving between behaviours when left alone, and living without a mind. |
+| Claude deciding | With a stand-in: a plan done in order and then the lower brain, every behaviour, only what it can do offered or done, being told what just happened in order, asking again when you overtake an answer, no repeats, a new plan after the last, rewards as lessons, you and sleep ending a plan, most choices within the hourly budget, nobody there, and a mind that fails. |
 | When it thinks | No chain of thoughts from its own doings, the cooldown, habituation, a puppy against a grown dog, the hourly cap, napping, and going over memories asleep. |
 | Teaching itself | The checker, the daily limit, learning in a nap and doing an ability, visiting a place, drawing every kind, wishes that must be grounded, and chat that cannot pick a want. |
 | Traits | Seeding, the long-tailed vocabulary, slow drift, saving and old files. |
 | Drift over simulated days | A puppy played with growing playful and one left alone growing clingy, a grown dog changing more slowly, petting over and over counting for little, fading toward where the dog was born, traits scaling feelings and stirring within bounds, saying so once and keeping it in `pet.json`, and a file from the earlier four-trait drift loading. |
 | Learning | Cues sharing what they predict and fading, "walk" sending it to the door after pairings, extinction and faster relearning, spaced against massed tries, praise close to food, rewarding what it chose, the reward buttons, and old save files. |
-| Words | A new puppy knowing only its name, the sentence reaching only the tone call, a stern "no" learned, the vocabulary cap, and chat with no mind. |
+| Words | A new puppy knowing only its name, one call hearing the tone and deciding, a learned trick coming first, a stern "no" learned, the vocabulary cap, and chat with no mind. |
 | The nose | Smells fading over a familiar background, sniffing wearing off newness, the bowl and petting leaving smells, sniffing going to the newest smell, smell as a trigger and a cue, more than half of seeking time going to new smells after a walk, saving and old files, and working with no mind. |
 | Attention | Following keys and focus, a sneak finding scraps, and the focus report from the terminal. |
 | Memory | Records, the same thing again, sleep firming up and going over strong memories, a nap doing it in the game, old memory files, Haiku's caption leaving the record alone, and remembering with no mind. |
 | Bond and greeting | Stronger with time apart (levelling off) and with the bond, the greeting on a key and on opening the game, the bond growing from good things and falling with a scolding, saving and old files, separation distress, and the new acts drawn. |
 | Movement | The ball bouncing lower each time and coming to rest, the dog running to where the ball comes down, speeding up and stopping without overshooting, a change of pose flowing, a sleeping dog's belly staying put while its chest breathes, the mouth reaching into the bowl at every stage with the front feet staying under it, legs bending back at their joints, and planted feet not sliding at a walk or a trot. |
-| Things in the room | Tested with a stand-in for Claude. |
+| Things in the room | With a stand-in for Claude: only listed steps kept, steps done in order with toys staying where they are put, you, needs and sleep first, a direction let go after a wait, a tossed toy flying, the lamp, praise told to the mind, nothing touched with no mind, drawing, and old files. |
+| Settings, the journal and saves | The settings screen and `--no-mind`, the journal kept private and what it records, a chat written down whole, no escape codes from Claude reaching the screen, saves that survive damage, what a call carries, and who the dog has become never reaching a prompt. |
 | Sound | When each one is heard, muting, going quiet in another window, and real files going to `afplay` on a Mac. |
 | Chippy | How rare he is, staying behind the dog, and leaving the dog's life as it was. |
 
@@ -72,6 +73,17 @@ for learning, is a design choice, not a measurement.
   $0.0006 each at list price. In the last seven, with the rules as they are now, it directed the dog six
   times, to seven of the eight things. The whole game also ran for 75 seconds in a pretend terminal with
   real Haiku, which sent the dog to bring its duck and squeak it.
+- **Claude deciding what the dog does** (11 December 2026) ran with real Haiku in simulated time, with someone there
+  throughout and answers taken to arrive after 4 seconds: a puppy for 22 minutes and a grown dog for 18, 22 calls.
+  Haiku made 77% and 81% of the choices, the lower brain and you the rest. Calls took 5 to 7 seconds and about $0.0011
+  each at list price, so an hour at the cap of 30 is about $0.03. The whole game also ran for nearly 3 minutes in a
+  pretend terminal. Whether the dog feels more alive for it has not been judged by anyone.
+- **Reacting to what just happened** (11 December 2026) ran with real Haiku in simulated time. Thirteen moments, such as
+  "want to go for a walk?", "where's your duck?", petting and coming home after four hours, were each asked once per version
+  of the prompt. Then a 13-minute visit with nine things said and done was run four times while it was being fixed. In
+  the last run the dog's first step fitted all nine, in my judgement: "dinner soon" sent it sniffing, then to its bowl;
+  "no! get off the bed!" made it sulk; "it's ok, come here" brought it back. Calls took 4 to 7 seconds and about $0.0012 each.
+  It has not been compared with what real dogs do, and Haiku will not answer the same way every time.
 - **Teaching itself** ran once through `claude -p` (6 December 2026). Both answers it wrote passed the checker
   unchanged. One run each, so these are not averages:
 
@@ -82,6 +94,9 @@ for learning, is a design choice, not a measurement.
 | A chat about the mountains | 6.6 s | $0.0102 |
 
 ## How often it thinks
+
+**Out of date since 11 December 2026**, when Claude began to decide what the dog does: with someone there it now asks
+about every 2 minutes, and whenever you do something, up to the cap of 30 an hour. With nobody there it is as below.
 
 Calls in a simulated hour with a stand-in narrator, five seeds each, measured again after the attention,
 memory and greeting changes (7 December 2026; feed, pet, walk and play twice each, evenly spread). This was before
@@ -106,6 +121,8 @@ count against your usage.
 |---|---|---|---|
 | Lean, haiku, a narration (one call, 7 December 2026) | 2.3 s | about 2,000 in, 111 out | $0.00045 |
 | Lean, haiku, with the things in the room (25 calls, 10 December 2026) | 2–5 s | | about $0.0006 |
+| Lean, haiku, deciding what the dog does (22 calls, 11 December 2026) | 5–7 s | | about $0.0011 |
+| Lean, haiku, with the research and what just happened (13 calls, 11 December 2026) | 4–7 s | | about $0.0012 |
 | Setup stripped out, haiku, earlier | 2.6–4.1 s | | |
 | Full setup, haiku, the old "what next" prompt (one call) | about 9 s | about 48,000 of setup, mostly read from cache after the first | $0.0105 |
 | Full setup, opus (median) | | about 35,000 | $0.18 |

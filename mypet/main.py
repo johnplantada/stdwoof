@@ -34,7 +34,7 @@ import zlib
 
 from PIL import Image
 
-from . import brain, canine, chippy, files, journal, learned, mind, scene, settings, sound
+from . import acts, brain, canine, chippy, files, journal, learned, mind, scene, settings, sound
 
 FPS = 15
 MAX_PX_H = 260                # the picture is never drawn taller than this; the terminal scales it up
@@ -155,7 +155,7 @@ class Game:
     # the settings screen: label, key in settings (None for the name), what it is for
     SETTINGS = (("Name", None, "What you call your dog. Return to type a new name."),
                 ("Model", "model", "Which Claude model the mind asks. ← → picks one; return types any the claude command takes."),
-                ("Thoughts an hour", "thoughts_per_hour", "Most calls of its own an hour. Your chat is always answered."),
+                ("Thoughts an hour", "thoughts_per_hour", "Most calls an hour. What you say is always answered, and counts."),
                 ("New things a day", "learn_per_day", "Most new things it may teach itself in a day."),
                 ("Mind", "mind", "Off: no Claude; the dog lives on its own habits. Cost: claude's list price."),
                 ("Side panel", "panel", "Its thoughts and what its mind did, on the right. l shows or hides it."),
@@ -220,7 +220,7 @@ class Game:
         self.rows_drawn = {}
         self.panel_drawn = {}
         self.said = []
-        self.write(f"{ESC}[2J" + (f"\x1b_Ga=d,d=A,q=2\x1b\\" if self.mode == "kitty" else ""))
+        self.write(f"{ESC}[2J" + ("\x1b_Ga=d,d=A,q=2\x1b\\" if self.mode == "kitty" else ""))
 
     def about(self):
         """Who the dog has become, as lines that fit the window: its mind's words, then the facts. Empty
@@ -282,7 +282,7 @@ class Game:
         tw = max(len(x) for x in lines)
         hx, hy = scene.head(p, self.px_w, self.px_h)
         hc, hr = hx / self.px_w * C, hy / self.px_h * band
-        face = 1 if p.act.name in brain.OUT else p.face
+        face = 1 if p.act.name in acts.OUT else p.face
         col = round(hc - tw / 2 + face * min(6, tw / 3))
         col = max(2, min(C - tw - 2, col))
         bottom = min(band - 1, int(hr) - 2)          # the last row of words; a row is left for the tail
@@ -584,10 +584,10 @@ class Game:
 
     def toggle_sound(self):
         if self.player and self.player.why:
-            self.pet.tell(f"No sound: {self.player.why}.", to_mind=False)
+            self.pet.tell(f"No sound: {self.player.why}.")
             return
         self.change("sound", 1)
-        self.pet.tell("Sound on." if self.prefs.get("sound") else "Sound off.", to_mind=False)
+        self.pet.tell("Sound on." if self.prefs.get("sound") else "Sound off.")
 
     def hush(self):
         if self.player:
@@ -604,7 +604,7 @@ class Game:
     def keep_typed(self, key, text):
         p = self.pet
         if key is None:
-            new = " ".join(text.split())[:20]
+            new = journal.line(text, 20)
             if new and new != p.name:
                 old, p.name = p.name, new
                 p.tell(f"{old} is called {new} now.")
@@ -766,7 +766,7 @@ class Game:
 
     def room_seen(self):
         """Whether the room is on the screen, and nothing says you are looking elsewhere."""
-        return self.setting is None and self.pet.act.name not in brain.OUT and self.pet.focused is not False
+        return self.setting is None and self.pet.act.name not in acts.OUT and self.pet.focused is not False
 
     def save(self):
         brain.save(self.pet, self.now())
@@ -880,7 +880,7 @@ def run(pet, memory, the_mind, speed, mode, prefs=None, soon=False):
         game.save()                        # first, so a closed window cannot stop it
         game.player.close()
         try:
-            out.write((f"\x1b_Ga=d,d=A,q=2\x1b\\" if mode == "kitty" else "").encode())
+            out.write(("\x1b_Ga=d,d=A,q=2\x1b\\" if mode == "kitty" else "").encode())
             out.write(f"{ESC}[?1004l{ESC}[?1006l{ESC}[?1000l{ESC}[?25h{ESC}[?1049l".encode())
             out.flush()
             termios.tcsetattr(fd, termios.TCSADRAIN, old)

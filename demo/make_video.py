@@ -31,16 +31,23 @@ OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "my-pet-demo.mp4"
 MENLO = "/System/Library/Fonts/Menlo.ttc"
 SYMBOLS = "/System/Library/Fonts/Apple Symbols.ttf"
 
-# Answers Claude Haiku gave in real calls while the game was being built (2026-12-06).
+# Answers Claude Haiku gave in real calls (2026-12-11), their plans cut to the first few steps.
 REPLIES = {
-    "ball": {"intent": "play", "trick": "", "want": "none", "sound": "*tail wags* yip!",
-             "thought": "ball! play! my person wants to play with me!", "remember": ""},
-    "sit": {"intent": "train", "trick": "Sit", "want": "sit", "sound": "*sits, tail wags*",
-            "thought": "sit! that's the bum-down one. treat might be nearby.", "remember": ""},
-    "day": {"intent": "none", "trick": "", "want": "cuddle", "sound": "*tilts head* soft whine",
-            "thought": "that voice sounds tired. come here, let me lean on you.", "remember": ""},
-    "walk": {"intent": "walk", "trick": "", "want": "wander", "sound": "*wags* happy yip!",
-             "thought": "good boy! walk! but is there food first?", "remember": ""},
+    "ball": {"tone": "excited", "thought": "my person wants to play. yes! yes!",
+           "does": [{"thing": "", "do": "invite-play", "to": ""},
+                    {"thing": "duck", "do": "carry", "to": "person"},
+                    {"thing": "", "do": "invite-play", "to": ""}]},
+    "sit": {"tone": "neutral", "thought": "sit? i know this one. sitting.",
+          "does": [{"thing": "", "do": "sit", "to": ""},
+                   {"thing": "", "do": "invite-play", "to": ""}]},
+    "day": {"tone": "soothing", "thought": "my person sounds tired. i'll go close.",
+          "does": [{"thing": "", "do": "cuddle", "to": ""},
+                   {"thing": "", "do": "sit", "to": ""}]},
+    "walk": {"tone": "excited", "thought": "walk? the door word. going now!",
+           "does": [{"thing": "", "do": "zoomies", "to": ""},
+                    {"thing": "", "do": "wait-door", "to": ""},
+                    {"thing": "", "do": "sit", "to": ""},
+                    {"thing": "", "do": "wait-door", "to": ""}]},
 }
 THINK_S = 3.5                           # how long the dog listens before the answer, as a real call takes
 
@@ -74,7 +81,7 @@ END = 96
 
 
 def pick_reply(prompt):
-    said = prompt.rsplit("says to", 1)[-1].lower()
+    said = prompt.rsplit('its person said: "', 1)[-1].split('"')[0].lower()
     for key in ("ball", "walk", "sit", "day"):
         if key in said:
             return REPLIES[key]
@@ -230,7 +237,6 @@ class DemoMind(mind.Mind):
         for item in [p for p in self.pending if p[0] <= now]:
             self.pending.remove(item)
             self.answers.put((item[1], item[2], None))
-        pet.events.clear()
         super().step(pet, now)
 
 

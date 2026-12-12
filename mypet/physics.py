@@ -2,8 +2,7 @@
 
 Across the room it goes in shares of the room's width, as everything in brain.py does; up and down in units
 (a hundredth of the room's height, as scene.py draws), since how high it bounces has nothing to do with how
-wide the window is. It spins as it rolls: roll is how far it has turned, in shares of the width, and the
-scene turns that into an angle at whatever size the room is drawn.
+wide the window is.
 """
 
 import math
@@ -20,7 +19,6 @@ STEP = 1 / 240
 class Ball:
     def __init__(self, x, y=0.0, vx=0.0, vy=0.0):
         self.x, self.y, self.vx, self.vy = x, y, vx, vy
-        self.roll = 0.0             # how far it has turned, as a distance rolled
         self.squash = 0.0           # 1 the moment it hits the floor hard, dying away
         self.bounces = 0
 
@@ -68,7 +66,6 @@ class Ball:
                 slow = ROLLING * h
                 self.vx = 0.0 if abs(self.vx) <= slow else self.vx - math.copysign(slow, self.vx)
             self.x += self.vx * h
-            self.roll += self.vx * h
             if self.x < 0.0 or self.x > 1.0:
                 self.x = min(1.0, max(0.0, self.x))
                 self.vx = -self.vx * WALL

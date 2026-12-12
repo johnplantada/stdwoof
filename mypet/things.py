@@ -1,8 +1,9 @@
 """The things in the room the dog can do something with, where they are, and what its mind may ask for.
 
-Claude directs this one part of the dog's life. With a thought (mind.py) it may send up to MOST_STEPS steps, each
-a thing, what to do with it and, for a carry, where to. check() keeps only the steps this module knows, so
-Claude picks from a list and never writes behaviour. The body (brain.Pet.direct) then does them when it is
+Claude decides what the dog does next (mind.py), in up to MOST_STEPS steps. A step is either something to do
+with a thing here (the thing, what to do with it and, for a carry, where to) or one of the dog's own
+behaviours (acts.WANTS, and what it taught itself), which has no thing. check() keeps only the steps on the
+list, so Claude picks and never writes behaviour. The body (brain.Pet.direct) then does them when it is
 free: sleep, pressing needs and whatever its person starts all come first.
 
 Toys lie where the dog leaves them, and the house is saved with the dog. Nothing here draws or calls Claude.
@@ -29,7 +30,9 @@ HOME = {"bone": 0.40, "rope": 0.48, "duck": 0.57, "blanket": 0.84}     # where e
 FIXED = {"box": BOX_X, "water": WATER_X, "lamp": LAMP_X, "plant": PLANT_X}
 TO = ("bed", "box", "bowl", "window", "person")                        # where a toy can be carried
 DOS = tuple(dict.fromkeys(do for dos in THINGS.values() for do in dos))
-MOST_STEPS = 3
+MOST_STEPS = 12                # steps in one answer. 30 calls an hour must each cover two minutes; with real Haiku
+                               # (11 December 2026) a step lasted about 10 seconds, and 7 steps ran out early
+MOST_TIMES = 2                 # times one answer may ask for the same behaviour, and never twice running
 LATELY = 6                     # it is bored, for now, of what it used in its last this many steps (Haiku, only
                                # asked to vary them, went back to the duck every time)
 EDGE = (0.04, 0.96)            # toys stay inside this share of the room
@@ -46,14 +49,15 @@ HAPPY = {"shake": 3, "toss": 3, "squeak": 3, "chew": 4, "snuggle": 3, "hide": 4,
          "carry": 2}           # how much happier each makes it: design choices, well under a game with its person
 
 
-def schema(names=tuple(THINGS)):
-    """What its mind fills in to direct it, with only these things to pick from."""
+def schema(names=tuple(THINGS), wants=()):
+    """What its mind fills in to decide what it does, with only these things and behaviours to pick from."""
     return {"type": "array", "maxItems": MOST_STEPS,
-            "description": "What the dog does next with the things in the room, in order. May be empty.",
+            "description": "What the dog does next, in order.",
             "items": {"type": "object", "additionalProperties": False, "required": ["thing", "do", "to"],
-                      "properties": {"thing": {"type": "string", "enum": list(names)},
+                      "properties": {"thing": {"type": "string", "enum": list(names) + [""],
+                                               "description": "The thing it does it with. Empty for a behaviour of its own."},
                                      "do": {"type": "string",
-                                            "enum": [do for do in DOS if any(do in THINGS[t] for t in names)]},
+                                            "enum": list(wants) + [do for do in DOS if any(do in THINGS[t] for t in names)]},
                                      "to": {"type": "string", "enum": list(TO) + [""],
                                             "description": "Only for carry: where to. Else empty."}}}}
 
@@ -73,20 +77,28 @@ def words(step, past=False):
     return WORDS[do][past]
 
 
-def check(steps):
-    """The steps that make sense, at most MOST_STEPS, each {thing, do, to}. Anything else is left out."""
+def check(steps, wants=()):
+    """The steps that make sense, at most MOST_STEPS, each {thing, do, to}. wants are the behaviours that may
+    be asked for; those have no thing. Anything else is left out."""
     out = []
     for s in steps if isinstance(steps, list) else []:
         if not isinstance(s, dict):
             continue
         thing, do, to = (str(s.get(key) or "").strip().lower() for key in ("thing", "do", "to"))
+        if do in wants:
+            step = {"thing": "", "do": do, "to": ""}
+            if out.count(step) < MOST_TIMES and out[-1:] != [step]:
+                out.append(step)
+            continue
         if do not in THINGS.get(thing, ()):
             continue
         if do != "carry":
             to = ""
         elif to not in TO or (thing, to) == ("blanket", "box"):      # the blanket is too big for the box
             continue
-        out.append({"thing": thing, "do": do, "to": to})
+        step = {"thing": thing, "do": do, "to": to}
+        if step not in out:            # the same thing with the same toy once is enough for one answer
+            out.append(step)
     return out[:MOST_STEPS]
 
 

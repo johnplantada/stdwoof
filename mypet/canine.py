@@ -1,11 +1,12 @@
 """The dog's brain below words: how stirred up it is, what it feels most, when it gets drowsy, and
 what it does next.
 
-This module decides. Each thing the dog can do of its own accord competes for the body, and the one
-worth most right now wins (choose). Claude Haiku narrates, and directs only what the dog does
-with the things in the room (things.py): once the choice is made, it may be
-asked to put the dog's state into a few words, at the moments this module says it is time to think.
-Nothing here calls Claude, so the whole dog works with the mind switched off.
+Claude decides what the dog does (mind.py), a couple of minutes at a time. This module tells it what pulls at
+the dog: each thing the dog can do of its own accord competes for the body, with a worth right now (values),
+and Claude picks from them by what just happened (offers). When there is no plan from Claude (no mind, nobody
+there, the hour's calls used up, or an answer still on its way) the one worth most wins here instead (choose).
+This module also says when it is time to think. Nothing here calls Claude, so the whole dog works with the
+mind switched off.
 
 How it maps onto research. Each value is a design choice, loosely based on the work named:
 
@@ -18,7 +19,7 @@ How it maps onto research. Each value is a design choice, loosely based on the w
   2016, most dogs' caudate responded about as much to praise as to food, or more.
 - Feelings (Panksepp's subcortical systems, shared by all mammals): SEEKING (sniff, explore, look
   for food), PLAY, CARE (be near its person), PANIC (lonely) and plain tiredness. The strongest one
-  is passed to the cortex, and it leads what the dog does when it is left alone.
+  is what its mind is told it wants most of all (urge).
 - Polyphasic sleep. Dogs sleep in bouts through the day and night. Pointer dogs spent about 35% of
   the day asleep, in a cycle of about 83 minutes: 45 minutes asleep, 38 awake (Lucas et al. 1977, PubMed 203958).
   Other studies say 43-60% of the day. Left alone, the dog here gets drowsy after an awake bout and
@@ -77,6 +78,7 @@ import time
 from dataclasses import dataclass
 
 from . import journal, learn
+from .acts import Want
 
 
 @dataclass(frozen=True)
@@ -89,7 +91,7 @@ class Temperament:
     awake: tuple             # minutes of an awake bout, left alone, before it gets drowsy
     nap: tuple               # minutes of a daytime nap
     puppy: float             # how much more a puppy is stirred, and how much sooner it thinks
-    words: str               # how the cortex is told what kind of dog it is
+    words: str               # how its mind is told what kind of dog it is
     sociable: float = 0.5    # the breed's middle for each dog's own traits, 0-1
     bold: float = 0.5
     food: float = 0.5        # food against praise: 1 lives for food, 0 for its person's praise
@@ -242,7 +244,7 @@ class Traits:
         k = PLASTIC[min(stage, 2)] * seconds
         for name, (_, half) in SET_POINT.items():
             v = getattr(self, name)
-            setattr(self, name, _clamp(v + (1 - 0.5 ** (k / half)) * (self.set_point(name) - v)))
+            setattr(self, name, _clamp(v + (1 - learn.fade(k, half)) * (self.set_point(name) - v)))
 
     def lean(self, name, most=FEEL):
         """How much a trait scales something: 1 at 0.5, most at 1, 1/most at 0."""
@@ -349,8 +351,8 @@ SNIFF_BASE = 0.4             # how much the floor draws the nose with nothing ne
 BOWL_SMELL = 0.2             # how much more the bowl draws a dog when it smells of food. A design choice.
 LEARNED = 0.5                # how much what it has learned weighs against its drives, which are at most 1
 # What a behaviour goes after, and where: what it has learned about that outcome there adds to its value.
-SEEKS = {"beg-food": ("food", "bowl"), "sneak-food": ("food", "bowl"), "cuddle": ("praise", "door"), "invite-play": ("play", None),
-         "show-off": ("praise", None), "wait-door": ("walk", "door")}
+SEEKS = {Want.BEG_FOOD: ("food", "bowl"), Want.SNEAK_FOOD: ("food", "bowl"), Want.CUDDLE: ("praise", "door"), Want.INVITE_PLAY: ("play", None),
+         Want.SHOW_OFF: ("praise", None), Want.WAIT_DOOR: ("walk", "door")}
 
 
 # -- your attention. Design choices, after Call et al. 2003 and the Huber & Lonardo 2023 review.
@@ -396,7 +398,7 @@ class Canine:
 
     def level(self, now):
         if now > self._at:
-            self.arousal *= 0.5 ** ((now - self._at) / (self.t.settle * self.reactive()))   # a steadier dog settles sooner
+            self.arousal *= learn.fade(now - self._at, self.t.settle * self.reactive())   # a steadier dog settles sooner
             self._at = now
         return self.arousal
 
@@ -425,7 +427,7 @@ class Canine:
         a = self.level(now)
         return "calm" if a < 0.15 else "alert" if a < 0.45 else "excited"
 
-    # -- when the cortex is asked
+    # -- when its mind is asked
 
     def time_to_think(self, now, stage=2):
         """'stirred' or 'idle' when it is time for a thought of its own, else None."""
@@ -493,9 +495,6 @@ class Canine:
                   "care": "to be near their person", "panic": "their person, and feels a bit lonely",
                   "rest": "a rest"}
 
-    def describe(self, pet, now):
-        return f"{self.state_word(now)}, and most of all wants {self.URGE_WORDS[self.urge(pet, now)]}"
-
 
     # -- choosing what to do
 
@@ -505,7 +504,7 @@ class Canine:
         if behaviour == self.running:
             level += BORED_PER_S * max(0.0, now - at)
         else:
-            level *= 0.5 ** (max(0.0, now - at) / BORED_HALF)
+            level *= learn.fade(now - at, BORED_HALF)
         return min(BORED_MAX, level)
 
     def begin(self, behaviour, now):
@@ -562,36 +561,36 @@ class Canine:
         def capped(v):
             return min(1.0, v)
         return {
-            "beg-food": (food, "hunger", (1.0 - BOWL_SMELL + BOWL_SMELL * bowl) * watched,
+            Want.BEG_FOOD: (food, "hunger", (1.0 - BOWL_SMELL + BOWL_SMELL * bowl) * watched,
                          ("the bowl smells of food" if bowl >= 0.3 else "the bowl is over there")
                          + ("" if seen else ", but no one is watching")),
             # Sneaking: the bowl while no one is watching. Hunger pulls, and so does a smelly bowl a little
             # even when it is fed; an empty bowl that smells of nothing hardly draws it at all.
-            "sneak-food": (max(food, SCAVENGE * f["seeking"] * bold), "hunger, or the smell of the bowl",
+            Want.SNEAK_FOOD: (max(food, SCAVENGE * f["seeking"] * bold), "hunger, or the smell of the bowl",
                            (0.2 + 0.8 * bowl) * unwatched,
                            ("no one is watching" if not seen else "its person is watching")
                            + (", and the bowl smells of food" if bowl >= 0.3 else "")),
-            "nap": (max(tired, 0.5 * f["rest"]), "tiredness", 1.0, "its bed is right there"),
-            "lie-down": (capped(0.7 * f["rest"] + 0.2 + 0.2 * calm), "wanting a rest", 1.0,
+            Want.NAP: (max(tired, 0.5 * f["rest"]), "tiredness", 1.0, "its bed is right there"),
+            Want.LIE_DOWN: (capped(0.7 * f["rest"] + 0.2 + 0.2 * calm), "wanting a rest", 1.0,
                          "a quiet room" if calm > 0.5 else "a comfy spot"),
-            "sit": (0.3, "nothing much to do", 1.0 - 0.5 * a, "it is quiet"),
-            "wander": (capped(0.5 * f["seeking"] + 0.1), "wanting to look about", 0.8, "the room"),
-            "sniff": (capped(f["seeking"]), "wanting to sniff about", SNIFF_BASE + (1 - SNIFF_BASE) * pull, smell),
-            "watch-window": (capped(0.4 * f["seeking"] * bold), "curiosity", 1.0 if day else 0.3,
+            Want.SIT: (0.3, "nothing much to do", 1.0 - 0.5 * a, "it is quiet"),
+            Want.WANDER: (capped(0.5 * f["seeking"] + 0.1), "wanting to look about", 0.8, "the room"),
+            Want.SNIFF: (capped(f["seeking"]), "wanting to sniff about", SNIFF_BASE + (1 - SNIFF_BASE) * pull, smell),
+            Want.WATCH_WINDOW: (capped(0.4 * f["seeking"] * bold), "curiosity", 1.0 if day else 0.3,
                              "daylight at the window" if day else "the dark window"),
-            "invite-play": (capped(f["play"]), "wanting to play", you,
+            Want.INVITE_PLAY: (capped(f["play"]), "wanting to play", you,
                             "its person is here" if you == 1 else "its person is quiet"),
-            "cuddle": (capped(f["care"] * social * (BOND_PULL[0] + BOND_PULL[1] * bond)), "wanting its person",
+            Want.CUDDLE: (capped(f["care"] * social * (BOND_PULL[0] + BOND_PULL[1] * bond)), "wanting its person",
                        0.6 + 0.4 * you,
                        "its person is here" if you == 1 else "missing its person"),
-            "show-off": (capped(0.5 * f["play"] + 0.4 * (1 - tr.food_vs_praise)), "wanting praise",
+            Want.SHOW_OFF: (capped(0.5 * f["play"] + 0.4 * (1 - tr.food_vs_praise)), "wanting praise",
                          (1.0 if known else 0.0) * watched,
                          "a trick it knows, and its person is watching" if seen else "a trick it knows"),
-            "sulk": (capped(f["panic"]), "loneliness", 1.0, "no one about"),
-            "zoomies": (capped(f["play"] * energy * bold), "bursting energy", 0.2 + 0.8 * a,
+            Want.SULK: (capped(f["panic"]), "loneliness", 1.0, "no one about"),
+            Want.ZOOMIES: (capped(f["play"] * energy * bold), "bursting energy", 0.2 + 0.8 * a,
                         "all stirred up" if a >= 0.3 else "a quiet room"),
             # Waiting for a walk is worth little until it has learned when walks come (learned_value).
-            "wait-door": (capped(0.05 + 0.1 * energy), "wanting a walk", 0.5 + 0.5 * (you == 1), "the way out"),
+            Want.WAIT_DOOR: (capped(0.05 + 0.1 * energy), "wanting a walk", 0.5 + 0.5 * (you == 1), "the way out"),
         }
 
     def values(self, pet, now, choices, own=()):
@@ -615,6 +614,16 @@ class Canine:
                       "drive_words": drive_words, "trigger": round(trigger, 3), "trigger_words": trigger_words,
                       "boredom": round(bored, 3), "learned": learned}
         return out
+
+    def offers(self, pet, now, choices, own=()):
+        """What its mind may pick from now: {behaviour: reasons}, the strongest pull first. pull is the worth
+        before boredom. What hardly pulls is offered too, since what just happened may call for it (a fed dog
+        told it is dinner time). What it cannot do (no trick to show) is not, nor what a scolding outweighs."""
+        vals = self.values(pet, now, choices, own)
+        for v in vals.values():
+            v["pull"] = round(v["drive"] * v["trigger"] + v["learned"], 2)
+        can = [b for b, v in vals.items() if v["trigger"] > 0 and (v["learned"] >= 0 or v["pull"] > 0)]
+        return {b: vals[b] for b in sorted(can, key=lambda b: -vals[b]["pull"])}
 
     def choose(self, pet, now, choices, own=()):
         """The behaviour worth most now, with its reasons. A little noise breaks near ties."""

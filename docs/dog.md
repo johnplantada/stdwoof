@@ -1,11 +1,12 @@
 # How the dog works
 
-Everything here is decided in code, with or without Claude. What Claude adds is in [The mind](mind.md), and the
+Everything here is worked out in code, with or without Claude. Claude decides what the dog does next, from the pulls
+described in [How it chooses](#how-it-chooses); how is in [The mind](mind.md#what-it-decides). The
 studies cited are listed in [Research](research.md). The numbers are design choices, not measurements.
 
 ## Growing up
 
-The dog grows with what you do together: each meal, walk, game of fetch, training session and visit
+The dog grows with what you do together: each meal, walk, game of fetch, trick tried and visit
 to a place it taught itself. It grows by at most 18 a day, however much you play, so a puppy becomes
 a young dog (40) after two or three days and a grown dog (120) after about a week.
 
@@ -29,8 +30,8 @@ from you, so they also build the bond (see [You and your dog](#you-and-your-dog)
 Five tries make a session, and then it rests for 4 minutes. Sessions spread out learn more: a session
 6 hours or more after the last one of that trick counts fully, one straight after about half (spaced
 beats massed, Meyer & Ladewig 2008). The strength is shown as levels: at level 2 a trick shows up at the
-bottom right and opens the tricks after it; at the top level it is mastered. A starving or worn-out dog
-will not train. A trick's name becomes a word it knows once it has been rewarded after hearing it, and
+bottom right and opens the tricks after it; at the top level it is mastered. A dog that is too hungry (over 80)
+or too tired (energy under 20) will not train; both limits are in the plan. A trick's name becomes a word it knows once it has been rewarded after hearing it, and
 then saying it (return, then "sit") asks for the trick.
 
 In the plan, `sessions` now sets how hard a trick is: the more sessions listed, the slower it is
@@ -63,7 +64,7 @@ little once licked clean, half gone every 20 minutes), a pat leaves a little of 
 brings the park, or the place, home to the door on its fur (an hour).
 
 What draws the nose is what is new. Sniffing goes to the newest, strongest smell in the room, and
-wandering heads that way as often as the smell pulls. Each bout of sniffing takes in about half of
+wandering heads that way as often as the smell pulls. Each bout of sniffing takes in a little over half of
 what is new about a smell, so a fresh one draws two or three visits and then is old news; after an
 hour it is half new again, and a new smell laid on an old one is partly new. A smell that reaches its
 nose is a cue it learns from, like a word, so a bowl that smells of food comes to promise dinner and a
@@ -73,20 +74,26 @@ one. The map is kept in `pet.json`; an older file starts with just the room's ow
 
 ## What you say
 
-The dog understands only the words it has learned and its own name. A new puppy knows only its name.
-Your sentence goes to Haiku once, to hear its tone: friendly, stern, excited, soothing or neutral,
-and nothing about what it means (dogs take in intonation apart from the words, Andics et al. 2016).
-What the dog does is decided in code from the known words and the tone: a walk word sends it to the
-door, a food word to its bowl, a play word into a play bow, a trick's name into the trick, a stern
-voice makes it shrink away, a warm one brings it to you wagging, and anything else gets a head tilt.
-Then Haiku may put a thought to it, told only what the dog caught, such as `[friendly] … walk …
-Bruno`, never your sentence. A stern voice teaches the words in it that they mean a scolding, and a
-warm one is a small praise, so "no" and "good" come to mean something too. Your sentence itself is
-written to the journal, as before.
+In code, the dog catches only the words it has learned and its own name. A new puppy knows only its name.
+Your sentence goes to Haiku with what else just happened, what research says about dogs, and the words this dog
+knows. In one call Haiku hears the tone (friendly, stern, excited, soothing or neutral), decides what the dog does
+about it, and gives it a thought. It goes by the gist, as a dog that knows you well might, so "come here" brings it to you
+before it has learned the word. That is more than a real new puppy would manage, and is the game's choice.
+
+Learning stays in code. A stern voice teaches the words in it that they mean a scolding, and a warm one is a small praise,
+so "no" and "good" come to mean something (dogs take in intonation apart from the words, Andics et al. 2016). A trick
+works only once it has learned it, and its name then sets it off at once.
+
+With no mind, or when a call fails, what it does is worked out in code from the known words and the tone. A stern voice
+makes it shrink away. A trick's name sets off the trick. Words that have come to mean a walk, food or play send it to
+the door, the bowl or a play bow. Otherwise an excited voice makes it bow to play, a warm one or its own name brings it
+to you wagging, and anything else gets a head tilt.
+
+Your sentence is written to the journal, and kept in `pet.json` while it is among the last things that happened.
 
 How many words it can ever hold is one of its traits: most dogs a few dozen at most, a rare one
 hundreds. Once full, a new word can only take the place of one it hardly knows. With no mind, the tone
-is guessed from the punctuation alone (! is excited, ? is friendly), and the rest works the same.
+is guessed from the punctuation alone (! or shouting in capitals is excited, ? is friendly), and the rest works the same.
 
 ## Your attention
 
@@ -143,11 +150,14 @@ you harder.
 Each thing the dog can do of its own accord (nap, wander, sniff, sit, lie down, watch the window,
 invite play, beg for food, sneak to the bowl, cuddle, show off, sulk, zoomies, wait at the door, and
 anything it taught itself) competes
-for the body. When the body is free, the one worth most wins:
+for the body. What pulls at it, and how hard, is what Claude is told when it [plans what the dog does
+next](mind.md#what-it-decides). With no plan to follow, the one worth most wins when the body is free:
 
 ```
 value = (drive x trigger + learned value) x (1 - boredom)
 ```
+
+(A scolding, a negative learned value, is not dulled by boredom: see below.)
 
 - **Drive** comes from its needs and feelings: hunger pulls toward the bowl, tiredness toward bed,
   wanting its person toward a cuddle, energy and play toward zoomies.
@@ -167,7 +177,7 @@ Hunger and tiredness pull harder and harder near the end of their range. Near st
 they win even at full boredom, so a starving dog begs and an exhausted one naps with no special rule.
 One fixed rule is kept: at night (10 pm to 6 am, by your clock) a dog with less than 70 energy goes to
 bed, so its day follows yours.
-Each choice and its reasons are written to the journal (`decide`).
+Each choice is written to the journal (`decide`): who made it and, for one made here, its reasons.
 
 ## Its own traits, and who it becomes
 
@@ -193,7 +203,8 @@ traits, with or without its mind:
 | Food against praise | food (up), petting and training (down), slowly | | | |
 
 - Playful, boldness and reactivity fade when nothing feeds them, halving their distance to a resting
-  point in a week; minds being left creeps up, halving its distance in about five days. Each resting
+  point in a week for a puppy (about 11 days for a young dog, 17 grown); minds being left creeps up, halving its
+  distance in about five days for a puppy (8 and 12). Each resting
   point is set from where this dog was born (0.2 below it for playful and boldness, 0.2 above for
   reactivity, 0.4 above for minds being left), so a dog left alone drifts to a duller version of
   itself, not to the same dog as every other. Sociability and food against praise move only a little

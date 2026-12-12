@@ -24,6 +24,14 @@ Every number below is a design choice after the research named next to it, not a
 import re
 import time
 
+
+
+def fade(elapsed, half):
+    """What is left of something that halves every half seconds, after elapsed seconds: 1 at first, 0.5 after
+    one half-life. Memories, smells, boredom, arousal and context all fade this way."""
+    return 0.5 ** (max(0.0, elapsed) / half)
+
+
 OUTCOMES = ("food", "praise", "play", "walk", "scold")
 
 # What each outcome is worth to a dog. Design choices: food and a walk at 1; praise and touch close
@@ -181,7 +189,7 @@ class Associations:
         """Cues noticed more than WINDOW seconds ago with nothing after them unlearn a little, and the
         context fades with time."""
         if self._faded is not None and now > self._faded:
-            k = 0.5 ** ((now - self._faded) / CONTEXT_HALF)
+            k = fade(now - self._faded, CONTEXT_HALF)
             for c, row in self.v.items():
                 if kind(c) in ("place", "daypart"):
                     for o in row:
