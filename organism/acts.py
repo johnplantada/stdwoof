@@ -48,7 +48,7 @@ ACTS = {
     Do.WANDER: Act("moving about", "moved about", "move about the room with nowhere to be", "speed"),
     Do.USE: Act("using something", "used something", "go to a thing of yours and use it"),
     Do.WATCH: Act("watching the presence", "watched the presence", "look out at the presence", "see"),
-    Do.LISTEN: Act("listening", "listened", "hold still and listen", "hear"),
+    Do.LISTEN: Act("listening", "listened", "hold still and listen", "listen"),
     Do.CALL: Act("calling out", "called out", "call out in your voice", "voice"),
     Do.FEEL: Act("feeling about", "felt about", "feel about you with your feelers", "feel"),
     Do.SHINE: Act("shining", "shone", "brighten your glow", "light"),

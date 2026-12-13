@@ -6,8 +6,8 @@ writes is ever run as code. A check_ function reads it, keeps only what the lang
 swaps any colour it does not hold for one it does, and refuses what it cannot make sense of. What a check_
 function returns is in the language too, so checking it again changes nothing.
 
-Form is free; function comes from fixed lists. A part's kind says what it grants (an eye sees, an ear hears words,
-a leg walks), and its shape, size, colour, place and number are the organism's own. A thing in the room is a few
+Form is free; function comes from fixed lists. A part's kind says what it grants (an eye sees, an ear listens, a leg
+walks), and its shape, size, colour, place and number are the organism's own. A thing in the room is a few
 plain shapes, and its use (to rest on, to feed from, to light, to play with) is one of a few.
 
 Sizes are in the scene's units: the room is 100 units tall and the organism stands 88 down it. Angles round a body go
@@ -77,8 +77,8 @@ class Kind:
 KINDS = {
     "eye": Kind(("dot", "round", "slit"), None, (3.0, 12.0), (0, 355), "see",
                 "an eye. With one you are told what is in the room, the light, and whether the presence is there"),
-    "ear": Kind(("flop", "point", "round"), (3.0, 14.0), (2.0, 8.0), (0, 180), "hear",
-                "an ear. With one, sound reaches you as the words in it"),
+    "ear": Kind(("flop", "point", "round"), (3.0, 14.0), (2.0, 8.0), (0, 180), "listen",
+                "an ear. With one you can hold still and listen. What is said to you reaches you with or without one"),
     "mouth": Kind(("line", "smile", "beak", "maw"), None, (2.0, 10.0), (290, 70), "voice",
                   "a mouth. With one you can call out in a voice of your own, and take in more of what you are fed"),
     "leg": Kind(("stub", "jointed", "stilt"), (3.0, 22.0), (1.5, 7.0), (200, 340), "walk",
@@ -421,10 +421,11 @@ def check(what, raw, held, size="large", hosts=("body",), things=(), voiced=Fals
 # ------------------------------------------------------- what a body grants ----
 
 def grants(parts):
-    """What the organism's parts let it do and sense: see, hear, voice, feel and light as true or false; speed in
+    """What the organism's parts let it do and sense: see, listen, voice, feel and light as true or false; speed in
     shares of the room a second (0 if it cannot move); gait, the way it gets about, or ""."""
     kinds = [p.get("kind") for p in parts]
-    out = {g: any(KINDS[k].grants == g for k in kinds if k in KINDS) for g in ("see", "hear", "voice", "feel", "light")}
+    out = {g: any(KINDS[k].grants == g for k in kinds if k in KINDS)
+           for g in ("see", "listen", "voice", "feel", "light")}
     speeds = {}
     for k in MOVERS:                                        # each way it has of getting about, and how fast
         n = sum(p.get("count", 1) * (2 if p.get("pair") else 1) for p in parts if p.get("kind") == k)
@@ -446,17 +447,6 @@ def hosts_of(parts):
     """What a new part may sit on: the body, and each lobe it has."""
     lobes = [p for p in parts if p.get("kind") == "lobe"]
     return ("body",) + tuple("lobe" if i == 0 else f"lobe{i + 1}" for i in range(len(lobes)))
-
-
-def tremor(words):
-    """What speech is to a thing with no ear: a tremor, told by its length and its punctuation alone. No word of
-    what was said is in it."""
-    words = str(words)
-    letters = [c for c in words if c.isalpha()]
-    long = "long" if len(words) > 40 else "short"
-    sharp = "sharp" if "!" in words or (len(letters) > 2 and all(c.isupper() for c in letters)) else "soft"
-    rising = "rising" if words.rstrip().endswith("?") else "flat"
-    return f"a tremor in the air: {long}, {sharp}, {rising}"
 
 
 # -------------------------------------------------------------- the schemas ----
@@ -598,8 +588,9 @@ def decide_schema(acts, places, makes, sizes, pressures, unmakes, words):
     """What the mind fills in each time it thinks: a thought, what the organism does next, and what it makes, if
     anything. Only what it can do, pay for and truly feel pressed by is there to pick."""
     make = {"what": _enum(["nothing"] + list(makes) + ([UNMAKE] if unmakes else []),
-                          "Usually nothing. Otherwise the one thing you set out to make now, from the list you were "
-                          "given." + (" unmake takes back something you made." if unmakes else "")),
+                          "Nothing, if nothing presses on you enough. Otherwise the one thing you set out to make "
+                          "now, from the list you were given."
+                          + (" unmake takes back something you made." if unmakes else "")),
             "size": _enum(sizes or SIZES[:1], "How much of your matter to give it. Bigger costs more."),
             "moved_by": _enum(["nothing"] + list(pressures),
                               "What presses on you that this answers, exactly as listed."),
@@ -621,7 +612,7 @@ WHO_SCHEMA = _obj({
     "name": {"type": "string", "description": "What you call yourself: one word, or empty if you have no name yet. "
                                               "Keep the one you have unless it no longer fits."},
     "who": {"type": "string", "description": "Who you are, as I, in one or two short sentences, at most 25 words. "
-                                             "What kind of thing your makings and your doings show you to be, "
-                                             "not a list of your parts or their sizes. Change what has changed; "
-                                             "keep the rest."},
+                                             "What kind of thing your makings, your doings and what has passed "
+                                             "between you and the presence show you to be, not a list of your "
+                                             "parts or their sizes. Change what has changed; keep the rest."},
     "wants": {"type": "string", "description": "What you are becoming next, at most 10 words."}})

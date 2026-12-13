@@ -274,7 +274,7 @@ class Game:
         elif m.thinking:
             state = f"{fg(THINK)}● {fg(DIM)}thinking"
         else:
-            state = f"{fg(GOOD)}● {fg(DIM)}{m.model}"
+            state = f"{fg(GOOD)}● {fg(DIM)}{m.model or 'ready'}"
         bars = f"{fg(DIM)}matter {bar(o.matter)}  {fg(DIM)}energy {bar(o.energy)}  {fg(DIM)}ease {bar(o.ease)}   "
         for right in (bars + state + " ", state + " ", ""):
             gap = self.cols - visible(left) - visible(right)
@@ -567,7 +567,7 @@ def run(o, the_mind, speed, mode, prefs=None, where=None):
 ABOUT_CLAUDE = {
     "": "Claude is its judgement, through your own login: it decides what the organism does and what it\n"
         "makes of itself. For that, what the organism is and what happens to it are sent to Anthropic.\n"
-        "What you type is sent only once it has made itself an ear. ./grow --no-mind turns Claude off.",
+        "So are the last things said between you, what you type included. ./grow --no-mind turns Claude off.",
     claude.SIGNED_OUT: "Claude is meant to be its judgement, but you are signed out. Without it the organism\n"
                        "grows by chance, and nothing is sent. To add it: claude auth login, then ./grow.",
     claude.NOT_FOUND: "Claude is meant to be its judgement, but Claude Code isn't installed. Without it the\n"
@@ -638,7 +638,8 @@ def main(argv=None):
         life.save(o, now)
     the_mind = mind.Mind(why_not=why_not, model=a.model, speed=a.speed)
     carried(the_mind)
-    journal.write("start", name=o.name, made=len(o.made), model=the_mind.one or mind.MODELS, thoughts_per_hour=mind.PER_HOUR,
+    journal.write("start", name=o.name, made=len(o.made),
+                  model=the_mind.one or mind.MODELS, thoughts_per_hour=mind.PER_HOUR,
                   makes_per_day=life.PER_DAY, mind=the_mind.state, why_no_mind=the_mind.reason, drawn_as=mode,
                   speed=a.speed, seed=o.seed, colours=o.colours)
     run(o, the_mind, a.speed, mode)

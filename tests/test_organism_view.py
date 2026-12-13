@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from PIL import Image, ImageChops  # noqa: E402
 
 from mypet import scene  # noqa: E402
-from organism import body, life, mind, room  # noqa: E402
+from organism import body, instinct, life, mind, room  # noqa: E402
 from organism import language as lang  # noqa: E402
 from organism import main as screen  # noqa: E402
 from organism.acts import Do  # noqa: E402
@@ -77,8 +77,10 @@ def hung(y, tall, x=0.8):
 
 def found(o, now, t, w, h, clear=0.0):
     """The picture, and the box in it of the organism's own body: what is gone from it when its body is not drawn.
-    Its shadow, the room and the little effects are in both pictures, so they are not in the box."""
-    im = room.frame(o, now, t, w, h, clear=clear)
+    Its shadow, the room and the little effects are in both pictures, so they are not in the box. The picture with
+    its body is drawn first, so that how far it reaches is measured from it, and last, so that what the frame keeps
+    of it (where a click is on it) is of that one."""
+    room.frame(o, now, t, w, h, clear=clear)
     real = body.draw
 
     def no_body(spec, pose, ppu, against=None):
@@ -87,6 +89,7 @@ def found(o, now, t, w, h, clear=0.0):
 
     with mock.patch.object(body, "draw", no_body):
         bare = room.frame(o, now, t, w, h, clear=clear)
+    im = room.frame(o, now, t, w, h, clear=clear)
     return im, ImageChops.difference(im, bare).getbbox()
 
 
@@ -220,7 +223,7 @@ class View(Home):
             else:
                 self.assertEqual(1.0, z)
 
-    def test_the_view_eases_to_a_new_zoom_and_does_not_jump(self):
+    def test_the_view_draws_back_at_once_and_eases_in_without_a_jump(self):
         w, h = 2400, 560
         o = life.Organism(now=NOON, seed=1)
         first = room.frame(o, NOON, 100.0, w, h)
@@ -229,28 +232,37 @@ class View(Home):
         for i in range(8):
             room.frame(o, NOON, 100.0 + i / 15, w, h)
         self.assertEqual(room.MOST, room.zoom(o, w, h))                    # and with nothing new it stays there
-        o.things = [hung(22, 12)]
-        want = room.aim(o, w, h)
+        o.things = [hung(22, 12)]                                          # it makes a thing high on its wall:
+        want = room.aim(o, w, h)                                           # the very next picture shows all of it
         self.assertLess(want, room.MOST - 1.0)
-        said, seen = [room.MOST], [room.MOST]
+        im = room.frame(o, NOON, 100.6, w, h)
+        self.assertEqual(want, room.zoom(o, w, h))
+        self.assertAlmostEqual(want, shown_zoom(im), delta=0.03)
+        o.things = []                                                      # the thing is unmade: it eases back in
+        said, seen = [want], [shown_zoom(im)]
         for i in range(1, int((room.EASE + 0.5) * 15)):
-            im = room.frame(o, NOON, 100.5 + i / 15, w, h)
+            im = room.frame(o, NOON, 101.0 + i / 15, w, h)
             said.append(room.zoom(o, w, h))
             seen.append(shown_zoom(im))
-        self.assertAlmostEqual(room.MOST, said[1], delta=0.03)             # it sets off slowly
-        self.assertEqual(want, said[-1])                                   # and gets there
+        self.assertAlmostEqual(want, said[1], delta=0.03)                  # it sets off slowly
+        self.assertEqual(room.MOST, said[-1])                              # and gets there
         self.assertGreater(len([z for z in said if want < z < room.MOST]), 15)
         for a, b, c, d in zip(said, said[1:], seen, seen[1:]):
-            self.assertLessEqual(b, a)
-            self.assertLess(a - b, 0.12, "the view jumped")
+            self.assertGreaterEqual(b, a)
+            self.assertLess(b - a, 0.12, "the view jumped")
             self.assertLess(abs(c - d), 0.15, "the picture jumped")
             self.assertAlmostEqual(b, d, delta=0.03)                       # each picture is closed in by what it says
-        o.things = []                                                      # the thing is unmade: it eases back in
+        o.things = [hung(22, 12)]
         room.frame(o, NOON, 110.0, w, h)
-        self.assertAlmostEqual(want, room.zoom(o, w, h), delta=0.01)
-        room.frame(o, NOON, 110.0 + room.EASE / 2, w, h)
-        self.assertAlmostEqual((want + room.MOST) / 2, room.zoom(o, w, h), delta=0.01)
-        room.frame(o, NOON, 110.0 + room.EASE, w, h)
+        o.things = []                                                      # the clock steps back part way through:
+        room.frame(o, NOON, 112.0, w, h)                                   # the view goes on from where it is
+        room.frame(o, NOON, 112.0 + room.EASE / 2, w, h)
+        mid = room.zoom(o, w, h)
+        self.assertTrue(want + 0.3 < mid < room.MOST - 0.3)
+        for t in (111.0, 111.0 + 1 / 15, 111.0 + 2 / 15):
+            room.frame(o, NOON, t, w, h)
+            self.assertAlmostEqual(mid, room.zoom(o, w, h), delta=0.05, msg="the view jumped")
+        room.frame(o, NOON, 111.0 + room.EASE, w, h)
         self.assertEqual(room.MOST, room.zoom(o, w, h))
         o.things = [hung(22, 12)]                                          # a picture of another size starts where
         room.frame(o, NOON, 120.0, w, h)                                   # it aims, part way through an ease or not
@@ -293,11 +305,14 @@ class View(Home):
         self.assertEqual(1.0, min(zooms))
         self.assertGreater(max(zooms), 2.0)
 
-    def test_every_pixel_of_the_art_is_one_size_however_far_it_is_closed_in(self):
-        for z in (1.0, 1.2, 1.5, 1.786, 2.0, 2.4):
-            for w, h in ((1500, 560), (2400, 1200), (489, 260), (800, 216), (120, 60)):
+    def test_a_pixel_of_the_art_is_the_size_it_is_in_the_whole_room_however_far_it_is_closed_in(self):
+        for w, h in ((1500, 560), (2400, 1200), (330, 260), (489, 260), (800, 216), (120, 60), (41, 23)):
+            whole = room._lens(w, h, 1.0)
+            for z in (1.0, 1.1, 1.2, 1.35, 1.5, 1.786, 2.0, 2.4):          # every zoom an ease goes through
                 n, sw, sh, tall = room._lens(w, h, z)
-                self.assertLessEqual(tall / 100, body.PIXEL)               # the body is never scaled up by itself
+                self.assertEqual(scene.pixel(h), n, f"{w}x{h} at {z}")     # one size of pixel all through an ease
+                self.assertGreaterEqual(tall, whole[3])                    # so it is never coarser than the whole room
+                self.assertLessEqual(tall / 100, body.PIXEL)               # the body is drawn as fine, not scaled up
                 self.assertGreaterEqual(tall, sh)
                 self.assertAlmostEqual(z, n * tall / h, delta=0.03 * z)
                 self.assertLessEqual(n * tall, max(h * z, n * sh))         # and never closed in further than asked
@@ -306,10 +321,10 @@ class View(Home):
         for w, h, now in ((1500, 560, NOON), (2400, 1200, NIGHT)):
             im = room.frame(o, now, 0.0, w, h)
             n = room._lens(w, h, room.zoom(o, w, h))[0]
-            self.assertGreater(n, scene.pixel(h))                          # closed in, its pixels are larger
-            small = im.resize((im.width // n, im.height // n), Image.Resampling.NEAREST)
+            self.assertGreater(n, 1)
+            whole = (0, 0, im.width // n * n, im.height // n * n)
+            small = im.crop(whole).resize((im.width // n, im.height // n), Image.Resampling.NEAREST)
             again = small.resize((small.width * n, small.height * n), Image.Resampling.NEAREST)
-            whole = (0, 0, again.width, again.height)
             self.assertIsNone(ImageChops.difference(im.crop(whole), again).getbbox())    # all of it is n by n blocks
 
     def test_what_it_was_measured_by_is_kept_and_a_making_measures_it_again(self):
@@ -323,14 +338,119 @@ class View(Home):
         self.assertLess(room.aim(o, 2400, 560), a)                         # it grew taller: the view draws back
         self.assertEqual(2, room.reach.cache_info().misses)
 
+    def test_how_high_it_comes_is_measured_in_the_air_on_its_wings_as_well(self):
+        o = theirs()
+        spec = o.spec()
+        room.reach.cache_clear()
+        self.addCleanup(room.reach.cache_clear)
+        with mock.patch.object(room, "PEAKS", ()):                         # leave out its bloom and its hop
+            up = room.reach(json.dumps(spec, sort_keys=True), "[]")[0]
+        flying = max(body.draw(spec, body.pose_for(spec, Do.WANDER, 1.0, c / 10, True, 1.0), 2.0)[1]["top"][1]
+                     for c in range(26))
+        standing = body.draw(spec, {}, 2.0)[1]["top"][1]
+        self.assertGreater(flying, standing + 4)
+        self.assertGreater(up, flying - room.AIR / 2)                      # AIR covers the rest of a wing beat
+
+    def test_reaching_further_than_was_measured_at_the_end_of_the_room_it_is_moved_in_for_the_moment(self):
+        spec = instinct.creature(12, parts=1)                              # a drop with a tentacle, at play
+        w, h, clear = 330, 260, 0.135
+        for x, face in ((lang.EDGE[0], 1), (lang.EDGE[1], -1)):
+            o = life.Organism(now=NOON, seed=1)
+            o.body, o.parts, o._grants = spec["body"], [dict(p, id=f"m{i}") for i, p in enumerate(spec["parts"])], None
+            o.x, o.face = x, face
+            o.act = life.Act(Do.USE, NOON - 3.0, 30.0, thing={"use": "play"})
+            room.frame(o, NOON, NOON, w, h, clear=clear)
+            self.assertNotEqual(0.0, o._moved, "the test is of a moment it reaches further than measured")
+            a, b = room.across(o, w, h, clear)                                 # as its body was drawn
+            self.assertTrue(0 <= a < b <= 1, f"at {x}: {a:.3f} to {b:.3f} of the picture")
+            self.assertTrue(a * w < room.head(o, w, h, clear)[0] < b * w)
+            quiet = room.frame(o, NOON, NOON, w, h, clear=clear)
+            o.flash = ("touch", NOON - 0.3)                                    # its effects are moved with it, and
+            ring = ImageChops.difference(room.frame(o, NOON, NOON, w, h, clear=clear), quiet).getbbox()
+            k = unit(o, w, h, clear)                                           # where it is said to be is moved too
+            self.assertAlmostEqual((ring[0] + ring[2]) / 2, room.where(o, w, h, clear)[0], delta=1.5 * k)
+
+    def test_cut_short_in_the_air_it_is_set_down_over_a_quarter_of_a_second(self):
+        w, h = 600, 260
+        for cut in ("touched", "sent elsewhere"):
+            o = theirs()
+            o.x, o.to, o.v = 0.3, 0.9, o.grants()["speed"]
+            o.act = life.Act(Do.WANDER, NOON, 30.0)
+            lifts = []
+            for i in range(20):
+                now = NOON + 1.0 + i / 15
+                if i == 5:
+                    if cut == "touched":
+                        o.to, o.v, o.act = None, 0.0, life.Act(Do.TOUCHED, now, 1.2)
+                    else:                                                  # off the other way: it slows to a stop
+                        o.v = 0.0
+                room.frame(o, now, now, w, h)
+                lifts.append(o._anchors["lift"])
+            said = f"{cut}: {[round(v, 1) for v in lifts]}"
+            self.assertGreater(min(lifts[:5]), 5.0, said)                  # it was in the air
+            self.assertGreater(lifts[5], 3.0, said)                        # not on the floor in the next frame
+            for a, b in zip(lifts[4:], lifts[5:]):
+                self.assertLess(a - b, room.SET_DOWN / 15 + 1.5, said)        # (and a wing beat)
+            self.assertTrue(lifts[5] > lifts[6] > lifts[7], said)          # it comes down
+            if cut == "touched":
+                self.assertLess(lifts[9], 0.15, said)                      # and is down in under a third of a second
+                                                                           # (to a pixel of the drawing)
+
+    def test_the_floor_its_stride_is_fitted_to_is_the_floor_it_is_drawn_crossing(self):
+        """The pose is told how many units of floor a share of its way across the room is, as the room draws it
+        (with its line drawn in from each end for its breadth): its centre goes that far, so its feet stay put."""
+        told, real = [], body.pose_for
+
+        def pose_for(*args, **kwargs):
+            told.extend(args[7:])                                          # (reach() tells it nothing)
+            return real(*args, **kwargs)
+        for w, h, clear in ((330, 260, 0.135), (650, 260, 0.125), (1500, 560, 0.0)):
+            o = theirs()
+            o.parts, o._grants = [p for p in o.parts if p["kind"] != "wing"], None     # it walks
+            o.x, o.to, o.v, o.act = 0.3, 0.9, o.grants()["speed"], life.Act(Do.WANDER, NOON, 30.0)
+            at = []
+            for x in (0.3, 0.3 + o.v / 15):                                # a frame apart at full speed
+                o.x = x
+                with mock.patch.object(body, "pose_for", pose_for):
+                    room.frame(o, NOON + 1.0, NOON + 1.0, w, h, clear=clear)
+                n, _, _, tall = room._lens(w, h, room.zoom(o, w, h, clear))
+                at.append(room.where(o, w, h, clear)[0] / (n * tall / 100))
+            self.assertEqual(0.0, o._moved)
+            self.assertAlmostEqual(1.0, (at[1] - at[0]) / (told[-1] * o.v / 15), delta=0.02, msg=f"{w}x{h}")
+
+    def test_a_short_thought_is_on_paper_however_far_it_is_closed_in(self):
+        w, h = 2400, 560
+        bubble = {"box": (0.46, 0.2, 0.54, 0.27), "to": (0.5, 0.6), "thought": True}
+        x0, y0, x1, y1 = round(0.47 * w), round(0.21 * h), round(0.53 * w), round(0.26 * h)
+        shares = []
+        for z in (1.0, room.MOST):
+            o = life.Organism(now=NOON, seed=1)
+            with mock.patch.object(room, "aim", lambda *a, **k: z):
+                im = room.frame(o, NOON, 0.0, w, h, bubble=bubble)
+            inside = im.crop((x0, y0, x1, y1))
+            off = ImageChops.difference(inside, Image.new("RGB", inside.size, scene.PAPER)).convert("L")
+            shares.append(off.histogram()[0] / (inside.width * inside.height))
+        self.assertGreater(shares[0], 0.8)
+        self.assertAlmostEqual(shares[0], shares[1], delta=0.05)           # its edge is no thicker closed in
+
+    def test_the_ring_of_a_sound_is_over_its_head(self):
+        w, h = 600, 260
+        for o in (theirs(), life.Organism(now=NOON, seed=1)):
+            o.flash = None
+            _, box = found(o, NOON, 0.0, w, h)
+            quiet = room.frame(o, NOON, 0.0, w, h)
+            o.flash = ("sound", NOON - 0.1)
+            ring = ImageChops.difference(room.frame(o, NOON, 0.0, w, h), quiet).getbbox()
+            self.assertLessEqual(ring[3], box[1], "the ring crosses its head")
+
 
 class Screen(Home):
-    def game(self, o, cols, rows, mode="kitty"):
+    def game(self, o, cols, rows, mode="kitty", log=False):
         patch = mock.patch.object(screen.term, "term_size", lambda fd: (cols, rows, cols * 14, rows * 28))
         patch.start()
         self.addCleanup(patch.stop)
         prefs = screen.Prefs(self.home)
-        prefs.d["panel"] = False                                           # the room has the whole window
+        prefs.d["panel"] = log                                             # without it the room has the whole window
         g = screen.Game(o, mind.Mind(why_not="turned off"), io.BytesIO(), None, mode, prefs=prefs, where=self.home)
         g.now = lambda: NOON + 1.0
         return g
@@ -356,10 +476,54 @@ class Screen(Home):
                 self.assertFalse(self.clicked(g, col), f"{mode}: a click beside it at column {col}")
             self.assertFalse(self.clicked(g, g.room + 2))
 
+    def test_with_the_log_beside_it_it_is_closed_in_and_none_of_it_is_past_the_side_at_either_end(self):
+        for cols, rows in ((120, 30), (150, 40)):
+            g = self.game(theirs(), cols, rows, log=True)
+            g.draw()
+            self.assertGreater(g.panel_w, 0)
+            w, h, clear = g.px_w, g.px_h, g.clear
+            self.assertGreaterEqual(room.zoom(g.o, w, h, clear), 1.35, f"{cols}x{rows}")
+            for x in lang.EDGE:
+                for face in (1, -1):
+                    for flying in (False, True):
+                        o = theirs()
+                        o.x, o.face = x, face
+                        o.act = life.Act(Do.WANDER if flying else Do.PULSE, NOON - 1.0, 30.0)
+                        speed = face * o.grants()["speed"]
+                        o.to, o.v = (lang.EDGE[1] if face > 0 else lang.EDGE[0], speed) if flying else (None, 0.0)
+                        o.motes = [{"x": x, "colour": "sky", "at": NOON - 5, "worth": 1.0}]
+                        said = f"{cols}x{rows} at {x} facing {face}{' flying' if flying else ''}"
+                        im, box = found(o, NOON, NOON, w, h, clear)
+                        self.assertTrue(0 < box[0] and box[2] < w, f"{said}: {box} of {w}")
+                        a, b = room.across(o, w, h, clear)                 # what a click is on agrees with it
+                        k = unit(o, w, h, clear)
+                        self.assertAlmostEqual(box[0] / w, a, delta=k / w, msg=said)
+                        self.assertAlmostEqual(box[2] / w, b, delta=k / w, msg=said)
+                        self.assertTrue(box[0] < room.head(o, w, h, clear)[0] < box[2], said)
+                        fed = o.motes.pop()                                # what it was fed lies under it
+                        mote = ImageChops.difference(im, room.frame(o, NOON, NOON, w, h, clear=clear)).getbbox()
+                        o.motes.append(fed)
+                        under = room.where(o, w, h, clear)[0]
+                        self.assertAlmostEqual((mote[0] + mote[2]) / 2, under, delta=k, msg=said)
+
+    def test_a_click_on_the_tip_of_its_wing_touches_it(self):
+        o = theirs()
+        g = self.game(o, 150, 40)
+        g.draw(), g.draw()
+        _, box = found(o, g.now(), g.now(), g.px_w, g.px_h, g.clear)
+        left, right = box[0] / g.px_w * g.room, box[2] / g.px_w * g.room
+        k = unit(o, g.px_w, g.px_h, g.clear)
+        made = (o.body["w"] + 2) * k / g.px_w * g.room                     # the width it was made, in columns
+        self.assertGreater(right - left, made + 6)                         # its wings and tail reach well past it
+        for col in (int(left), int(right)):
+            self.assertTrue(self.clicked(g, col), f"a click at column {col} of {left:.1f}-{right:.1f}")
+        self.assertFalse(self.clicked(g, int(left) - 3))
+        self.assertFalse(self.clicked(g, int(right) + 3))
+
     def test_a_click_on_the_edge_of_a_wide_one_touches_it(self):
         o = life.Organism(now=NOON, seed=1)
         o.body = lang.check_body({"form": "block", "w": 32, "h": 12}, HELD, "medium")
-        g = self.game(o, 110, 30)
+        g = self.game(o, 100, 30)
         g.draw(), g.draw()
         z = room.zoom(o, g.px_w, g.px_h, g.clear)
         self.assertGreater(z, 1.2)

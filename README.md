@@ -114,28 +114,29 @@ something only every few minutes. The organism is new:
 | `q` | Save and leave; it rests and gathers matter while you are away |
 
 Claude is its judgement. Claude is told what the organism is as it has made itself, what it senses, what just happened,
-and what it could make and pay for now. It decides what the organism does next and whether it makes something, and then
-writes the making down. The model fits the job: Haiku for what to do next, Sonnet for a making, Opus when it is asked
-who it is and what it wants to become. `--model` gives one model all of it. The game decides what cannot be argued with:
-what things cost, what its body lets it sense and do, and how often it may make. Chance decides how each one begins:
-which colours of matter it holds, what comes cheaply to it, and how it leans. What it writes down is plain data, checked
-by code and never run.
+what has been said between you, and what it could make and pay for now. It decides what the organism does next and
+whether it makes something, and then writes the making down. The model fits the job: Haiku decides what to do and
+whether to make something, Sonnet writes a making down, Opus says who it is and what it wants to become. `--model`
+gives one model all of it. The game decides what cannot be argued with: what things cost, what its body lets it sense
+and do, and how often it may make. Chance decides how each one begins: which colours of matter it holds, what comes
+cheaply to it, and how it leans. What it writes down is plain data, checked by code and never run.
 
-It senses only through what it has made. With no eye, it is not told whether you are there. With no ear, what you type
-reaches it as a tremor: long or short, sharp or soft, rising or flat. Being deaf to you then presses on it until it
-makes one.
+It senses only through what it has made. With no eye, it is not told whether you are there. What you type always
+reaches it, ear or not: an ear only lets it choose to hold still and listen.
 
 **What leaves your machine.** Each call sends Anthropic the organism's own prompt: what it has made and, when it
-decides what to do next, how it is and the last half hour of what happened to it. No word you type is in any of that
-until the organism has made itself an ear. After that, what you say is sent as part of what happened, for up to 30
-minutes. What the organism then writes about its own makings may echo your words, and that is sent again with later
-calls. Calls count against your Claude usage. It makes at most 60 an hour; `MY_ORGANISM_THOUGHTS_PER_HOUR` sets that
-number.
+decides what to do next, how it is and the last half hour of what happened to it. **What you type is in every call**
+(deciding, writing a making down, and saying who it is), ear or not, while it is among the newest 12 lines said
+between you: your lines, up to 200 characters each, and the thoughts it had back, however long ago they were said.
+What the organism then writes about its own makings may echo your words, and that is sent again with later calls.
+Calls count against your Claude usage. It makes at most 60 an hour; `MY_ORGANISM_THOUGHTS_PER_HOUR` sets that number.
+The limit counts calls, not their cost: a call to Sonnet or Opus uses more of your usage than one to Haiku, by an
+amount not yet measured here.
 
 **What stays.** The organism lives in `~/.my-organism/`, apart from the dog, with its own journal of everything that
 happens. The journal keeps its 14 newest daily files, and older ones are removed when the game starts. What you type
-is in that journal whether or not the organism has an ear. Once it has an ear, the last things you said are also kept
-in its save file. Only your user account can read it.
+is in that journal, and again in every prompt it logs while it is among the newest 12 lines. The last 24 lines said
+between you are also kept in its save file and its backup. Only your user account can read them.
 
 ## Read more
 

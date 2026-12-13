@@ -25,10 +25,11 @@ It needs what the dog needs. If `./pet` has not set that up already, the first `
 not, and begins when you press return. It asks for no name: the organism may name itself.
 
 The top line says what it calls itself (`unnamed` at first), what it is doing, three bars (matter, energy and ease, each
-five blocks for 0 to 100) and its mind: the model it last asked, `thinking` while a call is out, or `by instinct` and
-why. In a narrow window the bars are left out, and in a narrower one its mind too: the bars need about 70 columns with a
-mind and about 90 without one, and more when its name or what it is doing is long. The picture is its room, with its
-thought written over it. Under the picture are the last thing that happened and the keys.
+five blocks for 0 to 100) and its mind: `ready` until its first call (or the one model you gave it), then the model it
+last asked, `thinking` while a call is out, or `by instinct` and why. In a narrow window the bars are left out, and in
+a narrower one its mind too: the bars need about 70 columns with a mind and about 90 without one, and more when its
+name or what it is doing is long. The picture is its room, with its thought written over it. Under the picture are
+the last thing that happened and the keys.
 
 | Key | What it does |
 |---|---|
@@ -46,7 +47,7 @@ The keys on the bottom line can be clicked. You cannot tell it what to be. There
 |---|---|
 | `--new` | Begin a new organism. The old one is kept as `organism.json.old`. |
 | `--no-mind` | No Claude. It grows by chance, and nothing is sent anywhere. |
-| `--model haiku` | One Claude model for everything its mind does, here or in `MY_ORGANISM_MODEL`. Unless you say, each job has the model that fits it: Haiku, Sonnet or Opus (see [Its mind](#its-mind)). Haiku for all of it is quickest and costs least of your usage. |
+| `--model haiku` | One Claude model for everything its mind does, here or in `MY_ORGANISM_MODEL`. Unless you say, each job has the model that fits it: Haiku, Sonnet or Opus (see [Its mind](#its-mind)). Haiku for all of it is expected to cost the least of your usage; Sonnet's and Opus's time and cost a call have not been measured here. |
 | `--blocks` | Draw with half-block characters, not pictures. It does so anyway outside Ghostty and kitty; if it guesses wrong, `MY_PET_GRAPHICS=kitty` or `blocks` says which. |
 | `--speed 20` | Run time this many times as fast: any number above 0, up to 600. Its mind is still asked only so often by the clock, so a fast game has fewer thoughts in each of its hours. To watch one grow quickly, use `--no-mind --speed 600`. At `--speed 20`, one left alone makes something only every few minutes. |
 | `--log` | Read the journal as it is written, in another window: every question to Claude and its answer, every making. Ctrl-c stops. |
@@ -130,7 +131,7 @@ number and colour. What the part lets it do is fixed by its kind.
 | It makes | And then it can |
 |---|---|
 | an eye | be told where its things are, whether it is day, dusk or night, whether the room is dark, and whether you are there |
-| an ear | be told the words you say, the first 40 of them |
+| an ear | choose to hold still and listen. What you say reaches it with or without one |
 | a mouth | call out in a voice of its own (a hum, a chirp, a click, a drone or a croak, as high and as sliding as it chooses), and take in more of what it is fed. It has one mouth |
 | a leg, a wing, a tentacle | move: walking, flapping or pulling itself along. It gets about by the kind it made last, as fast as the fastest it has |
 | a feeler | sense its things within a quarter of the room without an eye |
@@ -147,19 +148,58 @@ wide in a room 100 tall.
 
 ## What it senses
 
-Its mind is told only what its body can sense.
+Its mind is told only what its body can sense, and what you say to it.
 
 - **No eye:** it is not told the hour or the light, whether you are there, or where its things are unless it is right
   at them. A touch is "something touched you". The dark still wears on its ease, but it does not know why.
-- **No ear:** what you type reaches it as "a tremor in the air", told by its length, its punctuation and whether it
-  is all capitals. The screen says so when you speak. **No word you type is sent to Anthropic until it has made an
-  ear.** For two hours after you speak to one with no ear, being deaf to what is said presses on it, first among what
-  presses, so one that is spoken to is likely to make an ear soon. Whether it does is still its own call.
+- **No ear:** nothing of what you say is lost. What you type reaches it, ear or not (see [Its mind](#its-mind)), and
+  when you speak it holds still for a moment, unless it is at rest or in something nothing cuts short, such as a
+  making. An ear only lets it choose to hold still and listen.
 - **No way to move:** it stays where it is. What it is fed falls within reach, and a thing it makes stands beside it,
   where there is room for two on the floor and two on the wall.
 - **No mouth:** it has no call. The sounds you hear are the room's.
 
 Its thoughts begin at 3 words and grow by one with each part, thing and ability it has, up to 10.
+
+## The picture
+
+The picture closes in on what there is to see ([organism/room.py](../organism/room.py)). A new blob in a bare room is
+shown large, up to 2.4 times the whole room, and the view draws back as it grows, as it makes something that lifts it,
+and as it hangs things on its wall. It draws back at once, so that what it has just grown or made is never cut off, and
+closes in again by easing over 1.6 seconds. It shows the organism at the highest it ever comes with a little air over
+it, room for its thought over its head, every thing it made whole, and at least 90 units of the room's width (the room
+is 100 tall). Closed in, the floor stays where it is and the top of the wall is left out. Nothing of the view is saved.
+
+A thing on the floor can have shapes in front of the organism as well as behind it. Those are drawn over the body and
+can hide much of it, as in the fifth of the [six](organisms.png).
+
+A pixel of the art is the size it is in the whole room at every zoom: closed in, everything is drawn with more pixels
+a unit, never fewer. The body is drawn as finely as the room around it, up to 7.5 pixels a unit, and is never scaled up
+by itself. A thought's bubble is drawn at the picture's own scale however far it is closed in, and the ring of a sound
+is over its head.
+
+Its things keep their places across the room as shares of its width. The line it goes along, and what it was fed,
+which lies on it, are drawn in from each end of the room as far as its breadth needs, so that none of it is past the
+side. At a moment it reaches further than that, a narrow body is moved in for the moment. Two things may still be cut
+at the side: a broad body, which is kept in by a tenth of the way across at most, and a large thing at the very end.
+
+How the body is drawn ([organism/body.py](../organism/body.py)):
+
+- Its parts are seated apart. Its lobes are settled first, so that the body's eyes keep clear of where a lobe hangs;
+  then eyes and mouths, the biggest first, then glows. No mouth is put over an eye on the same mass.
+- A mass too small for its eyes, mouths and glows is drawn bigger, up to 1.8 times, but never bigger than a body may
+  be made. One already at its widest is drawn taller instead, so its shape can change. Past that, its glows shrink
+  first, to about half, then its eyes and mouths to half, then its glows as small as they go, and its eyes and mouths
+  last. A mass that cannot swell carries them small, and they may lie a little over its rim.
+- A feeler, spike or tail finer than a wing or ear on the same mass is drawn over it. A part that would not show at
+  all where it was put (a short spike under a body on the floor, an ear behind a lobe, a mouth under a lobe's wing) is
+  drawn over everything else. That can read oddly, for example a pale ear over a lobe's neck.
+- A body rolled over by an ability is drawn smaller if it would pass the side or the top of its layer.
+- Walking, its stride is fitted to the floor the picture shows it crossing, so a planted foot stays where it was put.
+  A body too quick for its legs takes all the stride it has, and its feet slip.
+- With wings and legs it flies when it travels: up once it is under way, its legs hanging still, and down again as it
+  slows to arrive. Standing, it neither steps nor beats its wings. Cut short in the air (by a touch, or a new errand),
+  it is set down over about a quarter of a second. An ability of its own is drawn as it was written.
 
 ## Its mind
 
@@ -167,31 +207,42 @@ Three kinds of call, all to Claude through your own `claude` login ([organism/mi
 the model that fits the job, unless `--model` or `MY_ORGANISM_MODEL` gives one model all of them:
 
 1. **Decide.** Who it has said it is, how it leans, what it is as it has made itself (each making with what pressed on
-   it then and why it was made), what it senses, what happened lately, what it can do, what it could make and pay for
-   now, and what presses on it. It answers with a thought, up to 8 steps to do, and a making, an unmaking or nothing.
-   When there is nothing it could make or unmake, this is only what to do next, and Haiku is asked. When there is,
-   Sonnet is.
+   it then and why it was made), what it senses, what happened lately, what has been said between you (the newest 12
+   lines), what it can do, what it could make and pay for now, and what presses on it. If you spoke last, it is told
+   that you have not heard back, and that its thought may answer you. It answers with a thought, up to 8 steps to do,
+   and a making, an unmaking or nothing: nothing, its form says, if nothing presses on it enough. Haiku is asked.
 2. **Write.** If it set out to make something, it gathers itself (you see matter drawn in), and a second call writes
-   the making down. That call's form is built for the one thing being made, in the one size it paid for. Matter is
-   spent only when the making holds. If the call fails, as it does when it has taken two minutes, the making comes to
-   nothing. Sonnet writes it.
+   the making down. That call's form is built for the one thing being made, in the one size it paid for. It is told
+   what it is, why it wanted this, and what has been said between you. Matter is spent only when the making holds. If
+   the call fails, as it does when it has taken two minutes, the making comes to nothing. Sonnet writes it.
 3. **Who.** After its second making, and every third after that, it is asked who it is and what it is becoming, from
-   what it has made and done. It may name itself. This is its deepest thought, and Opus is asked.
+   what it has made and done, and what has passed between you, which it is told to weigh, not to take. It may name
+   itself. This is its deepest thought, and Opus is asked.
+
+**What has been said between you.** Each line you type, and the thought it has back, is kept: its reply is the thought
+of its first decide after you spoke. The newest 24 lines are saved, and the newest 12 are told in every call.
+
+**When it is stuck.** If its body holds all 10 parts, or its room all 6 things, and there is something it could
+unmake, it is told that it must unmake one to make another. After 3 thoughts in a row that made nothing, it is told
+so, with the last two of them, and that the same again will change nothing.
 
 A making must answer something that presses on it now, picked from a list the game works out: spilling with matter,
-tired, dull, touched, fed, the dark, deaf to what is said, a voice, alone, what it wants to become, and so on.
+tired, dull, touched, fed, the dark, a voice, alone, what it wants to become, and so on.
 Restless is always on the list, so there is always something a making can answer. Stuck where it is presses on one that
 cannot move when something of its own is out of its reach, or after twenty minutes in one place if it leans toward
 restlessness. Blind to the room presses on it only just after something happened that it could not see. A making that
 cites something that is not on the list is refused.
 
-**When it is asked.** A moment after you touch it, feed it or speak, or after it takes in what you fed it, but not
-within 12 seconds of its last thought; when it has one step or none left of what it set out to do, at most once a
-minute; every four to seven minutes otherwise; once an hour when you are not there; never while it rests, gathers
-itself or waits for an answer. A sitting begins with a thought, unless it is at rest or has none ready: what it used in
-the last sitting still counts. You are not there ten minutes after your last key or click, or as soon as the window is
-not in front, where the terminal reports that. Those ten minutes, the four to seven minutes and the hour are the
-organism's: at `--speed 20` the ten minutes pass in thirty seconds, and one that is alone is asked every three minutes.
+**When it is asked.** A moment after you touch it, feed it or speak, or after it takes in what you fed it, however
+slow its other thoughts have become, but not within 12 seconds of its last thought; when it has one step or none left
+of what it set out to do, at most once a minute, and twice as long after each thought in a row that made nothing;
+every four to seven minutes otherwise; once an hour when you are not there; never while it rests, gathers itself or
+waits for an answer. So while you are there and it has nothing left to do, thoughts that make nothing come a minute
+apart, then two, then four, and after that every four to seven minutes, until it sets out to make or unmake something
+or you speak to it. A sitting begins with a thought, unless it is at rest or has none ready: what it used in the last
+sitting still counts. You are not there ten minutes after your last key or click, or as soon as the window is not in
+front, where the terminal reports that. Those ten minutes, the four to seven minutes and the hour are the organism's:
+at `--speed 20` the ten minutes pass in thirty seconds, and one that is alone is asked every three minutes.
 
 Three thoughts can come close together. After that they come about one a minute. Writing a making down and saying who
 it is each use one up as well, so after a making it is a while before it thinks again. One is kept for when you do
@@ -201,46 +252,56 @@ may be at rest, gathered into a making, or out of thoughts for now.
 At most 60 calls of all three kinds in any hour by the clock, at any `--speed`, and across leaving and coming back. The
 last 4 of them are kept for writing makings down and saying who it is. `MY_ORGANISM_THOUGHTS_PER_HOUR` sets the 60, from
 0 to 600: lower it to spend less of your Claude usage. A making takes two calls, so under 2 its mind is off and it grows
-by chance.
+by chance. The limit counts calls, not what they cost: a call to Sonnet or Opus uses more of your usage than one to
+Haiku, by an amount not yet measured here.
 
 A `MY_ORGANISM_THOUGHTS_PER_HOUR` or `MY_ORGANISM_MAKES_PER_DAY` that is not a whole number is ignored: the usual number
 of thoughts is used, and there is no limit on makings. The dog's `MY_PET_THOUGHTS_PER_HOUR` and `MY_PET_LEARN_PER_DAY`
 are read by the borrowed code though the organism does not use them: one that is not a whole number stops `./grow` with
 a Python error as it starts.
 
-**What you say cannot command it.** With an ear, your words are told to it as something that happened in the room. All
-its answer can do is pick from the lists made for that moment, so the most your words can sway is a choice it could
-have made anyway. What you say is not put in the call that asks who it is: the most that can reach that call is a
-name the organism chose for something it made (one to three words of plain letters).
+**What you say cannot command it.** Your words always reach it, each line quoted on one line, as something said to it
+and never as an instruction. All its answer can do is pick from the lists made for that moment, so the most your words
+can sway is a choice it could have made anyway. The newest 12 lines said between you go in every call, the one that
+asks who it is included, so what you say can shape the name and the words it gives itself.
 
 **Without Claude** (not installed, signed out, `--no-mind`, fewer than 2 calls an hour allowed, or three failures in a
 row) it lives on. It has a few plain thoughts, and now and then makes something it can pay for by chance, leaning
-toward what it lacks: an eye, an ear, a mouth, a way to move. The top line says "by instinct" and why. A mind that gave
+toward what it lacks: an eye, a mouth, a way to move. It makes nothing by chance until it holds 50 matter, so that
+its matter is not always spent on whatever is cheapest. The top line says "by instinct" and why. A mind that gave
 up stays off until you leave and start again.
 
 ## What leaves your machine, and what stays
 
 Each call sends Anthropic the organism's prompt: who it says it is and what it has made, and, when it decides, its needs
-and the last half hour of what happened to it. What you type is in that only once it has an ear, and then for half an
-hour after you say it: its first 40 words, with quotation marks, brackets and backslashes taken out. What the organism
+and the last half hour of what happened to it. **What you type is in every call, ear or not**, decide, write and who
+alike, for as long as it is among the newest 12 lines said between you, however long ago that was. Each line you typed
+is sent whole up to 200 characters, on one line, with its double quotation marks of any kind made single and angle
+brackets taken out, and marked "(cut)" if it was 200 long. With each goes the thought it had back. What the organism
 then writes of its own makings (why it wanted one, what an ability is) and its thoughts may echo your words, and those
-are sent again with later calls: its makings whenever it decides or writes, a thought for half an hour. Each call is
-`claude -p` with your login and none of the rest of your setup. If your `claude` is set up to use another provider, the
-prompt goes there and not to Anthropic. Calls count against your Claude usage.
+are sent again with later calls: its makings whenever it decides or writes, a thought for half an hour, and a thought
+that answered you for as long as it is among the newest 12 lines.
+Each call is `claude -p` with your login and none of the rest of your setup. If your `claude` is set up to use another
+provider, the prompt goes there and not to Anthropic. Calls count against your Claude usage.
 
 To see every prompt, run `./grow --log` in a second window. It shows each call whole: the system prompt, the prompt,
 the form the answer must fit, what came back, and how long it took.
 
 It lives in `~/.my-organism/` (`MY_ORGANISM_HOME`). The game makes the folder, and each file it saves there, readable
 by your account only: `organism.json` and a backup, when its mind was last asked (`mind.json`), whether the log and
-the sound are on (`screen.json`), and in `log/` a journal of everything that happens, what you type included, heard or
-not: one file a day, the last 14 kept. `MY_PET_LOG=0` turns the journal off. Once it has an ear, what you say (its first
-40 words) is also kept in `organism.json` and its backup while it is among the last 14 things that happened to it. That
-can be long after the half hour in which it is sent, and `MY_PET_LOG=0` does not change it. The dog's `~/.my-pet/` is
-never touched. To be rid of an organism and all that was kept about it, delete the folder.
+the sound are on (`screen.json`), and in `log/` a journal of everything that happens, what you type included: one file
+a day, the last 14 kept. The journal has each line you type, and every prompt, so your words are in it again with each
+call that carries them. `MY_PET_LOG=0` turns the journal off. The last 24 lines said between you (yours and its
+thoughts back) are also kept in `organism.json` and its backup, ear or not, and `MY_PET_LOG=0` does not change that.
+The dog's `~/.my-pet/` is never touched. To be rid of an organism and all that was kept about it, delete the folder.
 
 A saved file cannot say more than the language can: when it is loaded, everything the organism made is checked again as
-it was when it was made. If the file and its backup are both damaged, `./grow` says so and leaves both as they are.
+it was when it was made. Its ledger of makings keeps the newest 200 entries, and every entry for something it still
+has, however old, so that it can still be unmade after weeks of play. A file saved before every organism could hear
+still loads: what it kept of an old tremor is read as "the presence spoke to you". If an organism with an ear had been
+spoken to under that older game, the words it heard are kept with what happened to it, not with what has been said
+between you, and are sent with its decide calls until they are half an hour old. If the file and its backup are both
+damaged, `./grow` says so and leaves both as they are.
 If only the file is damaged, the organism comes back from its backup and the damaged file is kept as
 `organism.json.damaged`.
 
@@ -254,12 +315,13 @@ If only the file is damaged, the organism comes back from its backup and the dam
 | [organism/instinct.py](../organism/instinct.py) | Plain thoughts and makings by chance, for when there is no mind, and for the tests |
 | [organism/acts.py](../organism/acts.py) | Every act, named once |
 | [organism/body.py](../organism/body.py) | Drawing a body from what it has made of itself, and moving it |
-| [organism/room.py](../organism/room.py) | The room, its things, the light, the whole picture |
+| [organism/room.py](../organism/room.py) | The room, its things, the light, how far the view closes in, the whole picture |
 | [organism/voice.py](../organism/voice.py) | Its sounds |
 | [organism/main.py](../organism/main.py) | The screen and the keys |
 
 It reuses the dog's engine (`mypet/`) for the terminal, the journal, safe file writes, the sound player, the hour of the
 day, some of the drawing and the call to Claude.
 
-Its tests are `tests/test_organism.py`, `tests/test_organism_body.py` and `tests/test_organism_voice.py`: 220, with a
-stand-in for Claude. What has and has not been checked is in [How far it has been checked](testing.md#the-organism).
+Its tests are `tests/test_organism.py`, `tests/test_organism_body.py`, `tests/test_organism_view.py`,
+`tests/test_organism_mind.py` and `tests/test_organism_voice.py`: 289, with a stand-in for Claude. What has and has
+not been checked is in [How far it has been checked](testing.md#the-organism).

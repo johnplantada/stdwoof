@@ -12,6 +12,7 @@ in which each pixel says what it is made of and how near it is, and paint() colo
 colours the dog.
 """
 
+import copy
 import json
 import math
 import random
@@ -26,13 +27,14 @@ from .acts import MOVING, Do
 
 LAYER_W, LAYER_H = 128, 104      # the layer the creature is drawn in, in units
 ORIGIN_X, ORIGIN_Y = 64, 84      # its centre line, and the floor line, in the layer (units from left, top)
-PIXEL = 3.0                      # at most this many pixels a unit: past it the picture is scaled up crisply
+PIXEL = 7.5                      # at most this many pixels a unit: past it the picture is scaled up crisply
+                                 # (the room closed in as far as it goes is drawn at 7.2: room._lens)
 FIT = (50.0, 64.0)               # how far to each side of its centre line, and how tall, a plain body may be
 BARE = ((204, 200, 192), (148, 142, 134))        # the wall and floor of a room nothing has painted (as room.py)
 HOVER = 6.0                      # how far off the floor wings hold a body with no legs, or carry one that has
 SWELL = 1.8                      # the most a mass is drawn bigger than it was made, to carry what sits on it
 MOST = lang.BODY_MOST["large"]   # nor is a body drawn wider or taller than one may be made (nor a lobe)
-ROOM = 250.0                     # about how many units of floor the room is across (room.py): what a speed is of
+ROOM = 250.0                     # the floor a pose takes its room to be across if it is not told: a wide one's
 STRIDES = (1.0, 2.6)             # the fewest and most steps a second a leg takes: more would not read as a walk
 LEAN = 12.0                      # the furthest a lean throws the top of a body, in units
 N = 48                           # points round the outline of a mass
@@ -233,15 +235,16 @@ class Look:
         for q in self.parts:
             q["on"] = q["on"] if q.get("on") in self.lobes and q["kind"] != "lobe" else "body"
             on[q["on"]].append(q)
-        w, h = max(2.0, b["w"] * scale), max(2.0, b["h"] * scale)
-        self.w, self.h = _settle(on["body"], w, h, self.shape, most, (MOST[0] * scale, MOST[1] * scale))
-        self.swell = max(self.w / w, self.h / h)               # the most any of its masses has swollen
-        self.back = max(1.0, min(2.4, 0.14 * self.w))          # how far over a far twin is drawn
-        for name, q in self.lobes.items():
+        self.swell = 1.0                                       # the most any of its masses has swollen
+        for name, q in self.lobes.items():                     # its lobes first: the body makes room for them
             full = (lang.KINDS["lobe"].wide[1] * scale, lang.KINDS["lobe"].long[1] * scale)
             wide, long = _settle(on[name], q["wide"], q["long"], _outline(q["style"]), most, full)
-            self.swell = max(self.swell, wide / q["wide"], long / q["long"])
+            self.swell = max(self.swell, wide / q["wide"])
             q.update(wide=wide, long=long)
+        w, h = max(2.0, b["w"] * scale), max(2.0, b["h"] * scale)
+        self.w, self.h = _settle(on["body"], w, h, self.shape, most, (MOST[0] * scale, MOST[1] * scale))
+        self.swell = max(self.swell, self.w / w)
+        self.back = max(1.0, min(2.4, 0.14 * self.w))          # how far over a far twin is drawn
         hosts = {"body": Mass(0.0, self.h / 2, self.w / 2, self.h / 2, self.shape)}
         hosts.update({name: Mass(0.0, 0.0, q["wide"] / 2, q["long"] / 2, _outline(q["style"]))
                       for name, q in self.lobes.items()})
@@ -254,13 +257,20 @@ class Look:
         grants = lang.grants(self.parts)
         self.gait, self.eyes = grants["gait"], grants["see"]
         self.legs = max([q["long"] for q in self.parts if q["kind"] == "leg"] + [0.0])     # its longest legs
+        # With wings and no legs under its body, it is held in the air.
+        self.aloft = self.gait == "flap" and not any(q["kind"] == "leg" and q["on"] == "body" for q in self.parts)
         self.ride = self._ride(hosts["body"])
-        # A walk: how far a foot goes to each side of where it hangs, and how many strides a second cover the
-        # ground it crosses at full speed (the room cannot be asked how wide it is: ROOM is about right).
-        self.far = grants["speed"] * ROOM
+        # A walk: how much of the floor it crosses in a second at full speed, and how far a foot goes to each
+        # side of where it hangs. (How many strides a second that takes is for the pose: it is told the floor.)
+        self.speed = grants["speed"]
         self.stride = min(0.5 * self.legs, 6.0)
-        self.strides = max(STRIDES[0], min(STRIDES[1], self.far / (4 * self.stride))) if self.stride else 0.0
+        self.colours(b, against)
+        rng = random.Random(self.seed)
+        self.spots = [(rng.uniform(-0.75, 0.75), rng.uniform(-0.3, 0.8), rng.uniform(0.12, 0.26)) for _ in range(7)]
+        self.speckle = [(rng.uniform(-0.9, 0.9), rng.uniform(-0.5, 0.9)) for _ in range(30)]
 
+    def colours(self, b, against):
+        """Its colours as they show against a room (against: its wall and floor). Nothing else of it is the room's."""
         wall, floor = against
         self.name = b["skin"]
         self.skin = _apart(lang.rgb(b["skin"]), ((wall, 0.18), (floor, 0.12)))
@@ -269,21 +279,17 @@ class Look:
         # One dark line goes round all of it: a dark shade of its skin, or of a part of it that is darker still.
         made = [self.skin] + [lang.rgb(q["colour"]) for q in self.parts if q["colour"] != self.name]
         self.outline = _mix(min(made, key=_lum), (14, 9, 24), 0.74)
-        rng = random.Random(self.seed)
-        self.spots = [(rng.uniform(-0.75, 0.75), rng.uniform(-0.3, 0.8), rng.uniform(0.12, 0.26)) for _ in range(7)]
-        self.speckle = [(rng.uniform(-0.9, 0.9), rng.uniform(-0.5, 0.9)) for _ in range(30)]
 
     def _ride(self, stood):
         """How high off the floor the body is held: by its legs if it has them, else in the air by its wings
-        (aloft), else over half the way up the tentacles that hang under it (the rest of them lies on the
-        floor)."""
+        if it is aloft, else over half the way up the tentacles that hang under it (the rest of them lies on
+        the floor)."""
         need = {"leg": [], "tentacle": []}
         for q in self.parts:
             if q["kind"] in need and q["on"] == "body":
                 for angle in q["fans"]:
                     down = 0.94 if q["kind"] == "leg" else 0.55 * max(0.0, -math.sin(math.radians(angle)))
                     need[q["kind"]].append(q["long"] * down - stood.rim(angle, 0.12)[1])
-        self.aloft = self.gait == "flap" and not need["leg"]
         if need["leg"]:
             return max(0.0, max(need["leg"]))
         if self.aloft:
@@ -313,17 +319,16 @@ def _settle(on, w, h, shape, most, full):
     "at" and "fans"), and its round parts are given places inside its outline and clear of one another ("seats").
     A mass too small for them is drawn bigger, a tenth at a time, by as little as carries them: no more than
     most times what it was made, nor wider or taller than full. How wide and tall it is drawn is returned. Past
-    that they are made smaller instead, the biggest first, so that a small one stays what it was; if none can
-    be, they are left lying on one another."""
+    that they are made smaller instead, each by the same share, so that a big eye stays bigger than a spot. Its
+    glows take the loss first, down to half; then its eyes and mouths, to half; only then are its glows as
+    small as may be, and its eyes and mouths last. If none can be smaller, they are left lying on one another."""
     limbs = [(q, q["at"]) for q in on if q["kind"] not in ROUND]
     rounds = [(q, q["wide"], q["fan"]) for q in on if q["kind"] in ROUND]
-    k, top, most = 1.0, 1e9, max(1.0, most)            # top: the widest a round part may be, once they must shrink
+    k, less, most = 1.0, 0, max(1.0, most)             # less: how many times its round parts have been made smaller
     ends = (max(w, min(w * most, full[0])), max(h, min(h * most, full[1])))       # as big as it may be drawn
-    grid, depth = max(0.35, min(0.8, min(w, h) / 22)), {}      # places are tried on a grid this fine, at first
+    grid = max(0.35, min(0.8, min(w, h) / 22))         # places are tried on a grid this fine, at first
     while True:
         wide, tall = min(w * k, ends[0]), min(h * k, ends[1])
-        if wide / w != tall / h:                       # it has stopped swelling one way: its shape is another
-            depth = {}
         host = Mass(0.0, 0.0, wide / 2, tall / 2, shape)
         _spread(limbs, host)
         for q, _ in limbs:
@@ -332,24 +337,25 @@ def _settle(on, w, h, shape, most, full):
             # An eye, a mouth or a glow is no wider than most of the way across its host at its biggest; one of
             # a pair takes the room of two. Its copies are fanned widely enough to start clear of one another.
             each = 2.1 if q["pair"] else 1.0
-            q["wide"] = max(2.0, min(was, top, 0.6 * min(ends), 0.85 * ends[0] / each))
+            fifths = (min(less, 3) if less < 7 else 99) if q["kind"] == "glow" else max(0, min(less, 6) - 3, less - 4)
+            q["wide"] = max(2.0, min(was, 0.6 * min(ends), 0.85 * ends[0] / each) * 0.8 ** fifths)
             reach = 0.55 * (host.rx + host.ry) / 2
             n = q["count"]
             q["fan"] = max(fan, min(240.0, math.degrees((q["wide"] * each + 1.2) / reach) * (n - 1))) if n > 1 else fan
             q["fans"] = _fan(q, host)
-        flaps = [host.rim(angle, 0.15) + (0.5 * q["wide"],)        # what will lie over the mass, and about where
-                 for q, _ in limbs if q["kind"] in OVER for angle in q["fans"]]
+        flaps = [host.rim(angle, 0.15) + (0.5 * q["wide"], 0.5 * q["wide"], 1)     # what will lie over the mass, and
+                 for q, _ in limbs if q["kind"] in OVER for angle in q["fans"]]     # about where; a lobe hides more
         for q, _ in limbs:
             if q["kind"] == "lobe":
-                (x, y), a, r = host.rim(q["at"]), math.radians(q["at"]), 0.5 * min(q["wide"], q["long"])
-                out = q["neck"] + 0.55 * r
-                flaps.append((x + out * math.cos(a), y + out * math.sin(a), 0.9 * r))
+                (x, y), a = host.rim(q["at"]), math.radians(q["at"])
+                out = q["neck"] + 0.275 * min(q["wide"], q["long"])
+                flaps.append((x + out * math.cos(a), y + out * math.sin(a), 0.45 * q["wide"], 0.45 * q["long"], 3))
         grown = (wide, tall) == ends
         least = all(q["wide"] <= 2.0 for q, _, _ in rounds)
-        if not rounds or _seat([q for q, _, _ in rounds], host, flaps, grid * k, depth, grown and least):
+        if not rounds or _seat([q for q, _, _ in rounds], host, flaps, grid * k, grown and least):
             return wide, tall
         if grown:
-            top = 0.85 * max(q["wide"] for q, _, _ in rounds)
+            less += 1
         else:
             k += 0.1
 
@@ -372,7 +378,9 @@ def _spread(limbs, host):
     # (a wing's is nearly all on its trailing side, which is the far side going round).
     half = [[(q["fan"] / 2 if q["count"] > 1 else 0.0) + min(40.0, math.degrees((k * q["wide"] + 0.6) / size))
              for k in ((0.3, 1.0) if q["kind"] == "wing" else (0.5, 0.5))] if q["kind"] != "lobe" else
-            [math.degrees(math.atan2(0.25 * (q["wide"] + q["long"]), size + 0.5 * q["neck"]))] * 2 for q, _ in line]
+            [math.degrees(math.atan2(0.5 * math.hypot(q["wide"] * math.sin(math.radians(at)),
+                                                      q["long"] * math.cos(math.radians(at))),
+                                     size + 0.5 * q["neck"]))] * 2 for q, at in line]
     tight = min(1.0, 340.0 / sum(a + b for a, b in half))
     at, far = [line[0][1]], [0.0]                     # where each was put, going round; how far on it must be
     for i in range(1, len(line)):
@@ -400,18 +408,27 @@ def _spread(limbs, host):
             break
 
 
-def _seat(rounds, host, flaps, g, depth, force=False):
+_DEPTHS = {}         # (an outline, its grid, its size in grid steps): {a place: how far inside it is, in steps}
+
+
+def _seat(rounds, host, flaps, g, force=False):
     """Places for the round parts of a mass (each copy's, in q["seats"] by its number and whether it is the far
     twin, as shares of the way across and up the mass). Each goes as near as it can to where it was put, inside
-    the outline and clear of the others, the biggest first; an eye or a mouth put on the side it faces stays
-    on that side, and an eye goes up, a mouth down, to make way. A beak stays on the rim. Lying under a wing, an
-    ear or a lobe (flaps: x, y, radius) is put up with only if the way round is long. Places are tried on a
-    grid g apart; depth remembers how far inside the outline each is, in grid steps, from one try to the next
-    as the mass swells. True if they all fit; forced, they are put where they lie on one another least."""
+    the outline and clear of the others: eyes and mouths first, the biggest first, then glows. An eye or a mouth
+    put on the side it faces stays on that side, an eye goes up and a mouth down to make way, and no mouth is put
+    over an eye; any part goes past the middle of the mass, away from where it was put, only if the way round is
+    long. A beak stays on the rim. Lying under a wing, an ear or a lobe (flaps: x, y, half its width and height,
+    how much it hides) is put up with only if the way round is long. Places are tried on a grid g apart; how far
+    inside the outline each is, in grid steps, is kept (_DEPTHS) for the next try as the mass swells, and for any
+    mass of that outline on a grid as fine for its size. True if they all fit; forced, they are put where they
+    lie on one another least."""
     rx, ry = host.rx, host.ry
     edge = [(u * rx, v * ry) for u, v in host.shape]
     edge = [(ax, ay, bx - ax, by - ay) for (ax, ay), (bx, by) in zip(edge[-1:] + edge[:-1], edge)]
     nx, ny = round(2 * rx / g) + 1, round(2 * ry / g) + 1
+    if len(_DEPTHS) > 64:                              # (a few bodies are drawn in a game; tests draw many)
+        _DEPTHS.clear()
+    depth = _DEPTHS.setdefault((tuple(host.shape), nx, ny, round(rx / g, 6), round(ry / g, 6)), {})
     xs, ys = [(i - (nx - 1) / 2) * g for i in range(nx)], [(j - (ny - 1) / 2) * g for j in range(ny)]
     free = [1e9] * (nx * ny)                           # how far each place is from what is seated already
 
@@ -428,6 +445,11 @@ def _seat(rounds, host, flaps, g, depth, force=False):
             d = depth[i, j] = (math.sqrt(least) if inside else -math.sqrt(least)) / g
         return d * g
 
+    def under(x, y, r):
+        """How much a disc there is hidden: 0, or 1 under a wing or an ear, or 3 under a lobe."""
+        return max([k for fx, fy, fa, fb, k in flaps
+                    if ((x - fx) / (fa + 0.6 * r)) ** 2 + ((y - fy) / (fb + 0.6 * r)) ** 2 < 1] + [0])
+
     def block(x, y, r):
         k = 0
         for py in ys:
@@ -443,8 +465,7 @@ def _seat(rounds, host, flaps, g, depth, force=False):
         for j, angle in enumerate(q["fans"]):
             if kind == "mouth" and q["style"] == "beak":         # on the rim, a little round it if a flap is there
                 turns = [lang.in_arc(angle + d, lang.KINDS["mouth"].arc) for d in (0, -15, 15, -30, 30, -45, 45)]
-                x, y = min((host.rim(a, 0.2) for a in turns), key=lambda at: any(
-                    math.hypot(at[0] + 0.6 * r - fx, at[1] - fy) < 0.6 * r + fr for fx, fy, fr in flaps))
+                x, y = min((host.rim(a, 0.2) for a in turns), key=lambda at: under(at[0] + 0.6 * r, at[1], r))
                 q["seats"][j, False] = (x / rx, y / ry)
                 block(x + 0.3 * q["wide"], y, 0.45 * q["wide"])
                 continue
@@ -465,13 +486,20 @@ def _seat(rounds, host, flaps, g, depth, force=False):
     if not force and sum(math.pi * r * r for it in items for _, r, _ in it[4]) > 0.8 * area:
         return False
     hard = 0.5 * min(rx, ry)                           # how much further it will go to keep out from under a flap
-    for q, j, tx, ty, discs, ahead, lean in sorted(items, key=lambda it: -sum(r * r for _, r, _ in it[4])):
+    eyes = []                                          # the eyes seated so far: no mouth goes over one
+    items.sort(key=lambda it: (it[0]["kind"] == "glow", -sum(r * r for _, r, _ in it[4])))
+    for q, j, tx, ty, discs, ahead, lean in items:
         best, least, mid = None, 1e9, discs[-1][0] // 2 if discs[0][2] is not None else 0
+        over = [(ex, ey, er + 0.5 * q["wide"]) for ex, ey, er in eyes] if q["kind"] == "mouth" else ()
         for near, a, b in sorted((math.hypot(xs[a] - tx, ys[b] - ty) + lean * (ys[b] - ty), a, b)
                                  for b in range(ny) for a in range(nx) if not ahead or xs[a] + mid * g >= 0):
             if near >= least:                          # (the nearest first: nothing after this can be better)
                 break
-            cost = near
+            cost = near + hard * ((xs[a] * tx < -g * abs(tx)) + (ys[b] * ty < -g * abs(ty)))    # the far side of it
+            if any(ys[b] > ey and abs(xs[a] - ex) < reach for ex, ey, reach in over):
+                if not force:                          # a mouth over an eye: the mass swells rather than that
+                    continue
+                cost += rx + ry
             for da, r, _ in discs:
                 if not 0 <= a + da < nx:
                     break
@@ -480,8 +508,7 @@ def _seat(rounds, host, flaps, g, depth, force=False):
                     cost -= 3 * min(0.0, room)
                 if room < 0 and not force or deep(a + da, b) < (min(r, 0.5) if force else r + ROUND_EDGE):
                     break
-                if any(math.hypot(xs[a + da] - fx, ys[b] - fy) < 0.6 * r + fr for fx, fy, fr in flaps):
-                    cost += hard
+                cost += hard * under(xs[a + da], ys[b], r)
             else:
                 if cost < least:
                     best, least = (a, b), cost
@@ -491,6 +518,8 @@ def _seat(rounds, host, flaps, g, depth, force=False):
         for da, r, far in discs:
             x, y = (xs[a + da], ys[b]) if best else (tx + da * g, ty)
             block(x, y, r)
+            if q["kind"] == "eye":
+                eyes.append((x, y, r))
             if far is not None:
                 q["seats"][j, far] = (x / rx, y / ry)
         if discs[0][2] is None:
@@ -516,6 +545,10 @@ def _span(look):
 @lru_cache(maxsize=48)
 def _look(key, against):
     spec = json.loads(key)
+    if against != BARE:                        # the same body in a painted room: only its colours are other
+        look = copy.copy(_look(key, BARE))
+        look.colours(dict(lang.BODY0, **(spec.get("body") or {})), against)
+        return look
     look = Look(spec, against)
     wide, tall = _span(look)
     scale = min(1.0, FIT[0] / wide, FIT[1] / tall)
@@ -528,6 +561,8 @@ def _look(key, against):
         look = Look(spec, against, scale, 1.0)
         tall *= scale
     look.tall = tall
+    for q in _hidden(look):                    # what would not show at all where it is, is drawn over the rest
+        q["under"] = True
     return look
 
 
@@ -630,6 +665,11 @@ class Figure:
             self.mass(hosts[name], q["wide"] + q["long"])
             self.owned.append((q["i"], first, len(self.ops)))
             self.front(on[name], hosts[name])
+        for q in look.parts:                     # what would not show at all where it is (_look marks it)
+            if q.get("under"):
+                if q["kind"] in ("eye", "glow") and q["pair"]:
+                    self.part(q, hosts[q["on"]], True)
+                self.part(q, hosts[q["on"]], False)
 
     # ---- inks and shapes
 
@@ -741,7 +781,8 @@ class Figure:
 
     def over(self, parts):
         """The limbs of a mass that lie over it: its wings and ears, and any feeler, spike or tail finer than
-        the broadest of those, which would be lost behind it. The rest come out from behind the mass."""
+        the broadest of those, which would be lost behind it. The rest come out from behind the mass. (One that
+        would not show at all, _look marks "under": it is drawn last.)"""
         most = max([_broad(q) for q in parts if q["kind"] in OVER] + [0.0])
         return {q["i"] for q in parts if q["kind"] in OVER or q["kind"] in FINE and _broad(q) < most}
 
@@ -750,7 +791,7 @@ class Figure:
         over = self.over(parts)
         for far in (True, False):
             for q in sorted(parts, key=lambda q: -_broad(q)):
-                if q["kind"] in LIMBS and (q["pair"] if far else q["i"] not in over):
+                if q["kind"] in LIMBS and (q["pair"] if far else q["i"] not in over and not q.get("under")):
                     self.part(q, host, far)
 
     def front(self, parts, host):
@@ -759,7 +800,7 @@ class Figure:
         over = self.over(parts)
         order = {q["i"]: (q["kind"] not in OVER) + (q["kind"] not in LIMBS) + (q["kind"] == "eye") for q in parts}
         for q in sorted(parts, key=lambda q: (order[q["i"]], -_broad(q) if order[q["i"]] < 2 else 0)):
-            if q["kind"] in LIMBS and q["i"] not in over:
+            if q.get("under") or q["kind"] in LIMBS and q["i"] not in over:
                 continue
             if q["kind"] in ("eye", "glow") and q["pair"]:
                 self.part(q, host, True)
@@ -1279,8 +1320,9 @@ def _stand(spec, pose, ppu, against=None):
             if top - low > HEAD:               # it is upright, and what hangs from it hangs from where it is
                 p["squash"] = min(0.0, 1 - sy * HEAD / (top - low)) if p["squash"] < 0 else 0.0
             fig = Figure(look, p, art)
-        if top - low > HEAD:                   # still too tall, lying as it does: all of it is drawn smaller
-            k = HEAD / (top - low)
+        wide = max(fig.span(a, b, c)[1], fig.span(-a, -b, -c)[1]) + abs(p["dx"])   # how far to a side it comes
+        k = min(1.0, HEAD / (top - low), (ORIGIN_X - 4.0) / wide)
+        if k < 1:                              # too tall or too wide, lying as it does: all of it is drawn smaller
             a, b, c, d, e, sx, sy = a * k, b * k, c * k, d * k, e * k, sx * k, sy * k
             f = (rest - low) * k
     turn = p["turn"]
@@ -1324,6 +1366,26 @@ def draw(spec, pose, ppu, against=None):
     return (out if out.size == size else out.resize(size, Image.Resampling.NEAREST)), anchors
 
 
+def _tagged(fig):
+    """Which part each shape of a figure is of (its index and one; BODY_TAG for the body, which is no part), and
+    the shapes with that number to fill them in with, in place of a colour."""
+    own = [BODY_TAG] * len(fig.ops)
+    for i, first, last in fig.owned:
+        own[first:last] = [i + 1] * (last - first)
+    return own, [(op[0], [[own[k] if v else 0 for v in row] for row in op[1]] if op[0] == "stamp" else own[k])
+                 + op[2:] for k, op in enumerate(fig.ops)]
+
+
+def _hidden(look):
+    """The parts of a body ready to be drawn that would not show at all at rest, where they are in the order
+    they are drawn: a short spike under a body that sits on the floor, an ear behind a lobe, a mouth under a
+    lobe's wing. Filled in at two pixels a unit, standing as it stands at rest."""
+    fig = Figure(look, REST, 2.0)
+    fig.ops = _tagged(fig)[1]
+    seen = fig.fill((2.0, 0.0, 2 * ORIGIN_X - 0.5, 0.0, -2.0, 2 * ORIGIN_Y - 0.5), 2.0, 2.0, 2.0).histogram()
+    return [q for q in look.parts if q["kind"] != "lobe" and not seen[q["i"] + 1]]
+
+
 def shown(spec, pose=None, ppu=4):
     """How much of each part can be seen: {its index in spec["parts"]: a share, 0 to 1}. The share is of the
     pixels the part has when it is drawn with nothing but the mass it is on (so a far twin behind its own mass
@@ -1331,11 +1393,7 @@ def shown(spec, pose=None, ppu=4):
     pixels even alone is at 0. pose is REST if not given. It is measured on the layer draw() fills in, from
     the same shapes: each is filled in with its part's number in place of its colour."""
     fig, m, art, kx, ky, _ = _stand(spec, pose or REST, ppu)
-    own = [BODY_TAG] * len(fig.ops)                    # which part each shape is of; the body itself is no part
-    for i, first, last in fig.owned:
-        own[first:last] = [i + 1] * (last - first)
-    ops = [(op[0], [[own[k] if v else 0 for v in row] for row in op[1]] if op[0] == "stamp" else own[k]) + op[2:]
-           for k, op in enumerate(fig.ops)]
+    own, ops = _tagged(fig)
     fig.ops = ops
     full, out = fig.fill(m, art, kx, ky).histogram(), {}
     for q in fig.look.parts:
@@ -1349,15 +1407,16 @@ def shown(spec, pose=None, ppu=4):
 
 # ------------------------------------------------------------------- poses ----
 
-def _travel(p, look, age, t, pace):
+def _travel(p, look, age, t, pace, across=ROOM):
     """Getting about, by its gait: walking on its legs, carried by its wings, or pulling itself along by its
-    tentacles in pulses. pace is how near its full speed it is. Its legs stride only as far as covers the
-    ground it crosses, so that a planted foot stays where it was put (a body too quick for its legs takes all
-    the stride it has, and its feet slip)."""
+    tentacles in pulses. pace is how near its full speed it is; across is how many units of floor it has to
+    cross, as the room is drawn. Its legs stride only as far as covers the ground it crosses, so that a planted
+    foot stays where it was put (a body too quick for its legs takes all the stride it has, and its feet slip)."""
     pace = max(0.0, min(1.0, pace))
     k, up = 0.4 + 0.6 * pace, 0.0
-    if look.gait == "walk":
-        beat = look.strides
+    far = look.speed * across                  # the ground it crosses in a second at full speed
+    if look.gait == "walk":                    # as many strides a second as cover that
+        beat = max(STRIDES[0], min(STRIDES[1], far / (4 * look.stride))) if look.stride else 0.0
         phase = (t * beat) % 1
         p.update(swing=k, phase=phase, lean=4 * k, squash=0.035 * k * math.sin(4 * math.pi * phase))
     elif look.gait == "flap":
@@ -1374,7 +1433,7 @@ def _travel(p, look, age, t, pace):
         pull = math.sin(2 * math.pi * phase)
         p.update(swing=k, phase=phase, squash=0.15 * k * pull, lean=5 * k, reach=0.3 + 0.3 * pull)
     if look.stride:
-        p["step"] = (1 - up) * min(1.0, max(0.15, pace) * look.far / (4 * beat * look.stride))
+        p["step"] = (1 - up) * min(1.0, max(0.15, pace) * far / (4 * beat * look.stride))
 
 
 def _bump(u, a, b):
@@ -1393,10 +1452,11 @@ def _ability(p, a, age, t):
             p[name] = lerp(keys[i].get(name, plain), keys[i + 1].get(name, plain), k)
 
 
-def pose_for(spec, act, age, t, moving=False, pace=0.0, data=None):
+def pose_for(spec, act, age, t, moving=False, pace=0.0, data=None, across=ROOM):
     """The pose for an act (an acts.Do, or its string) age seconds in, at clock t. moving: it is travelling;
-    pace, 0 to 1, how near its full speed. data is the act's own: {"ability": ...} for Do.DO, {"thing": ...}
-    for Do.USE. An act it does not know is posed as PULSE."""
+    pace, 0 to 1, how near its full speed; across, how many units of floor the picture shows from one end of
+    its room to the other (its speed is a share of that a second, and its stride is fitted to it). data is the
+    act's own: {"ability": ...} for Do.DO, {"thing": ...} for Do.USE. An act it does not know is posed as PULSE."""
     look = _look(json.dumps(spec, sort_keys=True), BARE)
     act, data, seed = str(act), data or {}, look.seed % 97 / 9
     swell = math.sin(2 * math.pi * 0.35 * t + seed)
@@ -1417,7 +1477,7 @@ def pose_for(spec, act, age, t, moving=False, pace=0.0, data=None):
         p.update(sink=k, blink=1.0 if k > 0.4 else 0.0, squash=k * (0.06 + 0.03 * slow), breath=0.5 + 0.5 * slow,
                  spread=-0.6 * k, look=0.0)
     elif act in MOVING and moving and look.gait:
-        _travel(p, look, age, t, pace)
+        _travel(p, look, age, t, pace, across)
     elif act in MOVING:
         p["look"] = 0.9
     elif act == "play":
@@ -1442,7 +1502,7 @@ def pose_for(spec, act, age, t, moving=False, pace=0.0, data=None):
         p.update(glow=k * (0.7 + 0.3 * math.sin(1.5 * t)), squash=-0.04 * k, spread=0.3 * k)
     elif act == Do.DO and data.get("ability"):
         _ability(p, data["ability"], age, t)
-        p.update(phase=(1.5 * t) % 1, step=p["swing"])         # if it is told to swing, its legs go with its wings
+        p["phase"] = (1.5 * t) % 1
     elif act == Do.MAKE:        # it draws up tight and trembles, its glow beating faster the longer it has been
         k, hot = ease(age / 1.5), min(1.0, age / 20)
         beat = math.sin(2 * math.pi * (age + 0.05 * age * age if age < 20 else 3 * age - 20))

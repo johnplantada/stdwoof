@@ -334,19 +334,33 @@ class Walks(unittest.TestCase):
             self.assertTrue(all(p["step"] == 0 and p["swing"] == 0 for p in stopped))
             self.assertEqual(1, len({self.feet(spec, p) for p in stopped}))
 
+    def feet_and_floor(self, spec, pace, across):
+        """How fast a planted foot goes back under the body, and how fast the floor does, in units a second."""
+        look, speed = look_of(spec), lang.grants(spec["parts"])["speed"]
+        pose = body.pose_for(spec, Do.GO, 2.0, 0.25, moving=True, pace=pace, across=across)
+        beat = pose["phase"] / 0.25                                # strides a second: under four, so no wrap yet
+        self.assertTrue(body.STRIDES[0] <= beat <= body.STRIDES[1], beat)
+        return 4 * pose["step"] * look.stride * beat, speed * across * pace
+
     def test_a_stride_covers_the_ground_it_crosses(self):
         """A planted foot goes back under the body as fast as the floor does: twice its reach in half a stride.
-        (The room is taken to be body.ROOM units across, which room.py makes it within a few in a hundred.)"""
+        The floor is as wide as the pose is told (room.py tells it how many units of floor the picture shows)."""
         for spec in (self.WALKER, dict(MINE, parts=[p for p in MINE["parts"] if p["kind"] != "wing"])):
-            look = look_of(spec)
-            self.assertTrue(body.STRIDES[0] <= look.strides <= body.STRIDES[1])
-            for pace in (0.3, 0.6, 1.0):
-                pose = body.pose_for(spec, Do.GO, 2.0, 7.7, moving=True, pace=pace)
-                ground = lang.grants(spec["parts"])["speed"] * body.ROOM * pace
-                foot = 4 * pose["step"] * look.stride * look.strides
-                self.assertAlmostEqual(foot / ground, 1.0, delta=0.1, msg=(pace, foot, ground))
+            for across in (90.0, 130.0, 230.0):
+                for pace in (0.3, 0.6, 1.0):
+                    foot, ground = self.feet_and_floor(spec, pace, across)
+                    self.assertAlmostEqual(foot / ground, 1.0, delta=0.02, msg=(across, pace, foot, ground))
             slow = body.pose_for(spec, Do.GO, 2.0, 7.7, moving=True, pace=0.3)["step"]
             self.assertLess(slow, 0.5 * body.pose_for(spec, Do.GO, 2.0, 7.7, moving=True, pace=1.0)["step"])
+
+    def test_twice_the_floor_is_twice_the_ground_its_feet_cover(self):
+        """The same share of a room twice as wide is twice as far: it takes more strides a second, or longer
+        ones, and its feet stay planted. Told nothing, the pose takes the room to be body.ROOM across."""
+        for spec in (self.WALKER, dict(MINE, parts=[p for p in MINE["parts"] if p["kind"] != "wing"])):
+            near, far = (self.feet_and_floor(spec, 1.0, across)[0] for across in (100.0, 200.0))
+            self.assertAlmostEqual(far / near, 2.0, delta=0.02)
+            self.assertEqual(body.pose_for(spec, Do.GO, 2.0, 7.7, moving=True, pace=1.0),
+                             body.pose_for(spec, Do.GO, 2.0, 7.7, moving=True, pace=1.0, across=body.ROOM))
 
     def test_its_feet_go_one_after_the_other(self):
         """Half of a stride a foot is planted and goes back evenly; the other half it is lifted and brought
@@ -374,9 +388,9 @@ class Walks(unittest.TestCase):
         self.assertEqual((0.0, 0.0, 0.0), (landed["lift"], landed["step"], landed["swing"]))
 
     def test_an_ability_looks_as_it_did_and_a_pose_without_a_step_still_draws(self):
-        """An ability sets no step of its own: its legs follow whatever swing its keys may come to give."""
+        """An ability sets no step: its feet stay planted."""
         pose = body.pose_for(MINE, Do.DO, 1.5, 3.0, data=data_for(Do.DO, MINE))
-        self.assertEqual(pose["step"], pose["swing"])
+        self.assertEqual(0.0, pose["step"])
         self.assertIn("step", body.LIMITS)
         self.assertEqual(0.0, body.REST["step"])
         bare = {k: v for k, v in body.REST.items() if k != "step"}
@@ -423,6 +437,79 @@ class Shows(unittest.TestCase):
         self.assertTrue(all(u > 0 for u, _ in seats[0] + seats[7]), (seats[0], seats[7]))
         self.assertTrue(all(u < 0 for u, _ in seats[5]), seats[5])
         self.assertTrue(all(v > 0 for _, v in seats[4]), seats[4])
+
+    def test_one_more_limb_turns_no_part_of_its_face_about(self):
+        """Its next making is a limb nowhere near its face: its mouth stays under its eye, its eyes and mouth
+        stay on the side they were put, and its glow, put on top, is not put low."""
+        for kind, style, at in (("spike", "spine", 200), ("tentacle", "curl", 250), ("leg", "stub", 270),
+                                ("tail", "fan", 200), ("ear", "flop", 120), ("ear", "round", 150),
+                                ("wing", "bat", 120)):
+            raw = {"name": "x", "style": style, "at": at, "count": 2, "pair": True}
+            more = lang.check_part(raw, kind, HELD, "medium")
+            look = look_of(dict(MINE, parts=MINE["parts"] + [dict(more, id="x")]))
+            seats = {q["i"]: [uv for (_, far), uv in q["seats"].items() if not far]     # (a far twin is nearer
+                     for q in look.parts if q["kind"] in body.ROUND}                     # the front)
+            (eye_u, eye_v), (mouth_u, mouth_v) = seats[0][0], seats[7][0]
+            self.assertLess(mouth_v, eye_v, kind)
+            self.assertTrue(eye_u > 0 and mouth_u > 0 and all(u < 0 for u, _ in seats[5]), (kind, seats))
+            self.assertGreater(seats[4][0][1], -0.25, (kind, seats[4]))
+
+    def test_a_crowded_front_keeps_its_eyes_at_the_front_and_over_its_mouth(self):
+        """Three eyes and a mouth all put at the front of a small body: none goes onto the back half, and the
+        mouth is no higher than any eye."""
+        face = made({"w": 16, "h": 12}, ("eye", {"at": 0, "wide": 4}), ("eye", {"at": 0, "wide": 4}),
+                    ("eye", {"at": 0, "wide": 4}), ("mouth", {"at": 0, "wide": 5}))
+        seats = [(q["kind"], u, v) for q in look_of(face).parts for u, v in q["seats"].values()]
+        mouth = [v for kind, _, v in seats if kind == "mouth"]
+        self.assertTrue(all(u >= 0 for _, u, _ in seats), seats)
+        self.assertTrue(all(v >= max(mouth) for kind, _, v in seats if kind == "eye"), seats)
+
+    def test_on_a_body_too_small_for_them_a_big_eye_stays_bigger_than_its_glows(self):
+        """Made by chance: two eyes 10 wide and four pairs of rings 5.3 wide, on a body that even swollen
+        cannot carry them. The rings give up the most; the eyes keep half of what they were made."""
+        spec = instinct.creature(27, parts=3)
+        wide = {q["kind"]: (spec["parts"][q["i"]]["wide"], q["wide"]) for q in look_of(spec).parts}
+        (eye_made, eye), (glow_made, glow) = wide["eye"], wide["glow"]
+        self.assertGreaterEqual(eye, 0.5 * eye_made)
+        self.assertGreater(eye, glow)
+        self.assertLess(glow / glow_made, eye / eye_made)
+
+    def test_a_body_as_wide_as_may_be_and_too_flat_for_its_eyes_is_drawn_taller(self):
+        """Made by chance: a block 43.9 by 13.4 with three pairs of round eyes 10.1 wide and four slit eyes 6.1
+        wide. It cannot be drawn any wider, so it is drawn taller, and its eyes keep most of what they were made."""
+        spec = instinct.creature(24, parts=12)
+        look = look_of(spec)
+        self.assertEqual((43.9, 13.4), (spec["body"]["w"], spec["body"]["h"]))
+        self.assertGreater(look.h, 1.5 * spec["body"]["h"])
+        eyes = [(spec["parts"][q["i"]]["wide"], q["wide"]) for q in look.parts if q["kind"] == "eye"]
+        self.assertEqual(2, len(eyes))
+        self.assertTrue(all(wide >= 0.6 * was for was, wide in eyes), eyes)
+
+    def test_a_body_is_seated_the_same_whatever_was_seated_before_it(self):
+        """How deep each place of a grid is inside a mass is kept from one try to the next, and from one body to
+        the next. Bodies 22, 30 and 38 wide lie between two sizes of grid: they are seated alike either way."""
+        specs = [made({"form": form, "w": w, "h": 18}, ("eye", {"at": 20, "wide": 5, "count": 2, "pair": True}),
+                      ("mouth", {"at": 340, "wide": 5}), ("glow", {"at": 90, "wide": 4, "count": 3}))
+                 for w in (22, 30, 38) for form in ("ball", "bean")]
+
+        def seats(spec):
+            return [q["seats"] for q in body.Look(spec, body.BARE).parts if q["kind"] in body.ROUND]
+        kept = [seats(spec) for spec in specs]
+        for spec, was in zip(specs, kept):
+            body._DEPTHS.clear()
+            self.assertEqual(was, seats(spec))
+
+    def test_a_mass_that_cannot_swell_carries_its_round_parts_small_and_they_may_touch_its_rim(self):
+        """A lobe as long as a lobe may be, with three glows and a mouth on it (chance 202): it cannot swell,
+        so they are drawn as small as may be, 2 units, and lie on its rim at most half a unit over it."""
+        spec = chance(202)
+        look = look_of(spec)
+        self.assertEqual(lang.KINDS["lobe"].long[1], look.lobes["lobe"]["long"])
+        on = [q for q in look.parts if q["on"] == "lobe" and q["kind"] in body.ROUND]
+        self.assertEqual([2.0] * 4, [q["wide"] for q in on])
+        edge, discs = rounds(spec)[1]
+        self.assertTrue(all(inside(x, y, edge) >= r - 0.5 - 1e-6 for x, y, r, _ in discs), discs)
+        self.assertTrue(any(inside(x, y, edge) < r for x, y, r, _ in discs))
 
     def test_a_mass_too_small_swells_no_more_than_it_may(self):
         look = look_of(MINE)
@@ -478,8 +565,8 @@ class Shows(unittest.TestCase):
                            "sway": "still"}),
                  ("tail", {"style": "brush", "on": "lobe", "at": 250, "wide": 6, "long": 20, "count": 2, "fan": 30,
                            "colour": "bone", "sway": "still"})]
-        without, alone, full = (list(body.draw(made({"w": 20, "h": 14}, *some), body.REST, 3.0)[0].getdata())
-                                for some in (parts[1:2], parts[:2], parts))
+        without, alone, full = (list(zip(*[iter(body.draw(made({"w": 20, "h": 14}, *some), body.REST, 3.0)[0]
+                                               .tobytes())] * 4)) for some in (parts[1:2], parts[:2], parts))
         spike = [k for k, (a, b) in enumerate(zip(without, alone)) if a != b and b[0] > 150 and b[2] < 90]
         self.assertGreater(len(spike), 30)
         seen = sum(alone[k] == full[k] for k in spike) / len(spike)
@@ -498,10 +585,19 @@ class Shows(unittest.TestCase):
                      body.pose_for(MINE, Do.PULSE, 1.0, 0.3)):
             self.assertGreaterEqual(min(body.shown(MINE, pose).values()), 0.5)
 
-    def test_nearly_every_part_of_a_body_made_by_chance_can_be_seen(self):
-        shares = [v for seed in range(60) for v in body.shown(chance(seed)).values()]
-        self.assertLess(sum(v < 0.35 for v in shares) / len(shares), 0.03)
+    def test_nearly_every_part_of_a_body_made_by_chance_can_be_seen_and_none_is_hidden(self):
+        """A part that would not show at all where it is drawn (a short spike under a body on the floor, an ear
+        behind a lobe) is drawn over the rest."""
+        shares = [v for seed in range(300) for v in body.shown(chance(seed)).values()]
+        self.assertGreater(min(shares), 0.0)
+        self.assertLess(sum(v < 0.35 for v in shares) / len(shares), 0.015)
         self.assertGreater(sum(shares) / len(shares), 0.9)
+
+    def test_fine_limbs_are_drawn_over_a_broader_wing_or_ear(self):
+        """Two made by chance whose tail or feeler lies where a wing or an ear is: drawn behind it, either would
+        all but go (a share of 0.08 and 0.11)."""
+        self.assertGreater(body.shown(chance(23))[7], 0.8)
+        self.assertGreater(body.shown(chance(66))[2], 0.8)
 
 
 class Anchors(unittest.TestCase):
@@ -773,6 +869,16 @@ class Reads(unittest.TestCase):
                 for squash in (-0.4, 0.0, 0.4):
                     _, box, (w, h) = self.steady(spec, squash=squash, lift=24.0, roll=roll)
                     self.assertTrue(box[0] > 0 and box[1] > 0 and box[2] < w and box[3] < h, (roll, squash, box))
+
+    def test_the_largest_body_rolled_on_its_side_is_not_cut_off_at_the_sides(self):
+        """As large as a body and two lobes may be, drawn up tall and rolled most of the way over: it is as wide
+        as it was tall, and is drawn smaller to stay inside the layer."""
+        big = {"wide": 999, "long": 999, "neck": 999, "style": "ball", "at": 90}
+        spec = made({"form": "bean", "w": 999, "h": 999}, ("lobe", big), ("lobe", big))
+        for roll in (-132.0, -108.0, 108.0):
+            for turn in (-1.0, 1.0):
+                _, box, (w, h) = self.steady(spec, squash=-0.4, roll=roll, turn=turn)
+                self.assertTrue(box[0] > 0 and box[2] < w, (roll, turn, box))
 
     def test_a_wide_body_fits_in_what_it_does_as_well_as_at_rest(self):
         for seed in WIDE:

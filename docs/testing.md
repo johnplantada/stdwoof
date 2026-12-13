@@ -3,7 +3,7 @@
 What has been tested, what has been measured, and what nobody has tried yet. Each entry is true as of
 its date.
 
-**In short:** 455 tests pass in about 40 seconds (12 December 2026): 235 are the dog's and 220 are
+**In short:** 524 tests pass in about 64 seconds (12 December 2026): 235 are the dog's and 289 are
 [the organism's](#the-organism). They use a stand-in for Claude and simulated time. One of the dog's tests does run
 `claude auth status`, if you have the `claude` command, to ask whether you are signed in. The dog's mind, the things in
 its room and teaching itself have each also run with real Haiku. The organism has run with real Haiku once, for about
@@ -86,11 +86,11 @@ for learning, is a design choice, not a measurement.
   each at list price, so an hour at the cap of 30 is about $0.03. The whole game also ran for nearly 3 minutes in a
   pretend terminal. Whether the dog feels more alive for it has not been judged by anyone.
 - **Reacting to what just happened** (11 December 2026) ran with real Haiku in simulated time. Thirteen moments, such as
-  "want to go for a walk?", "where's your duck?", petting and coming home after four hours, were each asked once per version
-  of the prompt. Then a 13-minute visit with nine things said and done was run four times while it was being fixed. In
-  the last run the dog's first step fitted all nine, in my judgement: "dinner soon" sent it sniffing, then to its bowl;
-  "no! get off the bed!" made it sulk; "it's ok, come here" brought it back. Calls took 4 to 7 seconds and about $0.0012
-  each.
+  "want to go for a walk?", "where's your duck?", petting and coming home after four hours, were each asked once per
+  version of the prompt. Then a 13-minute visit with nine things said and done was run four times while it was being
+  fixed. In the last run the dog's first step fitted all nine, in my judgement: "dinner soon" sent it sniffing, then to
+  its bowl; "no! get off the bed!" made it sulk; "it's ok, come here" brought it back. Calls took 4 to 7 seconds and
+  about $0.0012 each.
   It has not been compared with what real dogs do, and Haiku will not answer the same way every time.
 - **Teaching itself** ran once through `claude -p` (6 December 2026). Both answers it wrote passed the checker
   unchanged. One run each, so these are not averages:
@@ -113,8 +113,8 @@ the rule that [nobody there means no call](mind.md#when-it-thinks).
 
 | Dog | Left alone | You feed, pet, walk and play with it 8 times |
 |---|---|---|
-| Puppy | 16–20 calls | 25–29 calls |
-| Grown | 9–13 calls | 14–19 calls |
+| Puppy | 16 to 20 calls | 25 to 29 calls |
+| Grown | 9 to 13 calls | 14 to 19 calls |
 
 With that rule, in a test of two hours left alone, calls dropped from 22 to 6, most of them in the first 10
 minutes and then one an hour; with someone there, it made 25. On 12 December 2026 the same test makes 7 calls left
@@ -130,16 +130,16 @@ count against your usage.
 | Call | Time | Tokens | List price |
 |---|---|---|---|
 | Lean, haiku, a narration (one call, 7 December 2026) | 2.3 s | about 2,000 in, 111 out | $0.00045 |
-| Lean, haiku, with the things in the room (25 calls, 10 December 2026) | 2–5 s | | about $0.0006 |
-| Lean, haiku, deciding what the dog does (22 calls, 11 December 2026) | 5–7 s | | about $0.0011 |
-| Lean, haiku, with the research and what just happened (13 calls, 11 December 2026) | 4–7 s | | about $0.0012 |
-| Setup stripped out, haiku, earlier | 2.6–4.1 s | | |
+| Lean, haiku, with the things in the room (25 calls, 10 December 2026) | 2 to 5 s | | about $0.0006 |
+| Lean, haiku, deciding what the dog does (22 calls, 11 December 2026) | 5 to 7 s | | about $0.0011 |
+| Lean, haiku, with the research and what just happened (13 calls, 11 December 2026) | 4 to 7 s | | about $0.0012 |
+| Setup stripped out, haiku, earlier | 2.6 to 4.1 s | | |
 | Full setup, haiku, the old "what next" prompt (one call) | about 9 s | about 48,000 of setup, mostly read from cache after the first | $0.0105 |
 | Full setup, opus (median) | | about 35,000 | $0.18 |
 
 Until 7 December 2026 each call carried your full Claude Code setup. Measured then with opus, the dog's own text was
-1–2% of the tokens, and 97% of the cost was Claude Code's own context. Opus has not been measured
-lean; the CLI's own price table puts a lean opus call at about $0.02–0.04.
+1 to 2% of the tokens, and 97% of the cost was Claude Code's own context. Opus has not been measured
+lean; the CLI's own price table puts a lean opus call at about $0.02 to 0.04.
 
 ## Behaviour against the research
 
@@ -150,11 +150,11 @@ code gives on 12 December 2026.
 
 | Check | Result |
 |---|---|
-| Praise against food, 2,000 choices each | 20 typical dogs went to you in 43–51% (average 46%); 10 food-minded dogs, 37% |
+| Praise against food, 2,000 choices each | 20 typical dogs went to you in 43 to 51% (average 46%); 10 food-minded dogs, 37% |
 | Attention, over 30 dogs at a range of hunger | Begging was picked about 11 times as often while you attended (49% against 4.5%); sneaking was picked 17% of the time while you did not, and never while you did |
 | Forgetting | A barely felt event is gone after a day; a walk is not |
 | Vocabulary, 1,000 dogs, a simulated year each | 69% knew fewer than 30 words (median 20); 16 dogs knew over 100 |
-| Sleep, three dogs left alone a whole day | Slept 37–44% of it, in 23–24 bouts |
+| Sleep, three dogs left alone a whole day | Slept 37 to 44% of it, in 23 to 24 bouts |
 | Seeking time on new smells after a walk, ten dogs | About 0.64 (three other groups of ten, 0.66 to 0.74); the threshold is half |
 
 - **Smell** passes in all four groups of ten. The lowest is about 0.64.
@@ -180,9 +180,11 @@ Where the time goes, frame by frame, is in the [performance report](performance-
 
 [The organism](organism.md) is the second game. Each entry here is true as of 12 December 2026.
 
-**In short:** 220 tests of its own pass in about 18 seconds. They use a stand-in for Claude and simulated time. It has
-been grown by chance in simulations with no Claude, and it has run with real Haiku once, for about ten minutes. Nobody
-has lived with one for a session in a real window.
+**In short:** 289 tests of its own pass in about 44 seconds when run on their own. They use a stand-in for Claude and
+simulated time. It has been grown by chance in simulations with no Claude, and it has run with real Haiku once, for
+about ten minutes. No call to Claude has been made since then, so the way it now hears, the conversation, a model for
+each job and the way it gets unstuck have run only with a stand-in. Nobody has lived with one for a session in a real
+window.
 
 ```bash
 .venv/bin/python -m unittest discover tests -p 'test_organism*.py'
@@ -193,12 +195,19 @@ has lived with one for a session in a real window.
 - **A real session.** Nobody has lived with one for a session in a real window.
 - **Kitty graphics in Ghostty.** It has been seen only in half-blocks in a test terminal and as still pictures.
 - **Its sounds** have not been judged by ear.
-- **The question that asks who it is.** It was reworded after the one real session, and the new wording has not run
-  with real Haiku.
+- **The question that asks who it is.** It was reworded after the one real session, and reworded again to weigh what
+  has passed between you. It goes to Opus by default, and has not run with real Opus.
 - **60 calls an hour.** The default was raised from 30 after the one real session, and has not run with real Claude.
-- **A model for each job.** Since 12 December 2026 Haiku is asked what to do next, Sonnet about makings and Opus who
-  it is. The one real session was all Haiku. No call has been made with Sonnet or Opus, so their time and cost a call
-  are not measured.
+- **A model for each job.** Haiku decides what to do and whether to make something, Sonnet writes a making down, Opus
+  says who it is. The one real session was all Haiku. No call has been made with Sonnet or Opus, so their time and
+  cost a call are not measured.
+- **Hearing without an ear, and the conversation.** Since the one real session every organism hears what you type, and
+  the newest 12 lines said between you go in every call. Only a stand-in for Claude has been told them. Whether a real
+  model answers you in its thought, or takes your words as orders, has not been seen.
+- **Getting unstuck.** Being told that a full body or room can be freed by unmaking, or that its last thoughts made
+  nothing, and the slower thoughts after those, have run only with a stand-in, in simulated time.
+- **The closer view and the finer body.** The view, the ends of the room, the set-down in the air and the stride fitted
+  to the floor have been checked by tests and by looking at still pictures and the film, not in a real window.
 - **`--speed` with real Claude** has not been checked.
 - **Running over ssh** has not been checked.
 - **The third review's fixes** have not been reviewed again by a separate agent.
@@ -209,20 +218,31 @@ Known and left as it is:
   over a slow link, a paste whose first byte arrives alone can still be read as keys.
 - In a fuzz of 2,209 extreme turned-over poses, 39 draw a little below the floor line.
 - One extreme body in 150 is clipped at the top of its layer while it blooms.
+- Those two figures come from runs made before the body was changed on 12 December 2026 (how its parts are seated and
+  how a mass swells). The runs have not been repeated since, so the figures may no longer hold.
+- A thing on the floor can have shapes in front of the organism, and those can hide much of its body, as in the fifth
+  picture of `docs/organisms.png`.
+- A part that would not show at all where it was put is drawn over the rest, which can read oddly: a pale ear over a
+  lobe's neck, for example.
+- A broad body, or a large thing at the very end of the room, can still be cut at the side of the picture.
 
 ### What its tests cover
 
 | File | Tests | What is tested |
 |---|---|---|
-| [tests/test_organism.py](../tests/test_organism.py) | 157 | Its life, language, mind and screen: the checker, living with no mind, touching, feeding and speaking, making and paying for it, saving and loading, tampered files, what its mind is told and asked with a stand-in, the hourly limit, the room's picture, keys and clicks, pasted text, and what the reviews found. |
-| [tests/test_organism_body.py](../tests/test_organism_body.py) | 47 | The drawn body: every act drawn for the bare blob and for forty bodies made by chance, moving over time, where the eye and mouth are, standing on the floor line, keeping inside its layer, and how long drawing takes. |
+| [tests/test_organism.py](../tests/test_organism.py) | 159 | Its life, language, mind and screen: the checker, living with no mind and waiting for matter before a making by chance, touching, feeding and speaking, making and paying for it, saving and loading, the ledger keeping what it still has, tampered files, what its mind is told and asked with a stand-in, the models, the hourly limit, the room's picture, keys and clicks, pasted text, and what the reviews found. |
+| [tests/test_organism_mind.py](../tests/test_organism_mind.py) | 18 | What has been said between you: what is typed reaching it with no ear, the newest 24 kept and 12 told in every call, its thought as its answer, nothing typed starting a line of a prompt, the journal, and old saves. Getting unstuck: a full body or room, thoughts that made nothing told back and coming slower, and speaking or making starting the count again. |
+| [tests/test_organism_body.py](../tests/test_organism_body.py) | 74 | The drawn body: every act drawn for the bare blob and for forty bodies made by chance, moving over time, where the eye and mouth are, parts seated apart, how a mass swells and what shrinks past that, every part seen, fine limbs over broad ones, standing on the floor line, keeping inside its layer, a stride fitted to the floor, flying with legs, and how long drawing takes. |
+| [tests/test_organism_view.py](../tests/test_organism_view.py) | 22 | The picture: how far it closes in and how it eases, a pixel the same size at every zoom, the ends of the room, a moment's move in, the set-down in the air, the bubble and the ring of a sound, clicks on it closed in, and the clock stepping back. |
 | [tests/test_organism_voice.py](../tests/test_organism_voice.py) | 16 | Its voice: every fixed sound, and each of the five shapes of call at three pitches and three slides, made as samples and measured, a stand-in for the player, and the dog's own player handed a pretend `aplay`. Nothing is played. |
 
 ### What has been checked
 
 The scripts for the first three runs below are not in the repository. The tests keep smaller versions of the first
 two: `test_by_chance_it_grows_with_no_mind_at_all`, and `test_a_tampered_file_never_breaks_it`, which damages 400
-files.
+files. The first three runs were made before the changes of 12 December 2026 to the body, to the save (what has been
+said between you, and how the ledger is trimmed), to the mind, and to growing by chance, which now waits for 50 matter.
+They have not been repeated since.
 
 - **Lives grown by chance**, with no Claude: 40 lives of 3 hours each, saved and loaded along the way. None stuck or
   crashed.
@@ -232,9 +252,15 @@ files.
   the day's limit then (there is none now), and 52 to 53 calls an hour against the limit of 60.
 - **One real session with Claude Haiku**, about ten minutes (12 December 2026). It made 6 calls: 3 to decide, 2 to
   write a making down and 1 to say who it is. Every answer fit its schema. It made tails it named "stir" and an eye it
-  named "sel". It had no ear, and nothing that was typed appeared in any prompt. Asked who it is, it answered with a
-  list of its parts, which is why that question was reworded afterwards. The session ran at the earlier limit of 30
-  calls an hour. A script drove it and mistimed its keys, so the touching and feeding were poorly stood in for.
+  named "sel". It had no ear, and nothing that was typed appeared in any prompt. (At the time, typed words reached only
+  an organism with an ear; they now reach every one, in every call.) Asked who it is, it answered with a list of its
+  parts, which is why that question was reworded afterwards. The session ran at the earlier limit of 30 calls an hour.
+  A script drove it and mistimed its keys, so the touching and feeding were poorly stood in for.
+- **The pictures** (12 December 2026). `docs/grow.gif` and `docs/organisms.png` were made again with
+  `demo/organism_film.py` after the view and the body changed. Twelve of the film's 309 frames were looked at, with
+  the six and the hand-written bodies of `demo/organism_sheet.py`. The film, from seed 23 with no Claude, makes a
+  feeler, a mouth, a leg, an eye, a thing to play with, a leg, a tail and a lobe in 4 hours 42 minutes of its time.
+  Looking is a judgement, not a measurement.
 - **Review.** Three rounds of adversarial review of the code by separate AI agents were run, and their findings
   fixed. The fixes of the third round were run again against the reviewers' own scripts and given regression tests,
   but not reviewed again by a separate agent.
@@ -246,4 +272,4 @@ is not a bill, but calls count against your usage.
 
 | Calls | Time | Reported cost |
 |---|---|---|
-| 6 calls, haiku, the one real session (12 December 2026) | 3.5–5.1 s each | $0.0055 in all |
+| 6 calls, haiku, the one real session (12 December 2026) | 3.5 to 5.1 s each | $0.0055 in all |
