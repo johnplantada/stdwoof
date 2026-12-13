@@ -68,11 +68,21 @@ def largest(now=NOON):
     return o
 
 
-def hung(y, tall, x=0.8):
-    """A thing on the wall: one block, its foot y units down the wall and its top tall units over that."""
+def hung(y, tall, x=0.8, tone=0):
+    """A thing on the wall: one block, its foot y units down the wall and its top tall units over that. With a tone
+    it is not of the first shapes, plain, so it is slid down into what is seen."""
     raw = {"name": "mark", "on": "wall", "x": x, "y": y, "shapes": [{"p": "rect", "x": 0, "y": 0, "w": 10, "h": tall,
-                                                                      "colour": "sky"}]}
+                                                                      "colour": "sky", "tone": tone}]}
     return dict(lang.check_thing(raw, "plain", HELD, "medium"), id="w1")
+
+
+def tower(x=0.8):
+    """A thing on the floor as tall as a pile may be: two blocks, one on the other."""
+    raw = {"name": "tower", "on": "floor", "x": x, "shapes": [{"p": "rect", "x": 0, "y": 0, "w": 8, "h": 40,
+                                                                "colour": "sky"},
+                                                               {"p": "rect", "x": 0, "y": 40, "w": 6, "h": 40,
+                                                                "colour": "ice"}]}
+    return dict(lang.check_thing(raw, "plain", HELD, "large"), id="f1")
 
 
 def found(o, now, t, w, h, clear=0.0):
@@ -183,7 +193,7 @@ class View(Home):
             self.assertGreater(box[1], 0)
 
     def test_a_thing_high_on_the_wall_keeps_the_view_back_and_is_whole(self):
-        w, h = 2400, 560
+        w, h = 2400, 560                                                   # of the first shapes, plain: as ever
         o = life.Organism(now=NOON, seed=1)
         free = room.aim(o, w, h)
         self.assertEqual(room.MOST, free)
@@ -203,10 +213,32 @@ class View(Home):
             self.assertGreaterEqual(box[1], k, "its top is at the edge of the picture, or out of it")
             self.assertAlmostEqual(tall * k, box[3] - box[1], delta=1.5 * k)
             free = z
+
+    def test_a_thing_hung_on_the_wall_is_slid_down_into_view_and_is_whole(self):
+        w, h = 2400, 560
+        o = life.Organism(now=NOON, seed=1)
+        self.assertEqual(room.MOST, room.aim(o, w, h))
+        for y, tall in ((50, 8), (22, 12), (14, 20), (12, 24)):
+            o.things = [hung(y, tall, tone=1)]
+            z = room.aim(o, w, h)                                          # it needs only to fit over the skirting
+            self.assertAlmostEqual(min(room.MOST, 100 / (46 + tall), 100 * w / (room.WIDE * h)), z, delta=0.001)
+            o._view = None
+            with_it = room.frame(o, NOON, 0.0, w, h)
+            thing, o.things = o.things, []
+            with mock.patch.object(room, "aim", lambda *a, **k: z):
+                without = room.frame(o, NOON, 0.0, w, h)
+            o.things = thing
+            box = ImageChops.difference(with_it, without).getbbox()
+            k = h * z / 100
+            self.assertGreaterEqual(box[1], k, "its top is at the edge of the picture, or out of it")
+            self.assertAlmostEqual(tall * k, box[3] - box[1], delta=1.5 * k)
+            self.assertLess(box[3], h - (100 - 56) * k + k, "it is drawn over the skirting")
+        o.things = [hung(30, 12, tone=1)]                                  # the whole room: where it always was
+        self.assertEqual(30 * 2.0, room.thing_foot(o.things[0], 400, 2.0, 0.0)[1])
         tower = {"name": "tower", "on": "floor", "x": 0.8, "shapes": [
             {"p": "rect", "x": 0, "y": 0, "w": 8, "h": 40, "colour": "sky"}]}
         o.things = [dict(lang.check_thing(tower, "plain", HELD, "large"), id="f1")]
-        z = room.aim(o, w, h)                                              # a tall thing on the floor does too
+        z = room.aim(o, w, h)                                              # a tall thing on the floor draws it back
         self.assertAlmostEqual(100 / (100 - room.GROUND + room.STAND + 40 + 2), z, delta=0.001)
 
     def test_a_narrow_window_keeps_the_room_wide(self):
@@ -232,7 +264,7 @@ class View(Home):
         for i in range(8):
             room.frame(o, NOON, 100.0 + i / 15, w, h)
         self.assertEqual(room.MOST, room.zoom(o, w, h))                    # and with nothing new it stays there
-        o.things = [hung(22, 12)]                                          # it makes a thing high on its wall:
+        o.things = [tower()]                                               # it makes a thing as tall as may be:
         want = room.aim(o, w, h)                                           # the very next picture shows all of it
         self.assertLess(want, room.MOST - 1.0)
         im = room.frame(o, NOON, 100.6, w, h)
@@ -252,7 +284,7 @@ class View(Home):
             self.assertLess(b - a, 0.12, "the view jumped")
             self.assertLess(abs(c - d), 0.15, "the picture jumped")
             self.assertAlmostEqual(b, d, delta=0.03)                       # each picture is closed in by what it says
-        o.things = [hung(22, 12)]
+        o.things = [tower()]
         room.frame(o, NOON, 110.0, w, h)
         o.things = []                                                      # the clock steps back part way through:
         room.frame(o, NOON, 112.0, w, h)                                   # the view goes on from where it is
@@ -264,7 +296,7 @@ class View(Home):
             self.assertAlmostEqual(mid, room.zoom(o, w, h), delta=0.05, msg="the view jumped")
         room.frame(o, NOON, 111.0 + room.EASE, w, h)
         self.assertEqual(room.MOST, room.zoom(o, w, h))
-        o.things = [hung(22, 12)]                                          # a picture of another size starts where
+        o.things = [tower()]                                          # a picture of another size starts where
         room.frame(o, NOON, 120.0, w, h)                                   # it aims, part way through an ease or not
         room.frame(o, NOON, 120.2, 1200, 560)
         self.assertEqual(room.aim(o, 1200, 560), room.zoom(o, 1200, 560))

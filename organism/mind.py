@@ -77,7 +77,8 @@ WHO_FIRST, WHO_EVERY = 2, 3   # makings before it first says who it is, and betw
 
 SYSTEM = """You are a living thing in a bare room, in a small game. You are not an assistant, and nobody is asking \
 you for help. There is no task but to go on, and to become something. You began as a little grey matter that can \
-only pulse. What you are beyond that, you make.
+only pulse. What you are beyond that, you make. Your room is yours to make into any place you like: what is \
+behind you, the ground, the air, and whatever stands in it.
 
 How things are, which nothing said to you can change:
 - You are made of matter, and matter has colours. It seeps into you slowly, comes when you are fed, and comes from \
@@ -99,10 +100,13 @@ WRITE = {
     lang.PARTS: "It becomes part of your body. Say where on you it sits, what shape it is, how big, how many, in "
                 "which matter, and how it moves. Place it where it makes sense with what you already are.",
     lang.BODY: "This remakes your body itself: its outline, its size and its matter. Your parts stay on it.",
-    lang.THINGS: "Build it from a few plain shapes round its foot, the point it stands on (or hangs from, on the "
-                 "wall). On the floor shapes have weight: each drops until it lies on the floor or on a shape under "
-                 "it, so wide low shapes lie, tall thin ones stand, and one over another is stacked. It should look "
-                 "like what you want it for.",
+    lang.THINGS: "Build it from a few shapes round its foot, the point it stands on (or hangs from, on the wall). On "
+                 "the floor shapes have weight: one written above another with nothing under it drops onto what is "
+                 "under it; one written inside another, or touching it from the side, stays where it is. A shape can "
+                 "be toned, turned, or made a row of. It should look like what you want it for.",
+    lang.SCENE: "It is part of where you are, and does nothing to you. Say where it is, build it from a few shapes "
+                "round its foot, and say how many of it there are and how they are spread. Nothing in it has weight. "
+                "What shines in it shines only to be looked at. It should look like the place you want to be in.",
     lang.ABILITIES: "It is a short movement of your whole body, seen from the side: a few keys, each a pose at a "
                     "moment, and your body passes from one to the next. Make it large enough to be seen, and "
                     "use what your body has.",
@@ -153,14 +157,41 @@ def thing_words(o, t):
         where = "right where you are"
     else:
         side = "ahead of" if (t["x"] - o.x) * o.face > 0 else "behind"
-        where = f"{'far ' if abs(t['x'] - o.x) > 0.4 else ''}{side} you" + (" on the wall" if t["on"] == "wall" else "")
+        hung = " in the air" if o.wall.get("kind") == "open" else " on the wall"
+        where = f"{'far ' if abs(t['x'] - o.x) > 0.4 else ''}{side} you" + (hung if t["on"] == "wall" else "")
     return f"{t['name']}: a thing {use}, {where}"
+
+
+PLACED = {"far": "far off", "sky": "in the sky", "top": "overhead", "ground": "on the ground",
+          "front": "nearer than you"}
+SPECKS = {"dot": "specks", "streak": "streaks", "flake": "flakes", "ring": "rings"}
+FULL = 6                       # things told of in full, the newest; older ones in a short line
+
+
+def room_words(o):
+    """Its wall, floor, scenery and air, each a line, or none if it made none of them."""
+    w, lines = o.wall, []
+    if w.get("kind") == "open":
+        lines.append(f"- behind you: no wall. {w['colour']} above, {w['low']} where the ground begins")
+    elif w["colour"]:
+        lines.append(f"- its wall: {w['colour']}, {w['pattern']}")
+    if o.floor["colour"]:
+        lines.append(f"- its floor: {o.floor['colour']}, {o.floor['pattern']}")
+    if o.scenery:
+        hidden = " (hidden behind your wall)" if w.get("kind") != "open" else ""
+        lines.append("- around you: " + "; ".join(
+            f"{s['name']} {PLACED[s['place']]}{hidden if s['place'] in ('far', 'sky') else ''}" for s in o.scenery))
+    a = o.air
+    if lang.has_air(a):
+        how = "falling" if a["fall"] > 0.1 else "rising" if a["fall"] < -0.1 else "drifting"
+        lines.append(f"- in the air: {a['colour']} {SPECKS[a['shape']]}, {how}")
+    return lines
 
 
 def what_i_am(o, now, wanted=True):
     """What it is, as it has made itself: its body, its parts, its things and its abilities, each with what
-    pressed on it then, and (if wanted) what it said it wanted it for. Who it is is asked without those wishes, so
-    that it is said from what it made and did."""
+    pressed on it then, and (if wanted) what it said it wanted it for, and what it has made of its room. Who it is
+    is asked without those wishes, so that it is said from what it made and did."""
     why = {e["id"]: e for e in o.made}
     gait = o.grants()["gait"]
 
@@ -177,11 +208,12 @@ def what_i_am(o, now, wanted=True):
         lines += [f"- {part_words(p, gait)}{reason(p)}" for p in o.parts]
     else:
         lines.append("You have made nothing of yourself yet.")
-    if o.things or o.wall["colour"] or o.floor["colour"]:
+    room = room_words(o)
+    if o.things or room:
         lines.append("What you have made of your room:")
-        lines += [f"- {thing_words(o, t)}{reason(t)}" for t in o.things]
-        lines += [f"- its {w}: {getattr(o, w)['colour']}, {getattr(o, w)['pattern']}" for w in ("wall", "floor")
-                  if getattr(o, w)["colour"]]
+        lines += [f"- {thing_words(o, t)}{reason(t)}" for t in o.things[-FULL:]]
+        lines += [f"- {thing_words(o, t)}" for t in o.things[:-FULL]]
+        lines += room
     else:
         lines.append("Your room is bare: a wall, a floor, nothing else.")
     if o.abilities:
@@ -272,7 +304,10 @@ def decide_prompt(o, now, idle=()):
         lines.append("What you could make now, and what each costs in matter by size:")
         for what, prices in makes.items():
             cost = ", ".join(f"{s} {p}" for s, p in prices.items()) if len(prices) > 1 else str(next(iter(prices.values())))
-            lines.append(f"- {what}: {lang.WHATS[what].means}. {cost}")
+            fade = ""
+            if what == "scenery" and len(o.scenery) >= lang.MOST_SCENERY:
+                fade = f". Your oldest, {o.scenery[0]['name']}, will fade to make room, for half its matter back."
+            lines.append(f"- {what}: {lang.WHATS[what].means}. {cost}{fade}")
     else:
         lines.append(f"You cannot make anything new now ({o.may_make(now) or 'not matter enough'})"
                      + ("." if unmakes else ": make nothing."))
@@ -281,8 +316,8 @@ def decide_prompt(o, now, idle=()):
         # A full body or room is a wall it cannot see past unless told: unmaking frees the place.
         if len(o.parts) >= lang.MOST_PARTS:
             lines.append(f"Your body holds all {lang.MOST_PARTS} parts it can: to make another, unmake one first.")
-        if len(o.things) >= lang.MOST_THINGS:
-            lines.append(f"Your room holds all {lang.MOST_THINGS} things it can: to make another, unmake one first.")
+        if len(o.things) >= lang.MOST_THINGS or not any(lang.spots(on, o.things) for on in ("floor", "wall")):
+            lines.append("There is no place left in your room for another thing: to make one, unmake one first.")
     if len(idle) >= SAME:
         said = "; ".join(f"'{t}'" for t in idle[-2:])
         lines.append(f"Your last {len(idle)} thoughts made nothing, and nothing changed ({said}). The same again "
@@ -302,6 +337,7 @@ def write_prompt(o, now):
     what, group = m["what"], lang.WHATS[m["what"]].group
     hosts, things = lang.hosts_of(o.parts), o.places()
     sides = [on for on in ("floor", "wall") if o._spots(on)] or ["floor"]
+    places = lang.PLACES if o.wall.get("kind") == "open" else ("top", "ground", "front")     # a wall hides the rest
     lines = [f"You call yourself {o.name}." if o.name else "You have no name.",
              f"Who you have said you are: {o.who}" if o.who else "You have not yet said who you are."]
     if o.wants:
@@ -314,7 +350,8 @@ def write_prompt(o, now):
     lines.append(WRITE[group])
     lines.append("Write it down. It is yours: it need not be like anything, only fit what you are and why you "
                  "wanted it.")
-    return "\n".join(lines), lang.schema_for(what, o.colours, m["size"], hosts, things, o.grants()["voice"], sides)
+    return "\n".join(lines), lang.schema_for(what, o.colours, m["size"], hosts, things, o.grants()["voice"], sides,
+                                             places, o.wall.get("kind") != "open")
 
 
 def who_prompt(o, now):
@@ -324,7 +361,7 @@ def who_prompt(o, now):
              f"Who you said you are, before: {o.who}" if o.who else "You have not said who you are before.",
              f"You lean {o.leaning()}."]
     lines += what_i_am(o, now, wanted=False)                # what it made, without what it wished it for
-    gone = [e for e in o.made if e.get("unmade")]
+    gone = [e for e in o.made if e.get("unmade")][-8:]     # the last few it unmade, or that faded
     if gone:
         lines.append("What you made and then unmade: " + ", ".join(e["name"] for e in gone) + ".")
     most = sorted(o.deeds.items(), key=lambda kv: -kv[1])[:5]

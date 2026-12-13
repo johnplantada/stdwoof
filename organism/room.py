@@ -2,9 +2,11 @@
 
 frame() makes one picture of the moment, w by h pixels, in the same pixel art as the dog's room (mypet/scene.py):
 drawn small and scaled up by a whole number. The room is 100 units tall, the wall meeting the floor at 60 and the
-organism standing at 88. The shell (wall and floor, as the organism has painted them) and each thing it has
-made are drawn once and kept; each frame adds the organism (body.py), the matter it was fed, the little effects,
-the hour's light, and the bubble its thought is written in (main.py writes the words).
+organism standing at 88. What does not move behind it (the backdrop: the wall or an open sky, the ground, and its
+still scenery) and each thing and piece it has made are drawn once and kept; each frame adds what moves (a thing
+that sways, bobs or flickers, scenery that drifts), the organism (body.py), the matter it was fed, the little
+effects, the air, the hour's light, and the bubble its thought is written in (main.py writes the words). A room
+made before shapes could turn, move or be scenery is drawn by the same code it always was, to the same pixels.
 
 The picture closes in on what there is to see (aim): a small organism in a bare room is shown large, and the view
 draws back as it grows and as it hangs things on its wall. Closed in, the bottom of the room is what is seen: the
@@ -15,15 +17,26 @@ of the picture (stands); at a moment it reaches further than that, a narrow body
 things may still be cut at the side: a broad body, which is kept in only so far, and a large thing put at the very
 end of the room. The view is the game's, not the organism's: nothing of it is saved.
 
-Nothing here is the organism's to decide but what it made: a thing is the few plain shapes the language allows
-(language.check_thing), and the paint is a colour of matter it held and a pattern from a short list. The room is
-kept quieter than the organism: its paint is dulled, so what lives in it always stands out.
+Its wall may be open: a sky, a dark or a deep, its colour high up shading to another where the ground begins. Then
+at least SKY of what is seen is sky, and the ground begins lower as the view closes in. Scenery is placed in what is
+seen and sized to fit it: far off and in the sky (under an open wall only: a wall hides them), hanging overhead, on
+the ground behind it, or along the bottom in front of it. A thing hung on the wall is slid down into what is seen,
+so it never shrinks the organism; with no wall it hangs in the air over where the ground begins. One of the first
+shapes, plain, hangs where it always did, so a room made before looks as it did. Nothing of where things are
+drawn is saved; it is the view's.
+
+Nothing here is the organism's to decide but what it made: a thing or a piece of scenery is the shapes the language
+allows (language.check_thing, check_scenery), and the paint is a colour of matter it held and a pattern from a
+short list. A wall is kept quieter than the organism: its paint is dulled, so what lives in it always stands out;
+a sky may be bolder. What shines in its scenery shines at night only to be looked at: only a thing made to give
+light, or its own glow, is light in its life.
 """
 
 import colorsys
 import json
 import math
 import time
+import zlib
 from functools import lru_cache
 
 from PIL import Image, ImageChops, ImageDraw, ImageOps
@@ -48,6 +61,10 @@ EASE = 1.6                 # seconds the view takes to ease to a new zoom
 KEPT_IN = 0.1              # the most of its way across the room that a broad body is kept in from each end
 NARROW = 0.4               # a body narrower than this share of the picture is never let past its side
 SET_DOWN = 30.0            # units a second it comes down at, when what held it in the air is cut short
+SKY = 0.35                 # under an open wall, at least this share of what is seen is sky
+LEAST = {"far": 0.2, "sky": 0.3, "top": 0.3}       # the smallest a piece is drawn to fit what is seen of its place
+EASING_STEP, STEP = 4, 20  # scenery is drawn at k to the nearest 1/STEP, or 1/EASING_STEP while the view eases
+HALOS, POOLS = 6, 36       # pools of light at night from scenery, and from things, at most
 
 
 def _x(share, w, k):
@@ -68,25 +85,91 @@ def quiet(c):
     return tuple(round(x * 255) for x in colorsys.hsv_to_rgb(h, min(s, 0.42), max(0.34, min(0.84, v))))
 
 
+def aired(c):
+    """A colour of matter as a sky or open ground: it may be bolder and darker than paint on a wall."""
+    h, s, v = colorsys.rgb_to_hsv(*(x / 255 for x in c))
+    return tuple(round(x * 255) for x in colorsys.hsv_to_rgb(h, min(s, 0.62), max(0.12, min(0.9, v))))
+
+
+def toned(name, tone=0):
+    """A colour of matter, each step of tone 22% paler (up) or darker (down)."""
+    c = lang.rgb(name)
+    return _lift(c, 0.22 * tone) if tone > 0 else _shade(c, -0.22 * tone) if tone < 0 else c
+
+
+def mix(a, b, by):
+    return tuple(round(x + (y - x) * by) for x, y in zip(a, b))
+
+
 def paints(wall, floor):
-    """The wall's and the floor's colours, as the room is painted."""
-    return (quiet(lang.rgb(wall["colour"])) if wall.get("colour") else BARE_WALL,
-            quiet(lang.rgb(floor["colour"])) if floor.get("colour") else BARE_FLOOR)
+    """The room's colours, as it is painted: (behind it high up, behind it low down, the ground)."""
+    open_ = wall.get("kind") == "open"
+    if not wall.get("colour"):
+        high = low = BARE_WALL
+    elif open_:
+        high = aired(toned(wall["colour"], wall.get("tone", 0)))
+        low = aired(toned(wall["low"], wall.get("low_tone", 0)))
+    else:
+        high = low = quiet(toned(wall["colour"], wall.get("tone", 0)))
+    if not floor.get("colour"):
+        return high, low, BARE_FLOOR
+    return high, low, (aired if open_ else quiet)(toned(floor["colour"], floor.get("tone", 0)))
 
 
 # ------------------------------------------------------------------ the shell ----
 
-@lru_cache(maxsize=6)
+def view(wall, topu):
+    """Where the ground begins in a picture whose top is topu units down the room, and how far down what hangs
+    overhead may come, in units. Under an open wall at least SKY of what is seen is sky."""
+    seen = 100 - topu
+    if wall.get("kind") == "open":
+        he = min(80.0, max(float(wall.get("horizon", FLOOR)), topu + SKY * seen))
+        return he, he
+    return float(FLOOR), max(float(FLOOR), topu + SKY * seen)
+
+
 def shell(w, h, wall_json, floor_json):
-    """The room with nothing in it: the wall and the floor, as painted."""
+    """The room with nothing in it, as it always was: the wall and the floor, as painted."""
     wall, floor = json.loads(wall_json), json.loads(floor_json)
-    k = h / 100
-    cw, cf = paints(wall, floor)
-    im = Image.new("RGB", (w, h), cw)
+    high, _, ground = paints(wall, floor)
+    im = Image.new("RGB", (w, h), high)
+    draw_wall(im, w, h / 100, high, wall.get("pattern", "plain"))
+    draw_ground(im, w, h / 100, ground, floor.get("pattern", "plain"), FLOOR, _shade(high, 0.12))
+    return im
+
+
+@lru_cache(maxsize=6)
+def backdrop(w, h, seen, wall_json, floor_json, still_json, step=STEP):
+    """Everything behind the organism that does not move, for a picture whose bottom seen rows are seen: the wall,
+    or the sky and what is far off; the ground from where it begins; the still scenery behind the first piece that
+    moves (see _frame). With a wall and nothing round it, it is the shell."""
+    wall, floor, still = json.loads(wall_json), json.loads(floor_json), json.loads(still_json)
+    k, top = h / 100, h - seen
+    he, low = view(wall, top / k)
+    c_high, c_low, c_ground = paints(wall, floor)
+    im = Image.new("RGB", (w, h), c_high)
+    open_ = wall.get("kind") == "open"
+    if open_:
+        art._bands(im, [0, top, w - 1, max(top + 2, round(he * k))], c_high, c_low, 6, seam=max(2.0, 1.5 * k))
+        for place in ("sky", "far"):
+            for sc in sorted((s for s in still if s["place"] == place),
+                             key=lambda s: -s["deep"] if place == "far" else s["deep"]):
+                paste_piece(im, sc, w, k, top / k, he, low, c_low, 0.0, step=step)
+    else:
+        draw_wall(im, w, k, c_high, wall.get("pattern", "plain"))
+    draw_ground(im, w, k, c_ground, floor.get("pattern", "plain"), he, c_low if open_ else _shade(c_high, 0.12))
+    for sc in sorted((s for s in still if s["place"] == "ground"), key=lambda s: -s["deep"]):
+        paste_piece(im, sc, w, k, top / k, he, low, c_low, 0.0, step=step)
+    for sc in (s for s in still if s["place"] == "top"):
+        paste_piece(im, sc, w, k, top / k, he, low, c_low, 0.0, step=step)
+    return im
+
+
+def draw_wall(im, w, k, cw, pattern):
+    """A wall of colour cw down to the floor's seam at FLOOR, with its pattern and a skirting."""
     d = ImageDraw.Draw(im)
     ink, top = _shade(cw, 0.1), _shade(cw, 0.05)
     d.rectangle([0, 0, w, 3 * k], fill=top)
-    pattern = wall.get("pattern", "plain")
     if pattern == "bands":
         for y in range(10, FLOOR - 6, 12):
             d.rectangle([0, y * k, w, (y + 5) * k], fill=ink)
@@ -107,34 +190,47 @@ def shell(w, h, wall_json, floor_json):
     d.rectangle([0, (FLOOR - 3.5) * k, w, FLOOR * k], fill=_lift(cw, 0.22))          # a skirting, in every room
     d.line([(0, (FLOOR - 3.5) * k), (w, (FLOOR - 3.5) * k)], fill=_shade(cw, 0.18))
 
-    d.rectangle([0, FLOOR * k, w, h], fill=cf)
+
+def draw_ground(im, w, k, cf, pattern, top, under):
+    """The ground of colour cf from top units down to the bottom, with its pattern: the floor's rows, from the seam
+    at FLOOR to the bottom, are fitted between the two. Water shades from pale to deep; a void is no ground at
+    all, only under going on down."""
+    d, h = ImageDraw.Draw(im), im.height
+    m = (lambda y: y * k) if top == FLOOR else (lambda y: (top + (y - FLOOR) * (100 - top) / (100 - FLOOR)) * k)
+    if pattern == "void":
+        d.rectangle([0, m(FLOOR), w, h], fill=under)
+        return
+    d.rectangle([0, m(FLOOR), w, h], fill=cf)
     seam, lit = _shade(cf, 0.14), _lift(cf, 0.08)
-    pattern = floor.get("pattern", "plain")
     rows = (FLOOR, 65, 71, 78, 87, 101)
+    if pattern == "water":
+        for i, f in enumerate((0.0, 0.14, 0.32, 0.56, 0.8)):
+            d.rectangle([0, m(FLOOR + 40 * f), w, h], fill=mix(_lift(cf, 0.3), _shade(cf, 0.25), i / 4))
+        d.line([(0, m(FLOOR)), (w, m(FLOOR))], fill=_lift(cf, 0.45))
+        return
     if pattern == "planks":
         for i, (y0, y1) in enumerate(zip(rows, rows[1:])):
-            d.rectangle([0, y0 * k, w, y1 * k], fill=(cf, lit)[i % 2])
-            d.line([(0, y0 * k), (w, y0 * k)], fill=seam)
+            d.rectangle([0, m(y0), w, m(y1)], fill=(cf, lit)[i % 2])
+            d.line([(0, m(y0)), (w, m(y0))], fill=seam)
             for x in range(round(((i * 23) % 52) * k), w, round(52 * k)):
-                d.line([(x, y0 * k), (x, y1 * k)], fill=seam)
+                d.line([(x, m(y0)), (x, m(y1))], fill=seam)
     elif pattern == "tiles":
         for i, (y0, y1) in enumerate(zip(rows, rows[1:])):
             wide = max(6, round((14 + 5 * i) * k))
             for j, x in enumerate(range(-wide // 2 * (i % 2), w, wide)):
-                d.rectangle([x, y0 * k, x + wide - 1, y1 * k], fill=(cf, lit)[(i + j) % 2])
-            d.line([(0, y0 * k), (w, y0 * k)], fill=seam)
+                d.rectangle([x, m(y0), x + wide - 1, m(y1)], fill=(cf, lit)[(i + j) % 2])
+            d.line([(0, m(y0)), (w, m(y0))], fill=seam)
     elif pattern == "moss":
         for i in range(max(20, w // 4)):
-            x, y = (i * 53) % w, (FLOOR + 2 + (i * 29) % 38) * k
+            x, y = (i * 53) % w, m(FLOOR + 2 + (i * 29) % 38)
             d.line([(x, y), (x + round(k), y - 2 * k)], fill=(lit, seam)[i % 2])
     elif pattern == "sand":
         for i in range(max(40, w // 2)):
-            x, y = (i * 37) % w, (FLOOR + 1 + (i * 17) % 39) * k
+            x, y = (i * 37) % w, m(FLOOR + 1 + (i * 17) % 39)
             d.point((x, y), fill=(lit, seam)[i % 2])
     else:
-        d.rectangle([0, (FLOOR + 10) * k, w, h], fill=lit)
-    d.rectangle([0, FLOOR * k, w, FLOOR * k + max(1, round(0.8 * k))], fill=_shade(cf, 0.3))
-    return im
+        d.rectangle([0, m(FLOOR + 10), w, h], fill=lit)
+    d.rectangle([0, m(FLOOR), w, m(FLOOR) + max(1, round(0.8 * k))], fill=_shade(cf, 0.3))
 
 
 # ------------------------------------------------------------------- things ----
@@ -176,11 +272,9 @@ def _shape(d, s, ox, oy, k):
             d.line([(x0 + 1, y0 + 1), (x1 - 1, y0 + 1)], fill=_lift(fill, 0.25))
 
 
-@lru_cache(maxsize=24)
-def thing_pictures(spec_json, k):
-    """A thing as two pictures, what is behind the organism and what is in front of it, each with where its foot
-    is in it: ((back, front), (ox, oy)). front is None when nothing is."""
-    spec = json.loads(spec_json)
+def _old_pictures(spec, k):
+    """A thing of the first shapes as it was always drawn: each half on a canvas 84 units square, and where its
+    foot is in it."""
     span = lang.SPAN["large"]
     size = (round((span * 2 + 4) * k), round((span * 2 + 4) * k))
     ox, oy = size[0] / 2, size[1] - 2 * k
@@ -194,27 +288,326 @@ def thing_pictures(spec_json, k):
         for s in shapes:
             _shape(d, s, ox, oy, k)
         out.append(im)
-    return tuple(out), (ox, oy)
+    return out, (ox, oy)
 
 
-def thing_foot(thing, w, k):
-    """Where a thing's foot is in the picture, in pixels."""
+# Every other shape, and every shape of a thing that moves, is an outline in its own box w by h (u from -0.5 to 0.5
+# across, v from 0 to 1 up), turned about its middle and drawn at whole pixels. Nothing in it is chance: what is
+# uneven (a blob, a ridge) is worked out from the shape's own numbers.
+
+def _h(seed, i, j=0):
+    """A number from 0 to 1 that is always the same for the same seed, i and j."""
+    return (zlib.crc32(f"{seed}:{i}:{j}".encode()) & 0xFFFFFF) / 2 ** 24
+
+
+def seed_of(spec):
+    """What a making's motion and copies are worked out from: its data, but not its name or id."""
+    return zlib.crc32(json.dumps({k: v for k, v in spec.items() if k not in ("id", "name")}, sort_keys=True).encode())
+
+
+def _ell(cx, cy, rx, ry, a0=0, a1=360, n=20):
+    angles = [math.radians(a0 + (a1 - a0) * i / n) for i in range(n + (0 if a1 - a0 == 360 else 1))]
+    return [(cx + rx * math.cos(a), cy + ry * math.sin(a)) for a in angles]
+
+
+def _outline(s, fine):
+    """A shape in its own box: (its outline to fill, or None; the line it is stroked along and how thick, as a
+    share of its lesser side, or None). fine is how many corners a round one has."""
+    p, seed = s["p"], f"{s['w']}:{s['h']}:{s['x']}"
+    if p == "oval":
+        return _ell(0, 0.5, 0.5, 0.5, n=fine), None
+    if p == "tri":
+        return [(-0.5, 0), (0.5, 0), (0, 1)], None
+    if p == "dome":
+        return _ell(0, 0, 0.5, 1, 0, 180, fine // 2), None
+    if p == "drop":
+        return [(0, 1)] + _ell(0, 0.36, 0.5, 0.36, 150, 390, fine // 2), None
+    if p == "star":
+        return [(0.5 * (1 if i % 2 == 0 else 0.42) * math.sin(math.pi * i / 5),
+                 0.5 + 0.5 * (1 if i % 2 == 0 else 0.42) * math.cos(math.pi * i / 5)) for i in range(10)], None
+    if p == "blob":                                     # uneven, then stretched to its box, so it sits on its foot
+        pts = [((0.78 + 0.22 * _h(seed, i)) * math.cos(math.pi * i / 6),
+                (0.78 + 0.22 * _h(seed, i, 1)) * math.sin(math.pi * i / 6)) for i in range(12)]
+        us, vs = [u for u, _ in pts], [v for _, v in pts]
+        return [((u - min(us)) / (max(us) - min(us)) - 0.5, (v - min(vs)) / (max(vs) - min(vs))) for u, v in pts], None
+    if p == "ridge":                                    # an uneven skyline, as high at both ends, filled below
+        return ([(-0.5, 0)] + [(-0.5 + i / 8, 0.5 if i in (0, 8) else 0.35 + 0.65 * _h(seed, i, 2)) for i in range(9)]
+                + [(0.5, 0)]), None
+    if p == "line":
+        half = min(s["w"], 3.0) / s["w"] / 2
+        return [(-half, 0), (half, 0), (half, 1), (-half, 1)], None
+    if p == "arc":
+        return None, (_ell(0, 0, 0.39, 0.89, 0, 180, fine // 2), 0.22)
+    if p == "ring":
+        e = _ell(0, 0.5, 0.41, 0.41, n=fine)
+        return None, (e + e[:1], 0.18)
+    if p == "poly":
+        return [(a - 0.5, b) for a, b in zip(s["pts"][::2], s["pts"][1::2])], None
+    return [(-0.5, 0), (0.5, 0), (0.5, 1), (-0.5, 1)], None
+
+
+def draw_shape(d, s, ox, oy, k, paint=None, unlit=False, only_lit=False):
+    """One shape, and each copy in its row, with its foot at (ox, oy): filled, with a darker edge, and a lighter top
+    on an upright oval or rect, as the first shapes have. What shines is paler, with no edge. paint, if given, is
+    done to every colour (far off, or nearer than the organism). A shape too thin for an edge has none."""
+    if only_lit and not s["lit"]:
+        return
+    lit = s["lit"] and not unlit
+    c = toned(s["colour"], s.get("tone", 0))
+    fill = _lift(c, 0.35) if lit else c
+    fill = paint(fill) if paint else fill
+    thin = min(s["w"], s["h"]) * k < 3.5
+    edge = fill if lit or thin else _shade(fill, 0.25 if paint else 0.45)
+    fill_pts, stroke = _outline(s, max(16, min(96, round((s["w"] + s["h"]) * k / 2))))
+    a = math.radians(s.get("turn", 0))
+    ca, sa, hh = math.cos(a), math.sin(a), lang.half(s)[1]
+    for i in range(s.get("n", 1)):
+        cx, mid = s["x"] + i * s.get("dx", 0.0), s["y"] + hh + i * s.get("dy", 0.0)
+
+        def at(u, v):
+            x, y = u * s["w"], (v - 0.5) * s["h"]
+            return round(ox + (cx + x * ca - y * sa) * k), round(oy - (mid + x * sa + y * ca) * k)
+
+        if stroke:
+            line, thick = stroke
+            d.line([at(u, v) for u, v in line], fill=fill, width=max(1, round(thick * min(s["w"], s["h"]) * k)),
+                   joint="curve")
+            continue
+        pts = [at(u, v) for u, v in fill_pts]
+        if s["p"] == "ridge":
+            d.polygon(pts, fill=fill)
+            d.line(pts[1:-1], fill=edge)
+        else:
+            d.polygon(pts, fill=fill, outline=edge)
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        upright = s["p"] in ("rect", "oval") and not s.get("turn") and not thin
+        if upright and max(xs) - min(xs) > 2 and max(ys) - min(ys) > 2:
+            box = [min(xs) + 1, min(ys) + 1, max(xs) - 1, max(ys) - 1]
+            if s["p"] == "oval":
+                d.arc(box, 200, 340, fill=_lift(fill, 0.25))
+            else:
+                d.line([(box[0], box[1]), (box[2], box[1])], fill=_lift(fill, 0.25))
+
+
+def _picture(shapes, k, box=None, paint=None, lean=0, sway=False, hung=False, unlit=False, only_lit=False):
+    """Some shapes as one picture cut to the box of box (or of their own), and where their foot is in it:
+    (picture, (ox, oy)). One that sways has room at its sides to lean by lean (-1, 0 or 1): its rows are moved by
+    whole pixels, none at its foot (or, hung, at its top), its tip 2 pixels at most."""
+    left = right = up = 2.0
+    for s in box or shapes:
+        l, r, _, t = lang.extent(s)
+        left, right, up = max(left, 1 - l), max(right, r + 1), max(up, t + 1)
+    shear = min(0.12, 2.0 / max(1.0, (up - 1) * k)) if sway else 0.0
+    pad = math.ceil(shear * (up - 1) * k) + 1 if sway else 0
+    size = (max(1, math.ceil((left + right) * k) + 2 * pad), max(1, math.ceil((up + 1) * k)))
+    ox, oy = round(left * k) + pad, round(up * k)
+    im = Image.new("RGBA", size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    for s in shapes:
+        draw_shape(d, s, ox, oy, k, paint, unlit, only_lit)
+    if lean:
+        pivot = oy - (up - 1) * k if hung else oy
+        im = im.transform(im.size, Image.Transform.AFFINE, (1, lean * shear, -lean * shear * pivot, 0, 1, 0),
+                          Image.Resampling.NEAREST)
+    return im, (ox, oy)
+
+
+def is_old(thing):
+    """Whether a thing is drawn as it always was: it does not move, and has only the first shapes, plain."""
+    return "moves" not in thing and all(s["p"] in lang.OLD_PRIMS and not ({"tone", "turn", "n"} & set(s))
+                                        for s in thing["shapes"])
+
+
+@lru_cache(maxsize=96)
+def thing_pictures(spec_json, k, lean=0, unlit=False):
+    """A thing as two pictures, what is behind the organism and what is in front of it, and where its foot is:
+    ((back, front), (ox, oy)). Each is (a picture, where its corner is from the foot's place) or None. An old
+    thing is its picture as it always was, cut to its box, so it lands on the same pixels; a new one is drawn
+    cut to its box, both halves in one box, so they share one foot."""
+    spec = json.loads(spec_json)
+    if is_old(spec):
+        pics, foot = _old_pictures(spec, k)
+        return tuple(None if im is None or not im.getbbox() else (im.crop(im.getbbox()), im.getbbox()[:2])
+                     for im in pics), foot
+    out, foot = [], (0, 0)
+    for shapes in (spec["shapes"][:spec["front"]], spec["shapes"][spec["front"]:]):
+        if shapes:
+            im, foot = _picture(shapes, k, spec["shapes"], None, lean, spec.get("moves") == "sways",
+                                spec["on"] == "wall", unlit)
+            out.append((im, (0, 0)))
+        else:
+            out.append(None)
+    return tuple(out), foot
+
+
+def moved(moves, seed, i, t, k):
+    """How a copy of something that moves is drawn at the clock t: (pixels it is raised by, its lean, whether
+    what shines in it is out). Each copy is out of step with the others."""
+    ph = _h(seed, i, 9)
+    if moves == "sways":
+        return 0, (0, 1, 0, -1)[int(t / 0.8 + 4 * ph) % 4], False
+    if moves == "bobs":
+        return round((0.6 + 0.6 * math.sin(2 * math.pi * (t / 2.6 + ph))) * k), 0, False
+    if moves == "flickers":
+        return 0, 0, _h(seed, int(3 * t + 7 * ph), i) < 0.3
+    return 0, 0, False
+
+
+def hangs(wall):
+    """The lowest a thing on the wall is slid down to, in units: over the skirting, or with no wall, over where the
+    ground begins."""
+    return min(56.0, wall.get("horizon", FLOOR) - 2.0) if wall.get("kind") == "open" else 56.0
+
+
+def thing_foot(thing, w, k, topu=0.0, lowest=56.0):
+    """Where a thing's foot is in the picture, in pixels, when the top of what is seen is topu units down the room.
+    One on the wall is slid down into what is seen, to lowest at most (see hangs); one of the first shapes, plain
+    (is_old), hangs where it always did, so a room made before looks as it did."""
     x = _x(thing["x"], w, k)
-    return (x, thing["y"] * k) if thing["on"] == "wall" else (x, (GROUND - STAND) * k)
+    if thing["on"] != "wall":
+        return x, (GROUND - STAND) * k
+    if is_old(thing):
+        return x, thing["y"] * k
+    return x, min(lowest, max(thing["y"], topu + lang.top_of(thing["shapes"]) + 2)) * k
 
 
-def lights(o, w, k, anchors, px):
-    """Where light comes from in the room, as (x, y, radius) in pixels: the shapes that shine, and its own glow."""
+def _pool(fx, fy, s, k):
+    if "turn" not in s and "n" not in s:
+        return fx + s["x"] * k, fy - (s["y"] + s["h"] / 2) * k, (16 + max(s["w"], s["h"])) * k
+    left, right, bottom, top = lang.extent(s)
+    return fx + (left + right) / 2 * k, fy - (bottom + top) / 2 * k, (16 + max(right - left, top - bottom)) * k
+
+
+def lights(o, w, k, anchors, px, topu=0.0, halos=()):
+    """Where light comes from in the room, as (x, y, radius) in pixels: the shapes of things that shine (the
+    largest POOLS of them), the halos round what shines in its scenery, and its own glow."""
     out = []
     for t in o.things:
-        fx, fy = thing_foot(t, w, k)
+        fx, fy = thing_foot(t, w, k, topu, hangs(o.wall))
         lit = [s for s in t["shapes"] if s["lit"]]
         if t["use"] == "light" and not lit:
             lit = t["shapes"][-1:]
-        out += [(fx + s["x"] * k, fy - (s["y"] + s["h"] / 2) * k, (16 + max(s["w"], s["h"])) * k) for s in lit]
+        out += [_pool(fx, fy, s, k) for s in lit]
+    if len(out) > POOLS:
+        out = sorted(out, key=lambda p: -p[2])[:POOLS]
+    out += list(halos)
     for dx, up, r in anchors.get("glows", ()):
         out.append((px + dx * k * o.face, (GROUND - up) * k, (10 + 2.5 * r) * k))
     return out
+
+
+# ------------------------------------------------------------------ scenery ----
+# Each piece is placed in what is seen, and sized to fit it, so it never draws the view back. Far off and the sky
+# are behind an open wall only, over where the ground begins (he); what hangs overhead comes down to low at most.
+
+@lru_cache(maxsize=384)
+def piece_picture(shapes_json, k, hung=False, paint=None, lean=0, unlit=False, only_lit=False, mirrored=False):
+    """A piece's shapes as one picture, and where its foot is in it: hung flips it top to bottom, mirrored side to
+    side. paint is ("haze", colour, by) to mix it toward the colour where the ground begins, or ("dark", by)."""
+    tint = None
+    if paint and paint[0] == "haze":
+        tint = lambda c: mix(c, paint[1], paint[2])     # noqa: E731
+    elif paint:
+        tint = lambda c: _shade(c, paint[1])            # noqa: E731
+    im, (ox, oy) = _picture(json.loads(shapes_json), k, None, tint, lean, lean != 0, False, unlit, only_lit)
+    if hung:
+        im, oy = ImageOps.flip(im), im.height - 1 - oy
+    if mirrored:
+        im, ox = ImageOps.mirror(im), im.width - ox
+    return im, (ox, oy)
+
+
+def _step(v, least):
+    return max(least, min(1.0, math.floor(v * 20) / 20))
+
+
+def copies_at(sc, t, w, k, topu, he, low):
+    """Each copy of a piece at the clock t, as (i, x, foot, size, mirrored): x and foot in pixels, size against
+    its own. topu is the top of what is seen, he where the ground begins, low how far down what hangs may come."""
+    seed, n, place = seed_of(sc), sc["copies"], sc["place"]
+    ex = [lang.extent(s) for s in sc["shapes"]]
+    high, halfw = max(e[3] for e in ex), (max(e[1] for e in ex) - min(e[0] for e in ex)) / 2
+    out = []
+    for i in range(n):
+        share = sc["x"] + sc["spread"] * ((i + 0.5) / n - 0.5 + sc["loose"] * (_h(seed, i, 1) - 0.5) / n)
+        size = (1.0, 0.85, 0.7)[min(2, int(3 * sc["loose"] * _h(seed, i, 2)))]
+        chance = _h(seed, i, 4)
+        if place == "sky":
+            size *= _step((he - topu - 1) / (high * size), LEAST["sky"])
+            foot = he - (0.1 + 0.8 * sc["deep"] + 0.3 * sc["loose"] * (chance - 0.5)) * (he - topu)
+            foot = min(he, max(foot, topu + high * size + 1))
+        elif place == "far":
+            size *= _step((he - topu - 1) / (high * size), LEAST["far"])
+            foot = he
+        elif place == "top":
+            size *= _step((low - topu - 1) / (high * size), LEAST["top"])
+            foot = topu
+        elif place == "ground":
+            size *= 1 - 0.6 * sc["deep"]
+            foot = min(GROUND - STAND, max(he, he + (GROUND - STAND - he) * (1 - sc["deep"])
+                                           + 4 * sc["loose"] * (chance - 0.5)))
+        else:
+            foot = 100.0
+        if sc["moves"] == "drifts":                     # across and round again, by its own width
+            m = halfw * size * k / w + 0.02
+            share = (share + m + t * 0.006 * (0.6 + 0.8 * _h(seed, i, 5))) % (1 + 2 * m) - m
+        out.append((i, share * w, foot * k, size, _h(seed, i, 3) < sc["loose"] / 2))
+    return out
+
+
+def paste_piece(im, sc, w, k, topu, he, low, low_colour, t, only_lit=False, hole=False, step=STEP):
+    """A piece pasted into im, each copy where it is at the clock t, cut where its place ends (see copies_at).
+    only_lit: only what shines in it. hole: what it covers is cut out of im instead. Its pictures are drawn at k
+    to the nearest 1/step, so they are kept from frame to frame; its places use the true k."""
+    place, seed = sc["place"], seed_of(sc)
+    shapes = json.dumps(sc["shapes"], sort_keys=True)
+    paint = ("haze", low_colour, round(0.15 + 0.45 * sc["deep"], 2)) if place == "far" else \
+        ("dark", 0.25) if place == "front" else None
+    cut = round(he * k) if place in ("sky", "far") else round(low * k) if place == "top" else None
+    for i, x, foot, size, mirrored in copies_at(sc, t, w, k, topu, he, low):
+        up, lean, unlit = moved(sc["moves"], seed, i, t, k)
+        if only_lit and unlit:
+            continue
+        pic, (ox, oy) = piece_picture(shapes, round(round(k * step) / step * size, 2), place == "top", paint, lean,
+                                      unlit, only_lit, mirrored)
+        px, py = round(x - ox), round(foot - oy + (up if place == "top" else -up))
+        if cut is not None and py + pic.height > cut:
+            if cut <= py:
+                continue
+            pic = pic.crop((0, 0, pic.width, cut - py))
+        im.paste((0, 0, 0, 0) if hole else pic, (px, py), pic)
+
+
+# ---------------------------------------------------------------------- air ----
+
+def speck(a, i, w, seen, k, t):
+    """Where speck i of the air is at the clock t, in pixels across and down what is seen. Nothing in it is both the
+    clock and the size of a unit, so it never jumps as the view eases."""
+    sp = 0.6 + 0.8 * _h("air", i, 3)
+    xs = (_h("air", i, 1) + a["drift"] * 0.08 * sp * t) % 1.0
+    ys = (_h("air", i, 2) + a["fall"] * 0.35 * sp * t) % 1.0
+    return int(xs * w + math.sin(0.8 * t + i) * a["sway"] * 2 * k) % w, int(ys * seen)
+
+
+def specks(d, a, w, top, seen, k, t, lit):
+    """What is in the air of the room at the clock t, over the seen rows from top: those that shine, or those that
+    do not. Each speck is placed by a share of the picture, so none jumps as the view eases."""
+    if not lang.has_air(a) or bool(a["lit"]) != lit:
+        return
+    c = toned(a["colour"], a["tone"])
+    c = (_lift(c, 0.4) if a["lit"] else c) + (235,)
+    for i in range(min(400, round(a["much"] * w * seen / 215))):
+        x, y = speck(a, i, w, seen, k, t)
+        y += top
+        if a["shape"] == "streak":
+            d.line([(x, y), (x - round(a["drift"] * 2), y - 3)], fill=c)
+        elif a["shape"] == "flake":
+            d.line([(x - 1, y), (x + 1, y)], fill=c)
+            d.line([(x, y - 1), (x, y + 1)], fill=c)
+        elif a["shape"] == "ring":
+            d.ellipse([x - 2, y - 2, x + 2, y + 2], outline=c)
+        else:
+            d.rectangle([x, y, x + (i % 3 == 0), y + (i % 3 == 0)], fill=c)
 
 
 @lru_cache(maxsize=8)
@@ -228,8 +621,25 @@ def _light(w, h, when, pools):
     seam = max(2, round(h / 70))
     for share, c in zip((1.0, 0.68, 0.4), steps):
         for x, y, r in pools:
-            art._dithered_ellipse(im, [x - r * share, y - r * share * 0.8, x + r * share, y + r * share * 0.8], c, seam)
+            _pool_of_light(im, [x - r * share, y - r * share * 0.8, x + r * share, y + r * share * 0.8], c, seam)
     return im
+
+
+def _pool_of_light(im, box, colour, seam):
+    """mypet.scene._dithered_ellipse, to the same pixels, worked over only the part of im its edge covers: while
+    the view eases at night every pool is drawn again each frame."""
+    x0, x1 = int(box[0] - seam), int(box[2] + seam)     # whole pixels, as the drawing makes of them
+    y0, y1 = int(box[1] - seam / 2), int(box[3] + seam / 2)
+    left, top = max(0, x0 - 1), max(0, y0 - 1)
+    right, bottom = min(im.width, x1 + 2), min(im.height, y1 + 2)
+    if right > left and bottom > top:
+        ring = Image.new("L", (right - left, bottom - top), 0)
+        ImageDraw.Draw(ring).ellipse([x0 - left, y0 - top, x1 - left, y1 - top], fill=255)
+        row = bytes((0, 255)) * ((right - left) // 2 + 2)      # every other pixel of the whole picture
+        dots = b"".join(row[(left + top + y) & 1:][:right - left] for y in range(bottom - top))
+        im.paste(colour, (left, top, right, bottom),
+                 ImageChops.multiply(ring, Image.frombytes("L", ring.size, dots)))
+    ImageDraw.Draw(im).ellipse(box, fill=colour)
 
 
 # ------------------------------------------------------------------ effects ----
@@ -349,12 +759,16 @@ def aim(o, w, h, clear=0.0):
     """How far the view should close in on the room, 1 (all of it) to MOST: as far as still shows the whole
     organism at the highest it ever comes with AIR over it, every thing it has made whole, and WIDE units of the
     room across. clear is the share of the picture's height the screen wants free over the organism, for the words
-    of a thought: half of AIR is kept under them, for what its reach was not measured at."""
+    of a thought: half of AIR is kept under them, for what its reach was not measured at. A thing on the wall is
+    slid down into what is seen (thing_foot), so it needs only to fit over where it is slid to, unless it hangs
+    where it always did; one that bobs needs a little more. Scenery is fitted into whatever is seen, and needs
+    nothing."""
     under, up = 100 - GROUND, _reach(o)[0]
     need = max(under + up + AIR, (under + up + AIR / 2) / max(0.05, 1 - clear))
     for thing in o.things:
-        foot = thing["y"] if thing["on"] == "wall" else GROUND - STAND
-        need = max(need, 100 - foot + max((s["y"] + s["h"] for s in thing["shapes"]), default=0.0) + 2)
+        bob = 1.2 if thing.get("moves") == "bobs" else 0.0
+        foot = GROUND - STAND if thing["on"] != "wall" else thing["y"] if is_old(thing) else hangs(o.wall)
+        need = max(need, 100 - foot + lang.top_of(thing["shapes"]) + 2 + bob)
     return max(1.0, min(MOST, 100 / need, 100 * w / (WIDE * h)))
 
 
@@ -437,25 +851,94 @@ def frame(o, now, t, w, h, bubble=None, clear=0.0):
     return small.resize((small.width * n, small.height * n), Image.Resampling.NEAREST).crop((0, 0, w, h))
 
 
-def _things(im, o, w, k, front):
+CLEAR = (0, 0, 0, 0)
+
+
+def _things(im, o, w, k, front, topu, t, void, shine):
+    """Its things, behind it or in front of it, each as it moves at the clock t; what they cover is cut out of
+    the shine."""
     for thing in o.things:
-        (back, fore), (ox, oy) = thing_pictures(json.dumps(thing, sort_keys=True), k)
+        moves = thing.get("moves", "still")
+        up, lean, unlit = moved(moves, seed_of(thing), 0, t, k)
+        (back, fore), (ox, oy) = thing_pictures(json.dumps(thing, sort_keys=True), k, lean, unlit)
         pic = fore if front else back
         if pic is None or (front and thing["on"] == "wall"):
             continue
-        fx, fy = thing_foot(thing, w, k)
-        if not front and thing["on"] == "floor":
-            span = max((abs(s["x"]) + s["w"] / 2 for s in thing["shapes"]), default=4)
+        fx, fy = thing_foot(thing, w, k, topu, hangs(o.wall))
+        if not front and thing["on"] == "floor" and not void:
+            span = max((max(-e[0], e[1]) for e in map(lang.extent, thing["shapes"])), default=4)
             art._shadow(ImageDraw.Draw(im, "RGBA"), fx, fy + 0.4 * k, span * k, max(1.0, 1.4 * k), 50)
-        im.paste(pic, (round(fx - ox), round(fy - oy)), pic)
+        pic, (bx, by) = pic
+        at = (round(fx - ox) + bx, round(fy - oy) - up + by)
+        im.paste(pic, at, pic)
+        if shine:
+            shine.paste(CLEAR, at, pic)
+
+
+def _ordered(pieces, place):
+    """The pieces in a place, in the order they are drawn: far off and on the ground the deepest first, in the
+    sky the lowest first."""
+    here = [s for s in pieces if s["place"] == place]
+    if place in ("far", "ground"):
+        return sorted(here, key=lambda s: -s["deep"])
+    return sorted(here, key=lambda s: s["deep"]) if place == "sky" else here
+
+
+def _halos(pieces, t, w, k, topu, he, low):
+    """The pools of light round what shines in its scenery at night: the HALOS largest, each where its copy is."""
+    out = []
+    for sc in pieces:
+        lit = [lang.extent(s) for s in sc["shapes"] if s["lit"]]
+        if sc["moves"] == "drifts" or not lit:
+            continue
+        for _, x, foot, size, mirrored in copies_at(sc, t, w, k, topu, he, low):
+            for left, right, bottom, top in lit:            # large enough as written, whatever size the copy is
+                m, up = max(right - left, top - bottom) * size, (bottom + top) / 2 * size * k
+                if m >= 6 * size:
+                    out.append((x + (left + right) / 2 * k * size * (-1 if mirrored else 1),
+                                foot + up if sc["place"] == "top" else foot - up, min(16 + m, 3 * m) * k))
+    return sorted(out, key=lambda p: -p[2])[:HALOS]
 
 
 def _frame(o, now, t, w, h, seen, bubble=None):
     """The room drawn w by h, and the bottom seen rows of it kept: the picture, before it is scaled up."""
-    k = h / 100
-    wall_json, floor_json = json.dumps(o.wall, sort_keys=True), json.dumps(o.floor, sort_keys=True)
-    im = shell(w, h, wall_json, floor_json).copy()
-    _things(im, o, w, k, front=False)
+    k, top = h / 100, h - seen
+    topu = top / k
+    open_, void = o.wall.get("kind") == "open", o.floor.get("pattern") == "void"
+    he, low = view(o.wall, topu)
+    c_high, c_low, c_ground = paints(o.wall, o.floor)
+    shown = [s for s in getattr(o, "scenery", ()) if open_ or s["place"] not in ("sky", "far")]   # a wall hides them
+    v = getattr(o, "_view", None)
+    step = EASING_STEP if v and v["z"] != v["to"] else STEP     # easing, its pictures are kept from frame to frame
+    if step != getattr(o, "_step", step):               # as an ease starts or ends every piece is drawn anew:
+        piece_picture.cache_clear()                     # those kept from before are never used again
+    o._step = step
+    # Behind it, in the order they are drawn. The still pieces up to the first that moves are kept in the
+    # backdrop; that one and all after it are pasted each frame, so a piece is as deep whether it moves or not.
+    order = [sc for place in ("sky", "far", "ground", "top") for sc in _ordered(shown, place)]
+    kept = next((i for i, sc in enumerate(order) if sc["moves"] != "still"), len(order))
+    im = backdrop(w, h, seen, json.dumps(o.wall, sort_keys=True), json.dumps(o.floor, sort_keys=True),
+                  json.dumps(order[:kept], sort_keys=True), step).copy()
+    for sc in order[kept:]:
+        paste_piece(im, sc, w, k, topu, he, low, c_low, t, step=step)
+    when = phase(time.localtime(now).tm_hour)
+    shine = None                                        # what shines in its scenery, pasted again after the night
+    if when != "day" and any(s["lit"] for sc in shown for s in sc["shapes"]):
+        shine, behind = Image.new("RGBA", im.size, CLEAR), False
+        for sc in order:                                # each piece cuts the shine of those behind it
+            if behind:
+                paste_piece(shine, sc, w, k, topu, he, low, c_low, t, hole=True, step=step)
+            if any(s["lit"] for s in sc["shapes"]):
+                paste_piece(shine, sc, w, k, topu, he, low, c_low, t, only_lit=True, step=step)
+                behind = True
+    if o.floor.get("pattern") == "water":
+        d, y0 = ImageDraw.Draw(im, "RGBA"), round(he * k)
+        for i in range(max(6, w // 22)):                # glints on the water, sliding by the clock
+            x = int(_h("glint", i, 1) * w + t * 2 * (1 + i % 3)) % w
+            y = y0 + 2 + int(_h("glint", i, 2) * max(1, h - y0 - 3))
+            d.line([(x, y), (x + round((1 + 3 * (y - y0) / max(1, h - y0)) * k), y)],
+                   fill=_lift(c_ground, 0.4) + (150,))
+    _things(im, o, w, k, False, topu, t, void, shine)
     d = ImageDraw.Draw(im, "RGBA")
 
     px = stands(o, w, k)
@@ -472,7 +955,7 @@ def _frame(o, now, t, w, h, seen, bubble=None):
     if act.name != Do.DO and 0 <= t - at < 1:
         pose["lift"] = max(pose["lift"], was - SET_DOWN * (t - at))
     o._lift = (pose["lift"], t)
-    layer, anchors = body.draw(o.spec(), pose, k, against=paints(o.wall, o.floor))
+    layer, anchors = body.draw(o.spec(), pose, k, against=(c_low, c_ground))
     o._anchors = anchors
     if o.face < 0:
         layer = ImageOps.mirror(layer)
@@ -485,10 +968,19 @@ def _frame(o, now, t, w, h, seen, bubble=None):
     left, px, o._moved = left + by, px + by, by / k
     lift = anchors.get("lift", 0.0)
     far = 1 / (1 + lift / 20)
-    art._shadow(d, px, (GROUND + 0.3) * k, max(3.0, anchors["half_w"]) * k * far, max(1.0, 1.6 * k * far), int(64 * far))
+    if not void:
+        art._shadow(d, px, (GROUND + 0.3) * k, max(3.0, anchors["half_w"]) * k * far, max(1.0, 1.6 * k * far),
+                    int(64 * far))
     im.paste(layer, (left, round(GROUND * k - body.ORIGIN_Y * k)), layer)
+    if shine:
+        shine.paste(CLEAR, (left, round(GROUND * k - body.ORIGIN_Y * k)), layer)
     o._across = ((left + box[0]) / w, (left + box[2]) / w) if box else None
-    _things(im, o, w, k, front=True)
+    _things(im, o, w, k, True, topu, t, void, shine)
+    for sc in _ordered(shown, "front"):
+        paste_piece(im, sc, w, k, topu, he, low, c_low, t, step=step)
+        if shine:
+            paste_piece(shine, sc, w, k, topu, he, low, c_low, t, hole=True, step=step)
+            paste_piece(shine, sc, w, k, topu, he, low, c_low, t, only_lit=True, step=step)
     d = ImageDraw.Draw(im, "RGBA")
 
     for m in o.motes:                                   # what it was fed: falling, then lying where it fell
@@ -507,11 +999,17 @@ def _frame(o, now, t, w, h, seen, bubble=None):
     if o.flash:
         over = max(0.0, anchors["top"][1] + AIR - 24) if o.flash[0] == "sound" else 0.0    # a sound is over its head
         effect(d, o.flash[0], px, (GROUND - over) * k, now - o.flash[1], k, t, glow)
+    air = getattr(o, "air", lang.AIR0)
+    specks(d, air, w, top, seen, k, t, lit=False)
 
-    when = phase(time.localtime(now).tm_hour)
     if when != "day":
-        pools = tuple((round(x / 4) * 4, round(y / 4) * 4, round(r)) for x, y, r in lights(o, w, k, anchors, px))
+        halos = _halos(shown, t, w, k, topu, he, low)
+        pools = tuple((round(x / 4) * 4, round(y / 4) * 4, round(r))
+                      for x, y, r in lights(o, w, k, anchors, px, topu, halos))
         im = ImageChops.multiply(im, _light(w, h, when, pools))
+        if shine:
+            im.paste(shine, (0, 0), shine)
+    specks(ImageDraw.Draw(im, "RGBA"), air, w, top, seen, k, t, lit=True)
     if seen < h:                                        # closed in: the top of the wall is left out
         im = im.crop((0, h - seen, w, h))
     if bubble:

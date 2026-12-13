@@ -47,12 +47,12 @@ For what the organism is and who decides what in it, see [The organism](organism
 | File | What is in it |
 |---|---|
 | `organism/acts.py` | Every act of its body (`pulse`, `rest`, `make`) named once, with its words, what its body must grant for it, and groups: the acts it may choose, the moving ones, the ones nothing cuts short. |
-| `organism/language.py` | The organism's language: everything it can make (a part, its body, a thing in its room, paint for the wall or floor, an ability) as data. The checkers, the prices, what a body's parts grant, and the schemas Claude answers in. |
+| `organism/language.py` | The organism's language: everything it can make (a part, its body, a thing in its room, a piece of scenery, its wall, floor or air, an ability) as data. The checkers, the prices, what a body's parts grant, and the schemas Claude answers in. |
 | `organism/life.py` | Matter, energy and ease, what it senses, what has been said between it and you (`talk`), what it does, making and unmaking and what they cost, time away, saving to `organism.json`. Draws nothing. |
 | `organism/mind.py` | The questions to Claude, each with the model that fits it (`MODELS`: Haiku, Sonnet or Opus) unless you choose one for all: what it does next and whether to make something; the making, written down in its language; who it is. Each is told the newest 12 lines said between it and you. Also the hour's budget of calls, and when to think, slower after thoughts that made nothing. |
-| `organism/instinct.py` | Chance, for when there is no mind: a making written by chance as raw data, a few plain thoughts, and a whole body from a seed for the tests and demos. |
+| `organism/instinct.py` | Chance, for when there is no mind: a making written by chance as raw data (things, scenery and paint as figures), a few plain thoughts, and a whole body from a seed for the tests and demos. |
 | `organism/body.py` | The body as a picture: any body the language can say, drawn from the side in the dog's pixel art, as finely as the room around it; where its parts are seated, and how a mass swells to carry them; and the pose for each act, its stride fitted to the floor it is told. |
-| `organism/room.py` | The room: the wall and floor as it painted them, the things it made, how far the view closes in (`aim`, `zoom`), where the organism's line is drawn across the room (`stands`), and one finished picture per frame. |
+| `organism/room.py` | The room: its wall or open sky, its ground, the scenery, things and air it made, how far the view closes in (`aim`, `zoom`), where the organism's line is drawn across the room (`stands`), and one finished picture per frame. |
 | `organism/voice.py` | What you hear: seven fixed sounds made from arithmetic, and the call its mouth gives it. `.venv/bin/python -m organism.voice` plays them. |
 | `organism/main.py` | The screen: the line that says how it is, the picture, keys, clicks, the talk line, who it is (`i`), the log (`l`) and the start-up options. |
 | `organism/__main__.py` | Starts the game: `python -m organism`. |
@@ -89,7 +89,7 @@ Run these from the repository's folder. No test asks Claude anything. If Claude 
 .venv/bin/python -m unittest tests.test_organism_body                   # one file
 ```
 
-On 12 December 2026 all 524 tests passed in about 64 seconds.
+On 12 December 2026 all 586 tests passed in about 70 seconds.
 
 | File | What it does |
 |---|---|
@@ -97,8 +97,10 @@ On 12 December 2026 all 524 tests passed in about 64 seconds.
 | `tests/test_organism.py` | The organism's language, life, mind, room and screen: 159 tests. |
 | `tests/test_organism_mind.py` | What has been said between the organism and you, and how its mind gets unstuck: 18 tests. |
 | `tests/test_organism_body.py` | The organism's body, drawn in every act: 74 tests. |
-| `tests/test_organism_view.py` | The organism's picture: how far it closes in, the ends of the room, clicks, the bubble and the sound ring: 22 tests. |
+| `tests/test_organism_view.py` | The organism's picture: how far it closes in, the ends of the room, clicks, the bubble and the sound ring: 23 tests. |
 | `tests/test_organism_voice.py` | What the organism sounds like. Sounds are measured, not played: 16 tests. |
+| `tests/test_organism_surroundings.py` | The organism's surroundings in its language and its picture: shapes, things that move, scenery, open walls, water, a void, air, and old rooms drawing as they did: 37 tests. |
+| `tests/test_organism_habitat.py` | The organism's surroundings in its life and mind: what is offered and what it costs, the fade, saving and loading, what its mind is told, and making them by chance: 24 tests. |
 | `demo/make_video.py` | Makes `demo/my-pet-demo.mp4` from the dog's own code, with replayed answers, so it spends nothing. Needs ffmpeg. |
 | `demo/filmstrip.py` | Films the dog doing one thing at a time (fetch, eating, sneaking to its bowl, sleep, walking, the zoomies, a change of pose) as a GIF and a contact sheet in `demo/film/`, to judge how it moves. |
 | `demo/organism_sheet.py` | Contact sheets of the organism's body in `demo/film/`, to judge how it looks: the bare blob and nine hand-written bodies, four of the ten through every act, 24 bodies made by chance, every style of every part, the blob pulsing, and the ten drawn small. Runs no game and calls no Claude. |

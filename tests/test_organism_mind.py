@@ -3,13 +3,14 @@ what has been said between it and the presence."""
 
 import json
 import os
+import random
 import tempfile
 import unittest
 
 os.environ.setdefault("MY_ORGANISM_HOME", tempfile.mkdtemp(prefix="organism-mind-test-"))
 
 from mypet import journal  # noqa: E402
-from organism import language as lang, life, mind  # noqa: E402
+from organism import instinct, language as lang, life, mind  # noqa: E402
 from tests.test_organism import NOON, SECRET, Home, a_mind, grown, live, make  # noqa: E402
 
 
@@ -39,15 +40,23 @@ class Full(unittest.TestCase):
         self.assertIn("ear", o.affordable(t))
         self.assertNotIn("holds all", mind.decide_prompt(o, t)[0])
 
-    def test_a_room_with_all_its_things_is_told_so(self):
-        o, t = grown(4, whats=())
-        for what in ("light-thing", "plain-thing") * 2:
-            _, t = make(o, t, what)
-        while len(o.things) < lang.MOST_THINGS:           # there is floor and wall for six only as some rooms fall
-            o.things.append(dict(o.things[0], id=f"x{len(o.things)}", name=f"copy{len(o.things)}"))
+    def test_a_room_with_no_place_left_for_a_thing_is_told_so(self):
+        o, t = grown(4, whats=("leg",))
+        told = "There is no place left in your room for another thing: to make one, unmake one first."
+        for on in ("floor", "wall"):
+            for i in range(8):                               # every place on the floor and on the wall
+                _, t = make(o, t, "plain-thing", raw=dict(instinct.raw("plain-thing", random.Random(i), o.colours),
+                                                          on=on, x=0.06 + 0.12 * i))
+        self.assertEqual(16, len(o.things))
         t += life.UNMAKE_AFTER + 1
         o.matter, o.last_make = 100.0, float("-inf")
-        self.assertIn(f"Your room holds all {lang.MOST_THINGS} things it can", mind.decide_prompt(o, t)[0])
+        prompt, schema = mind.decide_prompt(o, t)
+        self.assertIn(told, prompt)
+        self.assertNotIn("plain-thing", schema["properties"]["make"]["properties"]["what"]["enum"])
+        self.assertIn("scenery", schema["properties"]["make"]["properties"]["what"]["enum"])
+        self.assertTrue(o.unmake(o.things[0]["name"], t))
+        o.last_make = float("-inf")
+        self.assertNotIn(told, mind.decide_prompt(o, t)[0])
 
 
 class Repeats(unittest.TestCase):

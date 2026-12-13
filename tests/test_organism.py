@@ -92,15 +92,15 @@ class Answers:
             return {"name": "Vessa", "who": "a low thing that keeps to itself", "wants": "to reach the wall"}
         m = self.o.making
         return instinct.raw(m["what"], self.rng, self.o.colours, lang.hosts_of(self.o.parts),
-                            [t["name"] for t in self.o.things])
+                            [t["name"] for t in self.o.things], m["size"])
 
     def said(self, kind=None):
         """Everything sent, of one kind or of all: the prompts and the schemas, as one text."""
         return "\n".join(p + json.dumps(s) for k, _, p, s in self.asked if kind in (None, k))
 
 
-def a_mind(o, **how):
-    a = Answers(o, **how)
+def a_mind(o, cls=None, **how):
+    a = (cls or Answers)(o, **how)
     m = mind.Mind(asker=a)
     m._start = lambda *args: m._run(*args)
     return m, a
@@ -862,7 +862,7 @@ class Judgement(Home):
             o.touch(t + i * 20)
             o.hear("words " * 40, t + i * 20 + 5)
         prompt, schema = mind.decide_prompt(o, t + 900)
-        self.assertLess(len(prompt), 9000)
+        self.assertLess(len(prompt), 10000)
         self.assertLess(len(json.dumps(schema)), 4000)
         self.assertLess(len(mind.who_prompt(o, t + 900)), 6000)
 
@@ -916,7 +916,9 @@ class Room(unittest.TestCase):
         day, night = room.frame(o, NOON, 0.0, 400, 200), room.frame(o, NIGHT, 0.0, 400, 200)
         self.assertLess(mean(night), mean(day) * 0.8)
         self.assertFalse(o.lit(NIGHT))
-        make(o, t, "light-thing")
+        make(o, t, "light-thing", raw={"name": "lamp", "on": "floor", "x": 0.7, "shapes": [
+            {"p": "line", "x": 0, "y": 0, "w": 1.5, "h": 14, "colour": "ash"},
+            {"p": "oval", "x": 0, "y": 14, "w": 6, "h": 6, "colour": "ash", "lit": True}]})
         lamp = o.things[0]
         self.assertTrue(o.lit(NIGHT))
         lit = room.frame(o, NIGHT, 0.0, 400, 200)
@@ -1258,7 +1260,7 @@ class Mended(Home):
         o.things.append(dict(thing, id="m1"))
         room.frame(o, NOON, 0.0, 400, 200)
         with_it = room.frame(o, NOON, room.EASE, 400, 200)         # once the view has drawn back for it
-        self.assertEqual(1.0, room.zoom(o, 400, 200))
+        self.assertEqual(1.0, room.zoom(o, 400, 200))              # of the first shapes, plain: where it always was
         o.things, o._view = [], None
         with mock.patch.object(room, "aim", lambda *a, **k: 1.0):
             without = room.frame(o, NOON, room.EASE, 400, 200)
@@ -1270,13 +1272,23 @@ class Mended(Home):
         four = [{"on": "floor", "x": x} for x in (0.16, 0.38, 0.60, 0.82)]
         self.assertTrue(lang.spots("floor", four))
         o, t = grown(whats=("leg",))
-        for i in range(lang.MOST_THINGS):
-            self.assertIn("play-thing", o.affordable(t) if not (o.__setattr__("matter", 100.0) or o.__setattr__(
-                "last_make", float("-inf")) or o.__setattr__("today", [life.day(t), 0])) else {})
+
+        def offered(at):
+            o.matter, o.last_make, o.today = 100.0, float("-inf"), [life.day(at), 0]
+            return "play-thing" in o.affordable(at)
+
+        i = 0
+        while offered(t):                                       # filled at the places chance writes
             raw = dict(instinct.raw("play-thing", random.Random(i), o.colours, ("body",), []), on="floor")
             entry, t = make(o, t, "play-thing", raw=raw)
             self.assertTrue(entry, i)                           # with the floor full it goes on the wall
-        self.assertEqual(lang.MOST_THINGS, len(o.things))
+            i += 1
+        self.assertTrue(12 <= len(o.things) <= lang.MOST_THINGS, len(o.things))
+        self.assertEqual(([], []), (lang.spots("floor", o.things), lang.spots("wall", o.things)))
+        t += life.UNMAKE_AFTER + 1
+        o.matter, o.last_make = 100.0, float("-inf")
+        self.assertTrue(o.unmake(o.things[3]["name"], t))
+        self.assertTrue(offered(t + life.COOL + 1))
 
     def test_a_name_is_kept_as_it_was_given(self):
         o = life.Organism(now=NOON, seed=1)
@@ -1543,7 +1555,9 @@ class Mended(Home):
         o.begin_making("play-thing", "small", "", "restless", t)
         _, schema = mind.write_prompt(o, t)
         self.assertEqual(["wall"], schema["properties"]["on"]["enum"])
-        self.assertIn("left out", schema["properties"]["shapes"]["description"])
+        weight = schema["properties"]["shapes"]["description"]
+        self.assertIn("drops onto what is under it", weight)
+        self.assertIn("touching it from the side, stays", weight)
 
     def test_an_angle_past_the_end_of_an_arc_goes_to_the_nearer_end(self):
         self.assertEqual((0, 180, 0, 200, 340), (lang.in_arc(350, (0, 180)), lang.in_arc(190, (0, 180)),

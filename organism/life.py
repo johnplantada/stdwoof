@@ -19,9 +19,11 @@ instinct.py). What it is, what it has made and what happened lately are kept in 
 checked again when it is read.
 """
 
+import contextlib
 import os
 import random
 import re
+import shutil
 import time
 
 from mypet import files, journal
@@ -90,7 +92,10 @@ USE_S = {"rest": None, "feed": 5.0, "light": 5.0, "play": 6.0, "plain": 5.0}
 PLAY, SUP = 8.0, 5.0       # ease from playing with a thing, matter from feeding at one with a mouth
 AGAIN_S = 600.0            # seconds within which doing the same thing again is worth half as much each time
 # Names nothing it makes may take: they mean something else where its mind picks from a list.
-RESERVED = frozenset(str(d) for d in Do) | {"here", "nothing", "body", "wall", "floor", lang.UNMAKE}
+RESERVED = frozenset(str(d) for d in Do) | {"here", "nothing", "body", "wall", "floor", "air", lang.UNMAKE}
+UNMAKE_TOLD = 24           # makings it is offered to unmake at most: the oldest of each kind in turn
+NUMBERS = ("two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen",
+           "fourteen", "fifteen", "sixteen")      # what a name is numbered with, when others have it
 # Acts a mote of matter landing near it draws it out of.
 IDLE = frozenset({Do.PULSE, Do.STILL, Do.GATHER, Do.WANDER, Do.WATCH, Do.LISTEN, Do.FEEL, Do.SHINE})
 
@@ -143,11 +148,13 @@ class Organism:
         self.name, self.who, self.wants = "", "", ""
         self.matter, self.energy, self.ease = START["matter"], START["energy"], START["ease"]
         self.body = dict(lang.BODY0)
-        self.parts, self.things, self.abilities = [], [], []
-        self.wall, self.floor = dict(lang.WALL0), dict(lang.FLOOR0)
+        self.parts, self.things, self.abilities, self.scenery = [], [], [], []
+        self.wall, self.floor, self.air = dict(lang.WALL0), dict(lang.FLOOR0), dict(lang.AIR0)
         self.colours = [lang.FIRST] + born.sample(sorted(c for c in lang.COLOURS if c != lang.FIRST), 2)
-        self.apt = {w: round(born.uniform(*lang.APT), 2) for w in lang.WHATS}
+        self.apt = {w: round(born.uniform(*lang.APT), 2) for w in lang.WHATS if w not in lang.LATER}
         self.leanings = {a: round(born.uniform(-1, 1), 2) for a, _ in LEANINGS}
+        for w in lang.LATER:           # each from a stream of its own, so what a seed was born with stays as it was
+            self.apt[w] = round(random.Random(f"apt-{self.seed}-{w}").uniform(*lang.APT), 2)
         self.made = []                 # everything it has made, in order: the ledger
         self.ever = {}                 # group -> how many it has ever made in it, for the price
         self.serial = 0
@@ -177,6 +184,7 @@ class Organism:
         self.changed = None            # when the presence last did something its mind has not thought about
         self.did_at = float("-inf")    # when the presence last did anything
         self._grants = None
+        self.before = False            # read from a file saved before it had surroundings: save keeps that file
 
     # ------------------------------------------------------------ its body ----
 
@@ -655,8 +663,11 @@ class Organism:
             if use == "play":
                 self._eased(PLAY * 0.5 ** self._again("play", now))
                 self.energy = clamp(self.energy - 3.0)
-            elif use == "feed" and self.grants()["voice"] and not self._again("sup", now):
-                self.matter = clamp(self.matter + SUP)
+            elif use == "feed":
+                if self.grants()["voice"] and not self._again("sup", now):
+                    self.matter = clamp(self.matter + SUP)
+                if not self._again("hue", now):
+                    self._hue(a.data["thing"], now)
             elif use in ("light", "plain"):
                 self._eased(2.0 * 0.5 ** self._again(use, now))
         elif a.name == Do.WATCH and self.there(now):        # the small things each sense is for
@@ -669,6 +680,17 @@ class Organism:
         elif a.name == Do.FEEL and any(abs(t["x"] - self.x) <= FELT for t in self.things):
             self._eased(1.0 * 0.5 ** self._again("feel", now))
         self.choose(now)
+
+    def _hue(self, thing, now):
+        """Matter it takes in at a thing that feeds it now and then brings a colour it does not hold, as what it is
+        fed does."""
+        new = [c for c in sorted(lang.COLOURS) if c not in self.colours]
+        if new and len(self.colours) < lang.MOST_COLOURS and self.rng.random() < NEW_COLOUR:
+            colour = self.rng.choice(new)
+            self.colours.append(colour)
+            self.tell(f"It holds {colour} now.")
+            self.happened(f"took in {colour} at your {thing['name']}, a colour you did not hold", now, own=True)
+            journal.write("hue", colour=colour, thing=thing["name"])
 
     def _ate(self, mote, now):
         if mote not in self.motes:
@@ -738,7 +760,11 @@ class Organism:
         return dict(clean, x=min(free, key=lambda x: abs(x - clean["x"])))
 
     def price(self, what, size="small"):
-        return lang.price(what, size, self.ever.get(lang.WHATS[what].group, 0), self.apt.get(what, 1.0))
+        """What a making costs it now. Things and scenery are dearer by how many it holds, so a full room costs what
+        a full room costs and unmaking or a fade brings the price back down; the rest by how many it ever made."""
+        group = lang.WHATS[what].group
+        n = {lang.THINGS: len(self.things), lang.SCENE: len(self.scenery)}.get(group, self.ever.get(group, 0))
+        return lang.price(what, size, n, self.apt.get(what, 1.0))
 
     def affordable(self, now):
         """What it could make now, as {what: {size: price}}: what it has room for and matter enough for. Empty
@@ -757,11 +783,19 @@ class Organism:
         return out
 
     def unmakeable(self, now):
-        """The names of what it made long enough ago to unmake."""
+        """The names of what it made long enough ago to unmake: UNMAKE_TOLD at most, the oldest of each kind in turn
+        (parts, things, scenery, abilities), so that a full kind is always among them."""
         if self.may_make(now):
             return []
         old = {e["id"] for e in self.made if now - e["at"] >= UNMAKE_AFTER and not e.get("unmade")}
-        return [m["name"] for m in self.parts + self.things + self.abilities if m["id"] in old]
+        kinds = [[m for m in held if m["id"] in old]
+                 for held in (self.parts, self.things, self.scenery, self.abilities)]
+        chosen = set()
+        for i in range(max(map(len, kinds))):
+            for kind in kinds:
+                if i < len(kind) and len(chosen) < UNMAKE_TOLD:
+                    chosen.add(kind[i]["id"])
+        return [m["name"] for kind in kinds for m in kind if m["id"] in chosen]
 
     def pressures(self, now):
         """What presses on it now, in its own terms: what a making must answer."""
@@ -821,8 +855,8 @@ class Organism:
     @staticmethod
     def _article(what):
         w = what.replace("-thing", " thing") if what != "plain-thing" else "thing"
-        return {"body": "itself anew", "wall": "its wall anew", "floor": "its floor anew"}.get(
-            what, ("an " if w[0] in "aeiou" else "a ") + w)
+        return {"body": "itself anew", "wall": "its wall anew", "floor": "its floor anew", "air": "its air anew",
+                "scenery": "scenery"}.get(what, ("an " if w[0] in "aeiou" else "a ") + w)
 
     def _making(self, now):
         m = self.making
@@ -833,12 +867,11 @@ class Organism:
         elif now - m["since"] > m.get("most", MAKE_MOST):    # its mind, once asked, is given as long as a call can take
             self.fail_making("it took too long", now)
 
-    def _unique(self, name):
-        taken = {m["name"] for m in self.parts + self.things + self.abilities}
-        short = " ".join(name.split()[:2])[:18].strip()      # with a number after it, still a name of three words
-        for extra in ("", " two", " three", " four", " five", " six", " seven", " eight", " nine", " ten"):
-            called = f"{short}{extra}" if extra else name
-            if called not in taken | RESERVED:
+    def _unique(self, name, reserved=RESERVED):
+        taken = {m["name"] for m in self.parts + self.things + self.abilities + self.scenery}
+        short = " ".join(name.split()[:2])                  # with a number after it, still a name of three words
+        for called in [name] + [f"{short[:min(18, 23 - len(n))].strip()} {n}" for n in NUMBERS]:
+            if called not in taken | reserved:
                 return called
         raise ValueError(f"it already has enough called {name}")
 
@@ -868,6 +901,10 @@ class Organism:
             elif group == lang.ABILITIES:
                 self.abilities.append(dict(clean, name=self._unique(clean["name"]), id=ident))
                 name = self.abilities[-1]["name"]
+            elif group == lang.SCENE:                      # at its most, the oldest piece fades to make room
+                name = self._unique(clean["name"])         # named first: if it cannot be, nothing has faded
+                faded = self.scenery.pop(0) if len(self.scenery) >= lang.MOST_SCENERY else None
+                self.scenery.append(dict(clean, name=name, id=ident))
             elif group == lang.BODY:
                 self.body, name = clean, "body"
             else:
@@ -879,6 +916,8 @@ class Organism:
             return None
         self._grants = None
         self.matter = clamp(self.matter - m["price"])
+        if group == lang.SCENE and faded:
+            self._faded(faded, now)
         self.ever[lang.WHATS[what].group] = self.ever.get(lang.WHATS[what].group, 0) + 1
         entry = {"id": ident, "what": what, "name": name, "size": size, "paid": m["price"], "at": now,
                  "why": m["why"], "moved_by": m["moved_by"], "by": by}
@@ -893,6 +932,15 @@ class Organism:
         self.tell(f"It made {self._article(what)}{called}." + (f" ({m['why']})" if m["why"] else ""))
         journal.write("made", entry=entry, making=clean, raw=raw, matter=round(self.matter, 1))
         return entry
+
+    def _faded(self, gone, now):
+        """A piece of scenery faded to make room for a new one: half of what it cost comes back."""
+        entry = next((e for e in self.made if e["id"] == gone["id"]), None) or {"paid": 0.0}
+        entry["unmade"] = now
+        self.matter = clamp(self.matter + lang.BACK * entry["paid"])
+        self.happened(f"your {gone['name']} faded to make room", now)
+        self.tell(f"Its {gone['name']} faded to make room.")
+        journal.write("faded", name=gone["name"], back=lang.BACK * entry["paid"])
 
     def fail_making(self, reason, now):
         """A making came to nothing: nothing is paid, and it must wait as after any making."""
@@ -913,7 +961,7 @@ class Organism:
             return False
         was = lang.hosts_of(self.parts)                      # what its parts sat on, by name, before
         lobes = [p for p in self.parts if p["kind"] == "lobe"]
-        for held in (self.parts, self.things, self.abilities):
+        for held in (self.parts, self.things, self.scenery, self.abilities):
             gone = next((m for m in held if m["name"] == name), None)
             if gone:
                 held.remove(gone)
@@ -961,13 +1009,22 @@ class Organism:
         edges, many = self.leanings["softness"], self.leanings["one"]          # each -1 to 1
         taste = {"spike": 1 + 0.6 * edges, "lobe": 1 - 0.6 * edges, "tail": 1 - 0.3 * edges,
                  "feeler": 1 + 0.4 * many, "tentacle": 1 + 0.4 * many}
+        n = len(self.scenery)                               # with no mind, its room settles: scenery stops at its most
+        taste["scenery"] = 1.5 if n < 4 else 0.6 if n < lang.MOST_SCENERY else 0.0
+        taste["air"] = 0.2 if lang.has_air(self.air) else 0.6
+        for w in ("wall", "floor"):
+            taste[w] = 0.4 if getattr(self, w)["colour"] else 1.0
         weights = [(3.0 if lack.get(w) else 1.0) * taste.get(w, 1.0) for w in can]
         what = self.rng.choices(list(can), weights)[0]
         size = self.rng.choice(list(can[what]))
         if not self.begin_making(what, size, "", "restless", now):
             return False
-        self.making["raw"] = instinct.raw(what, self.rng, self.colours, lang.hosts_of(self.parts),
-                                          [t["name"] for t in self.things])
+        raw, far = None, any(s["place"] in ("far", "sky") for s in self.scenery)
+        while raw is None or (what == "scenery" and raw["place"] in ("far", "sky") and self.wall.get("kind") != "open"
+                              or what == "wall" and far and raw["kind"] != "open"):
+            raw = instinct.raw(what, self.rng, self.colours, lang.hosts_of(self.parts),       # a wall hides far and sky
+                               [t["name"] for t in self.things], self.making["size"])
+        self.making["raw"] = raw
         return True
 
     def named(self, name, who, wants):
@@ -989,7 +1046,8 @@ class Organism:
         return {"v": 1, "seed": self.seed, "born": self.born, "name": self.name, "who": self.who, "wants": self.wants,
                 "matter": self.matter, "energy": self.energy, "ease": self.ease, "x": self.x, "face": self.face,
                 "body": self.body, "parts": self.parts, "things": self.things, "abilities": self.abilities,
-                "wall": self.wall, "floor": self.floor, "colours": self.colours, "apt": self.apt,
+                "scenery": self.scenery, "wall": self.wall, "floor": self.floor, "air": self.air,
+                "colours": self.colours, "apt": self.apt,
                 "leanings": self.leanings, "made": self.made, "ever": self.ever, "serial": self.serial,
                 "described": self.described,
                 "today": self.today, "last_make": self.last_make, "fed": self.fed, "deeds": self.deeds,
@@ -1015,11 +1073,13 @@ class Organism:
         o.leanings = {a: lang._num(d.get("leanings") or {}, a, -1.0, 1.0, o.leanings[a]) for a, _ in LEANINGS}
 
         def kept(raw, check):
-            """One saved making, checked again and under a name nothing else has; None if it does not hold."""
+            """One saved making, checked again and under a name nothing else has; None if it does not hold. One
+            saved as air, from before air could be made, keeps its name, so an ability done at it still is."""
             try:
                 clean = check(raw)
-                name = o._unique(lang.word(raw.get("name")) or clean.get("name") or "thing")
-                return dict(clean, name=name, id=ident(raw.get("id")) or f"x{len(o.parts + o.things + o.abilities)}")
+                name = o._unique(lang.word(raw.get("name")) or clean.get("name") or "thing", RESERVED - {"air"})
+                return dict(clean, name=name, id=ident(raw.get("id"))
+                            or f"x{len(o.parts + o.things + o.abilities + o.scenery)}")
             except (ValueError, AttributeError, TypeError):
                 return None
 
@@ -1042,6 +1102,14 @@ class Organism:
             ability = kept(raw, lambda r: lang.check_ability(r, names, True))
             if ability:
                 o.abilities.append(ability)
+        for raw in (d.get("scenery") if isinstance(d.get("scenery"), list) else [])[:lang.MOST_SCENERY]:
+            piece = kept(raw, lambda r: lang.check_scenery(r, o.colours))
+            if piece:
+                o.scenery.append(piece)
+        air = d.get("air")                                  # only air that was made: anything else is clear
+        if isinstance(air, dict) and air.get("colour") and lang._num(air, "much", 0.0, 1.0, 0.0) > 0:
+            o.air = lang.check_paint(air, "air", o.colours)
+        o.before = "scenery" not in d                      # saved before it had surroundings (save keeps a copy)
         for where in ("wall", "floor"):
             if isinstance(d.get(where), dict) and d[where].get("colour"):
                 try:
@@ -1049,7 +1117,7 @@ class Organism:
                 except ValueError:
                     pass
         ledger = d.get("made") if isinstance(d.get("made"), list) else []
-        held = {m["id"] for m in o.parts + o.things + o.abilities}            # what it still has is never forgotten
+        held = {m["id"] for m in o.parts + o.things + o.abilities + o.scenery}   # what it still has is kept
         for e in [e for e in ledger[:-200] if isinstance(e, dict) and e.get("id") in held] + ledger[-200:]:
             if not isinstance(e, dict) or e.get("what") not in lang.WHATS:
                 continue
@@ -1063,7 +1131,7 @@ class Organism:
             o.made.append(entry)
         ever = d.get("ever") if isinstance(d.get("ever"), dict) else {}
         o.ever = {g: int(lang._num(ever, g, 0, 1000, 0)) for g in (lang.PARTS, lang.BODY, lang.THINGS, lang.ABILITIES,
-                                                                   lang.PAINT) if g in ever}
+                                                                   lang.PAINT, lang.SCENE) if g in ever}
         o.serial = int(lang._num(d, "serial", 0, 1e9, len(o.made)))
         o.described = int(lang._num(d, "described", 0, len(o.made), 0))
         today = d.get("today")
@@ -1107,7 +1175,16 @@ class Organism:
 
 
 def save(o, now, where=None):
-    files.write(os.path.join(where or home(), "organism.json"), o.to_dict(now))
+    """Save it. The first time over a file from before it had surroundings, that file is kept beside it once, as
+    organism.before-surroundings.json: an older checkout would read the new file and cut it down."""
+    path = os.path.join(where or home(), "organism.json")
+    if o.before:
+        before = os.path.join(os.path.dirname(path), "organism.before-surroundings.json")
+        if os.path.exists(path) and not os.path.exists(before):
+            with contextlib.suppress(OSError):
+                shutil.copy2(path, before)
+        o.before = False
+    files.write(path, o.to_dict(now))
 
 
 def load(now, where=None):

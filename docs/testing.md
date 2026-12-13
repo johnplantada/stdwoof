@@ -180,11 +180,11 @@ Where the time goes, frame by frame, is in the [performance report](performance-
 
 [The organism](organism.md) is the second game. Each entry here is true as of 12 December 2026.
 
-**In short:** 289 tests of its own pass in about 44 seconds when run on their own. They use a stand-in for Claude and
+**In short:** 351 tests of its own pass in about 49 seconds when run on their own. They use a stand-in for Claude and
 simulated time. It has been grown by chance in simulations with no Claude, and it has run with real Haiku once, for
 about ten minutes. No call to Claude has been made since then, so the way it now hears, the conversation, a model for
-each job and the way it gets unstuck have run only with a stand-in. Nobody has lived with one for a session in a real
-window.
+each job, the way it gets unstuck and making its surroundings have run only with a stand-in. Nobody has lived with one
+for a session in a real window.
 
 ```bash
 .venv/bin/python -m unittest discover tests -p 'test_organism*.py'
@@ -208,9 +208,18 @@ window.
   nothing, and the slower thoughts after those, have run only with a stand-in, in simulated time.
 - **The closer view and the finer body.** The view, the ends of the room, the set-down in the air and the stride fitted
   to the floor have been checked by tests and by looking at still pictures and the film, not in a real window.
+- **Its surroundings with real Claude.** Scenery, an open wall, water, a void, air, and things of the new shapes have
+  been written only by a stand-in and by chance. Whether Sonnet fills the larger forms well, and whether Haiku sets out
+  to make surroundings at all when told that making nothing is most often right, has not been seen. If the forms
+  waver, the plan is to drop the outline of its own first, then the row, then the turn.
+- **Motion** (swaying, bobbing, flickering, drifting, the air) has been judged from tests and still pictures, not
+  watched in a window, and not through kitty or half-blocks.
 - **`--speed` with real Claude** has not been checked.
 - **Running over ssh** has not been checked.
-- **The third review's fixes** have not been reviewed again by a separate agent.
+- **The third review's fixes** have not been reviewed again by a separate agent, and nor have the fixes made after the
+  two reviews of its surroundings.
+- **While the view eases,** scenery steps in size a quarter of a unit's pixels at a time. This has been measured, not
+  watched.
 
 Known and left as it is:
 
@@ -220,11 +229,19 @@ Known and left as it is:
 - One extreme body in 150 is clipped at the top of its layer while it blooms.
 - Those two figures come from runs made before the body was changed on 12 December 2026 (how its parts are seated and
   how a mass swells). The runs have not been repeated since, so the figures may no longer hold.
-- A thing on the floor can have shapes in front of the organism, and those can hide much of its body, as in the fifth
-  picture of `docs/organisms.png`.
+- A thing on the floor can have shapes in front of the organism, and those can hide much of its body.
 - A part that would not show at all where it was put is drawn over the rest, which can read oddly: a pale ear over a
   lobe's neck, for example.
 - A broad body, or a large thing at the very end of the room, can still be cut at the side of the picture.
+- Overlapping copies of one far piece are the same tone, so where they cross only their edges show.
+- A sea or field made of copies of a piece of scenery shows a seam where the copies meet. The floor's water pattern has
+  none.
+- A tall thin thing that sways steps by one pixel partway up.
+- With no mind, the things it hangs under an open wall float in the sky.
+- The planks floor, closed in, can read as a wall.
+- Two sittings at `--speed` overlap in its time, since each starts its clock from the real time.
+- With 12 full lines said between you, the decide prompt of the fullest organism the bounds allow is about 11,300
+  characters; with none it is about 7,400.
 
 ### What its tests cover
 
@@ -233,7 +250,9 @@ Known and left as it is:
 | [tests/test_organism.py](../tests/test_organism.py) | 159 | Its life, language, mind and screen: the checker, living with no mind and waiting for matter before a making by chance, touching, feeding and speaking, making and paying for it, saving and loading, the ledger keeping what it still has, tampered files, what its mind is told and asked with a stand-in, the models, the hourly limit, the room's picture, keys and clicks, pasted text, and what the reviews found. |
 | [tests/test_organism_mind.py](../tests/test_organism_mind.py) | 18 | What has been said between you: what is typed reaching it with no ear, the newest 24 kept and 12 told in every call, its thought as its answer, nothing typed starting a line of a prompt, the journal, and old saves. Getting unstuck: a full body or room, thoughts that made nothing told back and coming slower, and speaking or making starting the count again. |
 | [tests/test_organism_body.py](../tests/test_organism_body.py) | 74 | The drawn body: every act drawn for the bare blob and for forty bodies made by chance, moving over time, where the eye and mouth are, parts seated apart, how a mass swells and what shrinks past that, every part seen, fine limbs over broad ones, standing on the floor line, keeping inside its layer, a stride fitted to the floor, flying with legs, and how long drawing takes. |
-| [tests/test_organism_view.py](../tests/test_organism_view.py) | 22 | The picture: how far it closes in and how it eases, a pixel the same size at every zoom, the ends of the room, a moment's move in, the set-down in the air, the bubble and the ring of a sound, clicks on it closed in, and the clock stepping back. |
+| [tests/test_organism_view.py](../tests/test_organism_view.py) | 23 | The picture: how far it closes in and how it eases, a pixel the same size at every zoom, the ends of the room, a moment's move in, the set-down in the air, the bubble and the ring of a sound, clicks on it closed in, and the clock stepping back. |
+| [tests/test_organism_surroundings.py](../tests/test_organism_surroundings.py) | 37 | Its surroundings in the language and the picture: shapes of every kind checked and brought inside every bound, weight, things that move, scenery cut to its size and made smaller to fit its place, open walls, water, a void and air, old things, walls and floors checking and drawing to the same bytes as before, scenery fitted into what is seen and never drawing the view back, a wall hiding the distance, the shine at night, a piece as deep whether it moves or not, scenery kept while the view eases, pools of light the same pixels as ever, halos for smaller copies, things hung under an open wall, a blob on its foot, far pieces whole at every zoom, and what chance writes. |
+| [tests/test_organism_habitat.py](../tests/test_organism_habitat.py) | 24 | Its surroundings in its life and mind: what is offered and its price by what it holds, the oldest piece fading at 12 and told beforehand, a second air, a seed born as before, unmaking round each kind, sixteen names, feeding and play with many things, colours from its own feeding, saving and loading inside the bounds, the old file kept once, what its mind is told of its room and the forms by its wall, the fullest prompt, 300 lives of 30 makings by chance, the three example rooms written one making at a time, a piece that cannot be named fading nothing, a thing saved as air keeping its name, and with no mind no wall made over far or sky pieces. |
 | [tests/test_organism_voice.py](../tests/test_organism_voice.py) | 16 | Its voice: every fixed sound, and each of the five shapes of call at three pitches and three slides, made as samples and measured, a stand-in for the player, and the dog's own player handed a pretend `aplay`. Nothing is played. |
 
 ### What has been checked
@@ -257,13 +276,27 @@ They have not been repeated since.
   parts, which is why that question was reworded afterwards. The session ran at the earlier limit of 30 calls an hour.
   A script drove it and mistimed its keys, so the touching and feeding were poorly stood in for.
 - **The pictures** (12 December 2026). `docs/grow.gif` and `docs/organisms.png` were made again with
-  `demo/organism_film.py` after the view and the body changed. Twelve of the film's 309 frames were looked at, with
-  the six and the hand-written bodies of `demo/organism_sheet.py`. The film, from seed 23 with no Claude, makes a
-  feeler, a mouth, a leg, an eye, a thing to play with, a leg, a tail and a lobe in 4 hours 42 minutes of its time.
-  Looking is a judgement, not a measurement.
+  `demo/organism_film.py` after the organism could make its surroundings. Six of the film's 309 frames were looked at,
+  with the six. The film, from seed 23 with no Claude, makes a glow, a thing to rest on, a thing hung on its wall, a
+  tentacle, another thing, a mouth, a piece of scenery (stones along the bottom) and a lobe in 4 hours 39 minutes of its
+  time. Looking is a judgement, not a measurement.
+- **Its surroundings, played** (12 December 2026), with no Claude. With a stand-in mind that writes figures, an
+  organism lived 6 hours of its time, fed every 20 minutes: 26 makings (4 pieces of scenery, an open wall, a floor of
+  water), none refused. With a stand-in that fills every form at random within its stated bounds, another lived 6 hours:
+  25 makings (10 pieces of scenery), none refused. Three lived 5 hours each by chance: 7 to 9 makings each, none
+  refused, among them an open red sky with air, and pieces on the ground and along the bottom. Their rooms were looked
+  at, by day and at night. A copy of one real organism's save (10 parts, 6 things, bare wall and floor) loads, draws the
+  same bytes as before in 12 of 12 frames (noon, dusk and night, four sizes), and is offered scenery, air, things on its
+  floor and wall, and its wall and floor. Before, it could make only an ability, its body, its wall or its floor.
 - **Review.** Three rounds of adversarial review of the code by separate AI agents were run, and their findings
   fixed. The fixes of the third round were run again against the reviewers' own scripts and given regression tests,
   but not reviewed again by a separate agent.
+- **Its surroundings, reviewed** (12 December 2026). Two more agents checked them: one tried to break the code, one
+  drew furnished rooms, a garden, mountains, a shore, a cave and twelve lives by chance and looked at each. Of their
+  findings, 15 were fixed, each with a test that fails when its fix is undone. The rest are under known and left. After
+  the fixes, rooms made before draw the same bytes as before in 336 of 336 frames, those with things hung on the wall
+  included. In the fullest room the bounds allow, at night while the view eases in, a frame took a median of 19 ms and
+  at worst 40 to 52 ms, against the 66 ms of a frame at 15 a second; before the fixes it was 58 and 75.
 
 ### What its calls cost
 

@@ -3,7 +3,8 @@
 A second game in the same terminal: `./grow`.
 
 It begins as a little grey matter in a bare room. It can pulse, keep still, draw matter in and rest, and nothing else.
-Everything after that it makes itself: its body, its room, and what it can do. Claude is its judgement, and the game is
+Everything after that it makes itself: its body, its room, and what it can do. Its room can become any place it likes:
+a shore, a cave, a field of snow, a furnished room, or nothing at all. Claude is its judgement, and the game is
 the physics it judges within. They come out unlike each other, and none is meant to be a dog, though one could be.
 
 ![An organism growing from a grey blob in a bare room, one making at a time](grow.gif)
@@ -72,8 +73,8 @@ all, with each shape of call: `.venv/bin/python -m organism.voice`.
 
 - what it does next: up to 8 steps, which it goes over once more before it drifts,
 - whether to make something now, what, how big, and why,
-- what the thing it makes is: where a part sits on its body and what shape it has, what a thing in its room is built
-  from, how an ability moves it,
+- what the thing it makes is: where a part sits on its body and what shape it has, what a thing in its room or a piece
+  of its scenery is built from, what is behind it, under it and in its air, how an ability moves it,
 - what it calls each thing it makes, and what it calls itself,
 - who it says it is. This is told back to it every time it thinks, so who it becomes builds on who it has been.
 
@@ -101,9 +102,9 @@ those.
 | Matter seeps in | 12 an hour at an ease of 50, from 6 at no ease to 18 at full ease; 2.5 times as fast while it gathers (which tires it) |
 | Feeding it | A mote worth 12, then 6, 3 and 1 for feedings within an hour of each other, and half as much again once it has a mouth. It is worth nothing until the organism takes it in. About one feeding in three is of a colour it did not hold; it can hold 8 |
 | A thing it makes to feed it | 4 an hour each, for up to three. With a mouth, going to one gives 5 more, if it has not done so in the last ten minutes |
-| A making costs | Its base price (from 6 for a spike or a coat of paint to 22 for a thing that feeds it); 1.4 times that for a medium part, body or thing and 1.8 for a large one; 10% more for each making of its sort made before, up to 20 of them (parts, bodies, things, abilities and paint are each counted apart, and what was unmade still counts); times how cheaply that comes to this organism (0.6 to 1.5, set at birth). Never less than 3 |
+| A making costs | Its base price (6 for a spike, its wall, its floor or its air, 8 for a piece of scenery, up to 22 for a thing that feeds it); 1.4 times that for a medium part, body, thing or piece of scenery and 1.8 for a large one; 10% more for each one of its sort, up to 20 of them; times how cheaply that comes to this organism (0.6 to 1.5, set at birth). Never less than 3. Things and scenery count the ones it holds now, so unmaking one, or a piece fading, brings the price back down. Parts, bodies, abilities and paint count every one ever made, and what was unmade still counts |
 | Between makings | 90 seconds. There is no limit on makings in a day: what a making costs in matter is the limit. `MY_ORGANISM_MAKES_PER_DAY` sets one if you want one. A making that came to nothing and an unmaking count as makings here. The first may come 40 seconds into its life |
-| Unmaking | A part, thing or ability made over half an hour ago can be unmade for half its price back |
+| Unmaking | A part, thing, piece of scenery or ability made over half an hour ago can be unmade for half its price back. Its mind is offered 24 at most, the oldest of each kind in turn |
 
 It also has energy and ease, each out of 100. It begins with 90 and 60. Being awake tires it a little; moving,
 gathering and doing its abilities tire it three times as fast. Under 15 it falls to rest, and it wakes at 95: about
@@ -138,13 +139,17 @@ number and colour. What the part lets it do is fixed by its kind.
 | a glow | carry its own light in the dark |
 | a tail, a spike, a lobe | nothing: they are only what it looks like. Other parts can sit on a lobe. It has two lobes at most |
 | its body anew | change its outline, size, colours, coat and markings |
-| a thing in its room | rest on it (and rest faster), be fed by it, be lit by it, play with it, or nothing. Built from up to 6 plain shapes, standing on the floor or hung on the wall (one to rest on always stands on the floor) |
+| a thing in its room | rest on it (and rest faster), be fed by it, be lit by it, play with it, or nothing: furniture, a plant, a lamp, a toy. Built from up to 6 shapes of 12 kinds (each may be toned, turned, made a row of, or an outline of its own), still or swaying, bobbing or flickering, standing on the floor or hung on the wall (with no wall, hung in the air over where the ground begins; one to rest on always stands on the floor). On the floor its shapes have weight: one with nothing under it and nothing beside it drops |
+| scenery | nothing: it is only where it is. Mountains, a wood, a sun, clouds, a roof, hanging lights, reeds: a few shapes far off, in the sky, hanging overhead, on the ground or nearer than it, alone or as up to 12 copies across the room, still, swaying, bobbing, flickering or drifting. Far off and in the sky are seen only with no wall: a wall hides them. What shines in it shines at night only to be looked at |
 | an ability | do a movement of its own: 1.5 to 8 seconds of squash, lean, lift, roll, turn, reach and so on, with a small effect. It may ease it or wear on it, and may tire it; it never gives energy |
-| its wall or its floor anew | a colour it holds, and a pattern |
+| its wall, its floor or its air anew | a wall of a colour it holds and a pattern, or no wall at all: a sky, a dark or a deep, its colour high up and where the ground begins, and how far down that is. A floor of a colour and pattern, water, or nothing. Air: dots, streaks, flakes or rings that fall, rise or drift, lit or not. One of each: made again, it takes the place of the last |
 
-It may have 10 parts, 6 things and 8 abilities. The size it pays for sets how big and how many, at most: a part 2, 4
-or 6 of its kind (each with a twin on its far side, if it chooses), a thing 2, 4 or 6 shapes, a body 20, 32 or 44 units
-wide in a room 100 tall.
+It may have 10 parts, up to 16 things (as many as there are places for: things stand about an eighth of the room's width
+apart, so about 8 fit on the floor and 8 on the wall), 12 pieces of scenery and 8 abilities. With 12 pieces, the next
+one it makes fades the oldest, for half its matter back; its mind is told which beforehand. The size it pays for sets
+how big and how many, at most: a part 2, 4 or 6 of its kind (each with a twin on its far side, if it chooses), a thing
+or a piece of scenery 2, 4 or 6 shapes, a piece of scenery 3, 6 or 12 copies, a body 20, 32 or 44 units wide in a room
+100 tall. A piece too tall for its place is made smaller to fit, as a whole.
 
 ## What it senses
 
@@ -156,7 +161,7 @@ Its mind is told only what its body can sense, and what you say to it.
   when you speak it holds still for a moment, unless it is at rest or in something nothing cuts short, such as a
   making. An ear only lets it choose to hold still and listen.
 - **No way to move:** it stays where it is. What it is fed falls within reach, and a thing it makes stands beside it,
-  where there is room for two on the floor and two on the wall.
+  where there is room for two on the floor and two on the wall. Scenery stands where it says.
 - **No mouth:** it has no call. The sounds you hear are the room's.
 
 Its thoughts begin at 3 words and grow by one with each part, thing and ability it has, up to 10.
@@ -164,14 +169,18 @@ Its thoughts begin at 3 words and grow by one with each part, thing and ability 
 ## The picture
 
 The picture closes in on what there is to see ([organism/room.py](../organism/room.py)). A new blob in a bare room is
-shown large, up to 2.4 times the whole room, and the view draws back as it grows, as it makes something that lifts it,
-and as it hangs things on its wall. It draws back at once, so that what it has just grown or made is never cut off, and
+shown large, up to 2.4 times the whole room, and the view draws back as it grows and as it makes something that lifts
+it. It draws back at once, so that what it has just grown or made is never cut off, and
 closes in again by easing over 1.6 seconds. It shows the organism at the highest it ever comes with a little air over
 it, room for its thought over its head, every thing it made whole, and at least 90 units of the room's width (the room
-is 100 tall). Closed in, the floor stays where it is and the top of the wall is left out. Nothing of the view is saved.
+is 100 tall). Closed in, the floor stays where it is and the top of the wall is left out. A thing hung on its wall is
+slid down into what is seen, so it draws the view back only as far as its own height needs. One of the first five
+shapes, plain and still, hangs where it always did, so a room made before looks as it did. Scenery never draws the
+view back: it is placed in what is seen and drawn smaller to fit it. Under an open wall at least a third of what is seen
+is sky, and the ground begins lower as the view closes in. Nothing of the view is saved.
 
 A thing on the floor can have shapes in front of the organism as well as behind it. Those are drawn over the body and
-can hide much of it, as in the fifth of the [six](organisms.png).
+can hide much of it.
 
 A pixel of the art is the size it is in the whole room at every zoom: closed in, everything is drawn with more pixels
 a unit, never fewer. The body is drawn as finely as the room around it, up to 7.5 pixels a unit, and is never scaled up
@@ -222,9 +231,10 @@ the model that fits the job, unless `--model` or `MY_ORGANISM_MODEL` gives one m
 **What has been said between you.** Each line you type, and the thought it has back, is kept: its reply is the thought
 of its first decide after you spoke. The newest 24 lines are saved, and the newest 12 are told in every call.
 
-**When it is stuck.** If its body holds all 10 parts, or its room all 6 things, and there is something it could
-unmake, it is told that it must unmake one to make another. After 3 thoughts in a row that made nothing, it is told
-so, with the last two of them, and that the same again will change nothing.
+**When it is stuck.** If its body holds all 10 parts, or there is no place left in its room for another thing, and there
+is something it could unmake, it is told that it must unmake one to make another. Scenery, its wall, its floor and its
+air are always there to make, so a full body and a full room still leave it something. After 3 thoughts in a row that
+made nothing, it is told so, with the last two of them, and that the same again will change nothing.
 
 A making must answer something that presses on it now, picked from a list the game works out: spilling with matter,
 tired, dull, touched, fed, the dark, a voice, alone, what it wants to become, and so on.
@@ -266,10 +276,12 @@ can sway is a choice it could have made anyway. The newest 12 lines said between
 asks who it is included, so what you say can shape the name and the words it gives itself.
 
 **Without Claude** (not installed, signed out, `--no-mind`, fewer than 2 calls an hour allowed, or three failures in a
-row) it lives on. It has a few plain thoughts, and now and then makes something it can pay for by chance, leaning
-toward what it lacks: an eye, a mouth, a way to move. It makes nothing by chance until it holds 50 matter, so that
-its matter is not always spent on whatever is cheapest. The top line says "by instinct" and why. A mind that gave
-up stays off until you leave and start again.
+row) it lives on. It has a few plain thoughts, and now and then makes something it can pay for by chance, leaning toward
+what it lacks: an eye, a mouth, a way to move. Its surroundings are written by chance as figures (hills, a wood, a sun,
+clouds, hanging lights, reeds, snow, rain), so a room made by chance alone still looks like a place; it makes no scenery
+by chance once it holds 12 pieces, so its room settles. It makes nothing by chance until it holds 50 matter, so that its
+matter is not always spent on whatever is cheapest. The top line says "by instinct" and why. A mind that gave up stays
+off until you leave and start again.
 
 ## What leaves your machine, and what stays
 
@@ -305,6 +317,11 @@ damaged, `./grow` says so and leaves both as they are.
 If only the file is damaged, the organism comes back from its backup and the damaged file is kept as
 `organism.json.damaged`.
 
+A save from before it could make its surroundings loads, looks as it did, and is offered them. The first time the game
+saves over such a file, it keeps that file beside it once, as `organism.before-surroundings.json`. A save with
+surroundings should not be opened by an older checkout: that would read it, cut it down to 6 things, turn an open sky
+into a wall, and drop its scenery and air the next time it saves. The kept file is the one to go back to.
+
 ## The code
 
 | File | What is in it |
@@ -315,7 +332,7 @@ If only the file is damaged, the organism comes back from its backup and the dam
 | [organism/instinct.py](../organism/instinct.py) | Plain thoughts and makings by chance, for when there is no mind, and for the tests |
 | [organism/acts.py](../organism/acts.py) | Every act, named once |
 | [organism/body.py](../organism/body.py) | Drawing a body from what it has made of itself, and moving it |
-| [organism/room.py](../organism/room.py) | The room, its things, the light, how far the view closes in, the whole picture |
+| [organism/room.py](../organism/room.py) | The room: its wall or sky, its ground, its scenery, things and air, the light, how far the view closes in, the whole picture |
 | [organism/voice.py](../organism/voice.py) | Its sounds |
 | [organism/main.py](../organism/main.py) | The screen and the keys |
 
@@ -323,5 +340,6 @@ It reuses the dog's engine (`mypet/`) for the terminal, the journal, safe file w
 day, some of the drawing and the call to Claude.
 
 Its tests are `tests/test_organism.py`, `tests/test_organism_body.py`, `tests/test_organism_view.py`,
-`tests/test_organism_mind.py` and `tests/test_organism_voice.py`: 289, with a stand-in for Claude. What has and has
+`tests/test_organism_mind.py`, `tests/test_organism_voice.py`, `tests/test_organism_surroundings.py` and
+`tests/test_organism_habitat.py`: 351, with a stand-in for Claude. What has and has
 not been checked is in [How far it has been checked](testing.md#the-organism).

@@ -1,19 +1,23 @@
 """The organism's language: everything it can make of itself and its room, as data.
 
 The organism decides what it becomes, and its mind (Claude) writes each making down in this language: a part of
-its body, the body itself, a thing in its room, the paint on the wall or floor, an ability. Nothing its mind
+its body, the body itself, a thing in its room, a piece of scenery, its wall, floor or air, an ability. Nothing its mind
 writes is ever run as code. A check_ function reads it, keeps only what the language allows, clamps every number,
 swaps any colour it does not hold for one it does, and refuses what it cannot make sense of. What a check_
 function returns is in the language too, so checking it again changes nothing.
 
 Form is free; function comes from fixed lists. A part's kind says what it grants (an eye sees, an ear listens, a leg
 walks), and its shape, size, colour, place and number are the organism's own. A thing in the room is a few
-plain shapes, and its use (to rest on, to feed from, to light, to play with) is one of a few.
+shapes (turned, toned, in rows, or an outline of its own), still or moving, and its use (to rest on, to feed from,
+to light, to play with) is one of a few. Scenery is shapes with no use, far off, in the sky, overhead, on the
+ground or nearer than the organism; its wall may be open, its floor water or nothing, and its air may hold what
+falls, rises or drifts. None of these does anything to its life.
 
 Sizes are in the scene's units: the room is 100 units tall and the organism stands 88 down it. Angles round a body go
 anticlockwise from the front: 0 is the front (the way it faces), 90 the top, 180 the back, 270 underneath.
 """
 
+import math
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -112,12 +116,32 @@ USES = {
     "play": "a thing to play with. Using it lifts your ease",
     "plain": "a thing with no use. It is only yours",
 }
-PRIMS = ("rect", "oval", "tri", "arc", "line")
-MOST_THINGS = 6
+OLD_PRIMS = ("rect", "oval", "tri", "arc", "line")      # the shapes there were first, drawn as they always were
+PRIMS = OLD_PRIMS + ("ring", "dome", "drop", "star", "blob", "ridge", "poly")
+ROW = 8                          # copies of a shape in one row of it at most
+DRAWN = 24                       # shapes drawn in one making at most, rows counted
+MOVES = ("still", "sways", "bobs", "flickers")
+THING_TOP = 80.0                 # the highest a thing on the floor may reach, in units over its foot
+HUNG_TOP = 48.0                  # and a thing on the wall, under its foot
+MOST_THINGS = 16                 # and as many as there are places for: about 8 on the floor and 8 on the wall
 ROOM_PATTERNS = {"wall": ("plain", "bands", "panel", "dots", "stripes"),
-                 "floor": ("plain", "planks", "tiles", "moss", "sand")}
+                 "floor": ("plain", "planks", "tiles", "moss", "sand", "water", "void")}
+HORIZON = (52, 80)               # how far down the room an open wall's ground may begin; a wall's seam is at 60
 APART = 0.12                     # things stand at least this far apart, as a share of the room's width
 EDGE = (0.06, 0.94)
+
+# ----------------------------------------------------- what is round it ----
+# Scenery: a few shapes with no use, in one of five places, alone or as copies across the room. Nothing in it has
+# weight, and nothing in it does anything to the organism. Air: what falls, rises or drifts in its room.
+
+PLACES = ("far", "sky", "top", "ground", "front")
+TALL = {"far": 60.0, "sky": 40.0, "top": 40.0, "ground": 40.0, "front": 10.0}     # how high a piece is, by place
+REACH_S = {"small": 40.0, "medium": 80.0, "large": 120.0}  # how wide a piece's shapes may reach, by size
+COPIES = {"small": 3, "medium": 6, "large": 12}            # how many copies of a piece at most, by size
+COVER = 480.0                    # copies times a piece's width, in units, at most
+MOST_SCENERY = 12
+AIRS = ("dot", "streak", "flake", "ring")
+AIR0 = {"shape": "dot", "colour": "", "tone": 0, "lit": False, "much": 0.0, "fall": 0.3, "drift": 0.0, "sway": 0.3}
 
 # -------------------------------------------------------------- abilities ----
 
@@ -144,7 +168,7 @@ NEEDS = {"ease": (-5.0, 12.0), "energy": (-12.0, 0.0)}     # what an ability may
 # Everything the organism may set out to make: the word its mind picks, what class it is priced in, what it
 # costs before size and aptitude, and what it is.
 
-PARTS, BODY, THINGS, ABILITIES, PAINT = "parts", "body", "things", "abilities", "paint"
+PARTS, BODY, THINGS, ABILITIES, PAINT, SCENE = "parts", "body", "things", "abilities", "paint", "scenery"
 
 
 @dataclass(frozen=True)
@@ -160,10 +184,15 @@ WHATS = {k: What(PARTS, base, KINDS[k].means) for k, base in (
 WHATS["body"] = What(BODY, 10, "your body itself: its shape, its size, its colours, its coat")
 for _use, _means in USES.items():
     WHATS[f"{_use}-thing"] = What(THINGS, 22 if _use == "feed" else 16, _means + ". It stands in your room")
+WHATS["scenery"] = What(SCENE, 8, "something of where you are, with no use: far off, in the sky, hanging overhead, "
+                                   "on the ground, or nearer than you. It does nothing to you; it is only yours")
 WHATS["ability"] = What(ABILITIES, 10, "something you can do: a movement of your own, with what it does to you")
-WHATS["wall"] = What(PAINT, 6, "the wall of your room: its colour and pattern")
-WHATS["floor"] = What(PAINT, 6, "the floor of your room: its colour and pattern")
-SIZED = {PARTS, BODY, THINGS}    # what comes in sizes; an ability or a coat of paint has one price
+WHATS["wall"] = What(PAINT, 6, "what is behind you: a wall, or no wall at all (a sky, a dark, a deep), its matter, "
+                               "and where the ground begins")
+WHATS["floor"] = What(PAINT, 6, "what is under you: a floor, ground, water or nothing, its matter and pattern")
+WHATS["air"] = What(PAINT, 6, "the air of your room: what falls, rises or drifts in it")
+SIZED = {PARTS, BODY, THINGS, SCENE}          # what comes in sizes; an ability or a coat of paint has one price
+LATER = ("scenery", "air")       # makings added after organisms were first born: their aptitudes are rolled apart
 DEARER, DEAREST = 0.10, 20                    # each making in a group makes the next in it this much dearer
 APT = (0.6, 1.5)                 # how cheap or dear a kind of making is for one organism, rolled at its birth
 UNMAKE = "unmake"
@@ -203,6 +232,10 @@ def _num(d, key, lo, hi, default):
     if v != v or v in (float("inf"), float("-inf")):
         return default
     return max(lo, min(hi, v))
+
+
+def _int(d, key, lo, hi, default):
+    return int(round(_num(d, key, lo, hi, default)))
 
 
 def _one(value, allowed, default):
@@ -290,9 +323,108 @@ def check_part(raw, kind, held, size="large", hosts=("body",)):
     return out
 
 
+# A shape is the unit of form, in things and in scenery: one of PRIMS in a box w by h, its middle x right of the
+# foot and its bottom y over it, as it stands. It may be toned paler or darker, turned (anticlockwise, about its
+# middle), made a row of n copies each dx right of and dy over the last, and a poly is its own outline (pts, x then y
+# for each corner, 0 to 1 across and up its box). A field at its plain value is left out, so a shape written before
+# these were is checked to the same data.
+
+def half(s):
+    """Half a shape's width and height as it stands, turned, each to the nearest 0.05 of a unit."""
+    a = math.radians(s.get("turn", 0))
+    hw = (abs(s["w"] * math.cos(a)) + abs(s["h"] * math.sin(a))) / 2
+    hh = (abs(s["w"] * math.sin(a)) + abs(s["h"] * math.cos(a))) / 2
+    return round(hw * 20) / 20, round(hh * 20) / 20
+
+
+def extent(s):
+    """The box all of a shape's copies lie in, as it stands: (left, right, bottom, top), in units from the foot."""
+    if "turn" not in s and "n" not in s:
+        return s["x"] - s["w"] / 2, s["x"] + s["w"] / 2, s["y"], s["y"] + s["h"]
+    hw, hh = half(s)
+    n, dx, dy = s.get("n", 1), s.get("dx", 0.0), s.get("dy", 0.0)
+    xs = (s["x"], s["x"] + (n - 1) * dx)
+    return min(xs) - hw, max(xs) + hw, s["y"], round(s["y"] + (n - 1) * dy + 2 * hh, 1)
+
+
+def top_of(shapes):
+    """How high some shapes reach over their foot, in units."""
+    return max((extent(s)[3] for s in shapes), default=0.0)
+
+
+def _unrow(s):
+    for key in ("n", "dx", "dy"):
+        s.pop(key, None)
+
+
+def fit(s, top):
+    """A shape brought under a height: if it is taller than that as it stands, set upright and cut to it; then
+    lowered, with all of its row; then its row cut short, if the row is still too tall."""
+    if 2 * half(s)[1] > top + 1e-9:
+        s.pop("turn", None)
+        s["h"] = min(s["h"], float(top))
+    s["y"] = round(max(0.0, min(s["y"], top - (extent(s)[3] - s["y"]))), 1)
+    while s.get("n", 1) > 1 and extent(s)[3] > top + 1e-9:
+        s["n"] -= 1
+    if s.get("n", 1) <= 1:
+        _unrow(s)
+
+
+def check_shape(raw, held, span, tall, top):
+    """One shape, checked: as wide as span, its bottom at most tall over its foot, all of it under top."""
+    out = {"p": _one(raw.get("p"), PRIMS, "rect"), "x": round(_num(raw, "x", -span / 2, span / 2, 0.0), 1),
+           "y": round(_num(raw, "y", 0.0, tall, 0.0), 1), "w": round(_num(raw, "w", 1.0, span, 6.0), 1),
+           "h": round(_num(raw, "h", 1.0, min(span, tall), 4.0), 1), "colour": _colour(raw.get("colour"), held),
+           "lit": bool(raw.get("lit"))}
+    tone = _int(raw, "tone", -2, 2, 0)
+    if tone:
+        out["tone"] = tone
+    turn = int(round(_num(raw, "turn", -180.0, 180.0, 0.0) / 15) * 15)
+    turn = 180 if turn == -180 else turn
+    if turn:
+        out["turn"] = turn
+    n = _int(raw, "n", 1, ROW, 1)
+    if n > 1:
+        dx, dy = round(_num(raw, "dx", -span, span, 0.0), 1), round(_num(raw, "dy", 0.0, tall, 0.0), 1)
+        if not dx and not dy:
+            dx = round(2 * half(out)[0], 1)
+        while n > 1 and abs(out["x"] + (n - 1) * dx) > span / 2 + 1e-9:
+            n -= 1                                          # copies past the side are left out
+        if n > 1:
+            out.update(n=n, dx=dx, dy=dy)
+    if out["p"] == "poly":
+        pts = raw.get("pts") if isinstance(raw.get("pts"), list) else []
+        flat = []
+        for v in pts[:16]:
+            flat += list(v[:2]) if isinstance(v, (list, tuple)) else [v]
+        nums = [round(_num({"v": v}, "v", 0.0, 1.0, -1.0), 2) for v in flat[:16]]
+        corners = [(a, b) for a, b in zip(nums[::2], nums[1::2]) if a >= 0 and b >= 0]
+        if len(set(corners)) < 3:
+            out["p"] = "blob"                               # too few corners to be an outline: a lump
+        else:
+            out["pts"] = [v for c in corners for v in c]
+    fit(out, top)
+    return out
+
+
+def _shapes(raw, held, size, span, tall, top):
+    """The shapes of a making, checked: as many as its size allows, and DRAWN at most, rows counted."""
+    out, left = [], DRAWN
+    for s in (raw.get("shapes") if isinstance(raw.get("shapes"), list) else [])[:SHAPES.get(size, 6)]:
+        if isinstance(s, dict) and left > 0:
+            c = check_shape(s, held, span, tall, top)
+            if c.get("n", 1) > left:
+                c["n"] = left
+                if left < 2:
+                    _unrow(c)
+            left -= c.get("n", 1)
+            out.append(c)
+    return out
+
+
 def check_thing(raw, use, held, size="large"):
-    """A thing in the room, checked: a few plain shapes round a point on the floor or the wall. Its use is the one
-    it was made for. Where it stands is settled by the room it goes into (place)."""
+    """A thing in the room, checked: a few shapes round a point on the floor or the wall, still or moving. Its use
+    is the one it was made for. Where it stands is settled by the room it goes into (place)."""
     if not isinstance(raw, dict):
         raise ValueError("it is not an object")
     if use not in USES:
@@ -300,48 +432,84 @@ def check_thing(raw, use, held, size="large"):
     name = word(raw.get("name"))
     if len(name) < 2:
         name = "thing"
-    span = SPAN.get(size, SPAN["large"])
-    shapes = []
-    for s in (raw.get("shapes") if isinstance(raw.get("shapes"), list) else [])[:SHAPES.get(size, 6)]:
-        if not isinstance(s, dict):
-            continue
-        shapes.append({"p": _one(s.get("p"), PRIMS, "rect"),
-                       "x": round(_num(s, "x", -span / 2, span / 2, 0.0), 1),
-                       "y": round(_num(s, "y", 0.0, SPAN["large"], 0.0), 1),
-                       "w": round(_num(s, "w", 1.0, span, 6.0), 1), "h": round(_num(s, "h", 1.0, span, 4.0), 1),
-                       "colour": _colour(s.get("colour"), held), "lit": bool(s.get("lit"))})
+    shapes = _shapes(raw, held, size, SPAN.get(size, SPAN["large"]), SPAN["large"], THING_TOP)
     if not shapes:
         raise ValueError("a thing needs at least one shape")
     on = "floor" if use == "rest" else _one(raw.get("on"), ("floor", "wall"), "floor")
     y = 0.0
     if on == "floor":
         settle(shapes)
-    else:                                                   # hung: its foot is low enough that all of it shows
-        for sh in shapes:
-            sh["y"] = min(sh["y"], span)
+    else:                                                   # hung: all of it under its foot, so all of it shows
+        for s in shapes:
+            fit(s, HUNG_TOP)
         y = round(_num(raw, "y", 12.0, 50.0, 30.0), 1)
-        y = round(min(50.0, max(y, max(sh["y"] + sh["h"] for sh in shapes) + 2.0)), 1)
-        for sh in shapes:
-            sh["y"] = round(min(sh["y"], max(0.0, y - 2.0 - sh["h"])), 1)
+        y = round(min(50.0, max(y, top_of(shapes) + 2.0)), 1)
     # Nothing on the wall is ever in front of the organism.
     front = len(shapes) if on == "wall" else int(_num(raw, "front", 0, len(shapes), len(shapes)))
-    return {"name": name, "use": use, "on": on, "x": round(_num(raw, "x", EDGE[0], EDGE[1], 0.5), 2), "y": y,
-            "front": front, "shapes": shapes}
+    out = {"name": name, "use": use, "on": on, "x": round(_num(raw, "x", EDGE[0], EDGE[1], 0.5), 2), "y": y,
+           "front": front, "shapes": shapes}
+    moves = _one(raw.get("moves"), MOVES, "still")
+    if moves != "still":
+        out["moves"] = moves
+    return out
 
 
 def settle(shapes):
-    """Things have weight: each shape of a thing on the floor drops until it lies on the floor, or on a shape
-    under it. The lowest goes first; the order they are drawn in is kept. A pile is only so high: a shape that
-    would lie over it is left out."""
+    """Things have weight: each shape of a thing on the floor, the lowest first, drops until it lies on the floor
+    or on a shape under it, unless it is joined to one already lain at its side or inside it, where it stays and
+    is drawn over it. Nothing is lifted and nothing is left out; the order they are drawn in is kept."""
     lain = []
     for s in sorted(shapes, key=lambda s: s["y"]):
-        under = [o["y"] + o["h"] for o in lain if abs(o["x"] - s["x"]) < (o["w"] + s["w"]) / 2]
-        y = round(max(under, default=0.0), 1)
-        if y > SPAN["large"]:
-            shapes.remove(s)
-            continue
-        s["y"] = y
+        left, right, bottom, top = extent(s)
+        under = [extent(o) for o in lain]
+        rest = max((e[3] for e in under if e[0] < right and left < e[1]), default=0.0)
+        held = any(e[0] <= right + 1.0 and left <= e[1] + 1.0 and e[2] < top and bottom < e[3] for e in under)
+        if bottom > rest and not held:
+            s["y"] = round(rest, 1)
         lain.append(s)
+
+
+def check_scenery(raw, held, size="large"):
+    """A piece of scenery, checked: a few shapes with no weight and no use, in one of PLACES, alone or as copies
+    across the room. One too tall for its place is made smaller as a whole, so it keeps its proportions."""
+    if not isinstance(raw, dict):
+        raise ValueError("it is not an object")
+    name = word(raw.get("name"))
+    if len(name) < 2:
+        name = "place"
+    place = _one(raw.get("place"), PLACES, "far")
+    shapes = _shapes(raw, held, size, REACH_S.get(size, REACH_S["large"]), 60.0, 60.0)
+    if not shapes:
+        raise ValueError("scenery needs at least one shape")
+    tall = TALL[place]
+    if top_of(shapes) > tall:
+        f = tall / top_of(shapes)
+        for s in shapes:
+            for key in ("x", "y", "w", "h", "dx", "dy"):
+                if key in s:
+                    s[key] = round(s[key] * f, 1)
+            s["w"], s["h"] = max(1.0, s["w"]), max(1.0, s["h"])
+            if "n" in s and not s["dx"] and not s["dy"]:
+                _unrow(s)
+            fit(s, tall)
+    ex = [extent(s) for s in shapes]
+    wide = max(e[1] for e in ex) - min(e[0] for e in ex)
+    copies = max(1, min(_int(raw, "copies", 1, COPIES.get(size, COPIES["large"]), 1), int(COVER / max(1.0, wide))))
+    spread = round(_num(raw, "spread", 0.0, 1.0, 0.5), 2) if copies > 1 else 0.0
+    moves = _one(raw.get("moves"), MOVES + ("drifts",), "still")
+    if place == "front" and moves == "bobs":
+        moves = "still"
+    edge = (round(spread * 100) + 1) // 2               # how near a side x may be, in hundredths: half the spread
+    return {"name": name, "place": place,
+            "x": max(edge, min(100 - edge, round(_num(raw, "x", 0.0, 1.0, 0.5) * 100))) / 100,
+            "deep": round(_num(raw, "deep", 0.0, 1.0, 0.5), 1) if place in ("far", "sky", "ground") else 0.0,
+            "shapes": shapes, "copies": copies, "spread": spread,
+            "loose": round(_num(raw, "loose", 0.0, 1.0, 0.3), 1) if copies > 1 else 0.0, "moves": moves}
+
+
+def has_air(air):
+    """Whether there is anything in the air: air is clear until it has a colour and some of it."""
+    return isinstance(air, dict) and bool(air.get("colour")) and air.get("much", 0) > 0
 
 
 def spots(on, others, within=None):
@@ -363,15 +531,33 @@ def place(thing, others, within=None):
 
 
 def check_paint(raw, where, held):
-    """The wall or the floor, checked."""
+    """The wall, the floor or the air, checked. The wall may be open: no wall at all, with a colour high up, one
+    where the ground begins, and how far down that is. A field at its plain value is left out of a wall or floor,
+    so one painted before these were is checked to the same data."""
     if not isinstance(raw, dict):
         raise ValueError("it is not an object")
+    if where == "air":
+        if not any(k in raw for k in AIR0):
+            raise ValueError("nothing is written in it")
+        return {"shape": _one(raw.get("shape"), AIRS, "dot"), "colour": _colour(raw.get("colour"), held),
+                "tone": _int(raw, "tone", -2, 2, 0), "lit": bool(raw.get("lit")),
+                "much": round(_num(raw, "much", 0.0, 1.0, 0.3), 2), "fall": round(_num(raw, "fall", -1.0, 1.0, 0.3), 2),
+                "drift": round(_num(raw, "drift", -1.0, 1.0, 0.0), 2),
+                "sway": round(_num(raw, "sway", 0.0, 1.0, 0.3), 2)}
     if where not in ROOM_PATTERNS:
         raise ValueError(f"there is no {where} to paint")
     if "colour" not in raw and "pattern" not in raw:
         raise ValueError("nothing is written in it")
-    return {"colour": _colour(raw.get("colour"), held),
-            "pattern": _one(raw.get("pattern"), ROOM_PATTERNS[where], "plain")}
+    out = {"colour": _colour(raw.get("colour"), held),
+           "pattern": _one(raw.get("pattern"), ROOM_PATTERNS[where], "plain")}
+    if where == "wall" and _one(raw.get("kind"), ("wall", "open"), "wall") == "open":
+        out.update(kind="open", pattern="plain", low=_one(raw.get("low"), [c for c in held if c in COLOURS],
+                                                          out["colour"]),
+                   low_tone=_int(raw, "low_tone", -2, 2, 0), horizon=_int(raw, "horizon", *HORIZON, 60))
+    tone = _int(raw, "tone", -2, 2, 0)
+    if tone:
+        out["tone"] = tone
+    return out
 
 
 def check_ability(raw, things=(), voiced=False):
@@ -415,6 +601,8 @@ def check(what, raw, held, size="large", hosts=("body",), things=(), voiced=Fals
         return THINGS, check_thing(raw, what[:-len("-thing")], held, size)
     if w.group == ABILITIES:
         return ABILITIES, check_ability(raw, things, voiced)
+    if w.group == SCENE:
+        return SCENE, check_scenery(raw, held, size)
     return PAINT, check_paint(raw, what, held)
 
 
@@ -511,36 +699,98 @@ def body_schema(held, size):
                  "lumps": _number(0, 0.25, "How uneven your outline is. 0 is smooth.")})
 
 
-def thing_schema(held, size, use="", sides=("floor", "wall")):
-    """sides are those of the room (floor, wall) that have a place left for it."""
+TONE = {"type": "integer", "description": "-2 dark to 2 pale. 0 is the matter as it is."}
+
+
+def shape_schema(held, span, tall):
+    return _obj({"p": _enum(PRIMS, "rect, oval, tri (point up), arc (an arch, open below), line (upright), ring, "
+                                   "dome (flat below), drop (round below, a point above), star, blob (a lump), ridge "
+                                   "(an uneven skyline, filled below) or poly (your own outline: pts)."),
+                 "x": _number(-span / 2, span / 2, "Its middle, units right of the foot."),
+                 "y": _number(0, tall, "Its bottom as it stands, units above the foot."),
+                 "w": _number(1, span, "Width in units."), "h": _number(1, min(span, tall), "Height in units."),
+                 "colour": _enum(held), "tone": TONE, "lit": {"type": "boolean", "description": "Whether it shines."},
+                 "turn": _number(-180, 180, "Degrees it is turned, anticlockwise. 0 is upright."),
+                 "n": {"type": "integer", "description": f"A row of it: how many, 1 to {ROW}. 1 is one."},
+                 "dx": _number(-span, span, "Each copy this far right of the last."),
+                 "dy": _number(0, tall, "And this far above it."),
+                 "pts": {"type": "array", "items": {"type": "number"},
+                         "description": "Only for poly: 3 to 8 corners in order, x then y for each, 0 to 1 across and "
+                                        "up its box. Else empty."}})
+
+
+def thing_schema(held, size, use="", sides=("floor", "wall"), walled=True):
+    """sides are those of the room (floor, wall) that have a place left for it. With no wall (not walled), what is
+    on the wall hangs in the air."""
     span = SPAN[size]
-    shape = _obj({"p": _enum(PRIMS, "rect, oval, tri (point up), arc (an arch, open below) or line (upright)."),
-                  "x": _number(-span / 2, span / 2, "Its middle, units right of the thing's foot."),
-                  "y": _number(0, span, "Its bottom, units above the thing's foot."),
-                  "w": _number(1, span, "Width in units."), "h": _number(1, span, "Height in units."),
-                  "colour": _enum(held), "lit": {"type": "boolean", "description": "Whether it shines."}})
+    hung = "hung on the wall" if walled else "hung in the air over the ground (you have no wall)"
     props = {"name": NAME,
-             "on": _enum(("floor", "wall"), "Standing on the floor, or hung on the wall."),
+             "on": _enum(("floor", "wall"), f"Standing on the floor, or {hung}."),
              "x": _number(EDGE[0], EDGE[1], "Where along the room: 0 the left, 1 the right."),
              "y": _number(12, 50, "If on the wall: how far down it its foot is, in units from the top."),
-             "shapes": {"type": "array", "items": shape,
+             "shapes": {"type": "array", "items": shape_schema(held, span, span),
                         "description": f"1 to {SHAPES[size]} shapes, drawn in order, the first at the back. On "
-                                       f"the floor shapes have weight and rest on the floor or on each other; a "
-                                       f"pile may rise {SPAN['large']:g} units, and a shape that would rest "
-                                       f"higher is left out."},
+                                       f"the floor shapes have weight: one written above another with nothing "
+                                       f"under it drops onto what is under it; one written inside another, or "
+                                       f"touching it from the side, stays."},
              "front": {"type": "integer", "description": "If on the floor: shapes from this one on are drawn in "
                                                          "front of you when you are at it. The number of shapes "
-                                                         "means none are."}}
+                                                         "means none are."},
+             "moves": _enum(MOVES, "How it moves: sways rocks on its foot, bobs rises and falls, flickers makes "
+                                   "what shines come and go.")}
     if use == "rest" or tuple(sides) == ("floor",):         # what it rests on stands on the floor
         props["on"] = _enum(("floor",), "It stands on the floor.")
         del props["y"]
     elif tuple(sides) == ("wall",):
-        props["on"] = _enum(("wall",), "It hangs on the wall: there is no room left on the floor.")
+        props["on"] = _enum(("wall",), f"It is {hung}: there is no room left on the floor.")
     return _obj(props)
 
 
+PLACE_MEANS = {"far": "far: standing where the ground ends, up to 60 high.",
+               "sky": "sky: up in what is behind you, up to 40.",
+               "top": "top: hanging from overhead, up to 40; what you build upward hangs downward.",
+               "ground": "ground: standing on the ground between the far and you, up to 40.",
+               "front": "front: nearer than you, along the bottom, up to 10."}
+
+
+def scenery_schema(held, size, places=PLACES):
+    """places are those the room can show: far off and the sky only with no wall."""
+    span = REACH_S[size]
+    hint = "" if "far" in places else " Far off and the sky need no wall behind you: make your wall anew, open."
+    return _obj({"name": NAME,
+                 "place": _enum(places, " ".join(PLACE_MEANS[p] for p in places)
+                                + " A piece taller than its place is made smaller to fit." + hint),
+                 "x": _number(0, 1, "Where along the room: 0 the left, 1 the right."),
+                 "deep": _number(0, 1, "far and ground: how far off. sky: how high. Else 0."),
+                 "shapes": {"type": "array", "items": shape_schema(held, span, 60),
+                            "description": f"1 to {SHAPES[size]} shapes round its foot, drawn in order, the first "
+                                           f"at the back. Nothing here has weight."},
+                 "copies": {"type": "integer", "description": f"How many of it, 1 to {COPIES[size]}."},
+                 "spread": _number(0, 1, "The share of the room's width the copies stand over. 1 is side to side."),
+                 "loose": _number(0, 1, "How uneven the copies are, in place and size. 0 is an even row."),
+                 "moves": _enum(MOVES + ("drifts",), "How it moves: sways, bobs, flickers (what shines comes and "
+                                                    "goes), or drifts across and comes round again.")})
+
+
 def paint_schema(where, held):
-    return _obj({"colour": _enum(held), "pattern": _enum(ROOM_PATTERNS[where])})
+    if where == "air":
+        return _obj({"shape": _enum(AIRS, "What is in the air: dots, streaks, flakes or rings."),
+                     "colour": _enum(held), "tone": TONE,
+                     "lit": {"type": "boolean", "description": "Whether they shine."},
+                     "much": _number(0, 1, "How much of it. 0 is clear air."),
+                     "fall": _number(-1, 1, "1 falls fast, 0 hangs, -1 rises."),
+                     "drift": _number(-1, 1, "Carried left (-) or right (+)."),
+                     "sway": _number(0, 1, "How much each wanders.")})
+    if where == "floor":
+        return _obj({"colour": _enum(held), "tone": TONE,
+                     "pattern": _enum(ROOM_PATTERNS["floor"],
+                                      "water is water to the horizon. void is no ground at all.")})
+    return _obj({"kind": _enum(("wall", "open"), "wall: a wall. open: no wall at all, a sky, a dark, a deep. A wall "
+                                                 "hides what is far off."),
+                 "colour": _enum(held, "Its matter. If open, its matter high up."), "tone": TONE,
+                 "low": _enum(held, "If open: its matter where the ground begins. Else the same."), "low_tone": TONE,
+                 "pattern": _enum(ROOM_PATTERNS["wall"], "If a wall. Else plain."),
+                 "horizon": _number(*HORIZON, "If open: how far down the ground begins. You stand at 88. Else 60.")})
 
 
 def ability_schema(things, voiced):
@@ -570,7 +820,8 @@ def ability_schema(things, voiced):
                                 "energy": _number(*NEEDS["energy"], "What it takes out of you: 0 is nothing. It never gives energy.")})})
 
 
-def schema_for(what, held, size, hosts=("body",), things=(), voiced=False, sides=("floor", "wall")):
+def schema_for(what, held, size, hosts=("body",), things=(), voiced=False, sides=("floor", "wall"), places=PLACES,
+               walled=True):
     """The schema for writing down one making."""
     group = WHATS[what].group
     if group == PARTS:
@@ -578,9 +829,11 @@ def schema_for(what, held, size, hosts=("body",), things=(), voiced=False, sides
     if group == BODY:
         return body_schema(held, size)
     if group == THINGS:
-        return thing_schema(held, size, what[:-len("-thing")], sides)
+        return thing_schema(held, size, what[:-len("-thing")], sides, walled)
     if group == ABILITIES:
         return ability_schema(things, voiced)
+    if group == SCENE:
+        return scenery_schema(held, size, places)
     return paint_schema(what, held)
 
 
