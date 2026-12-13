@@ -48,11 +48,11 @@ For what the organism is and who decides what in it, see [The organism](organism
 |---|---|
 | `organism/acts.py` | Every act of its body (`pulse`, `rest`, `make`) named once, with its words, what its body must grant for it, and groups: the acts it may choose, the moving ones, the ones nothing cuts short. |
 | `organism/language.py` | The organism's language: everything it can make (a part, its body, a thing in its room, a piece of scenery, its wall, floor or air, an ability) as data. The checkers, the prices, what a body's parts grant, and the schemas Claude answers in. |
-| `organism/life.py` | Matter, energy and ease, what it senses, what has been said between it and you (`talk`), what it does, making and unmaking and what they cost, time away, saving to `organism.json`. Draws nothing. |
+| `organism/life.py` | Matter, energy and ease, what it senses, what has been said between it and you (`talk`), what it does, where it is on the floor and how it finds its way round its things, making and unmaking and what they cost, time away, saving to `organism.json`. Draws nothing. |
 | `organism/mind.py` | The questions to Claude, each with the model that fits it (`MODELS`: Haiku, Sonnet or Opus) unless you choose one for all: what it does next and whether to make something; the making, written down in its language; who it is. Each is told the newest 12 lines said between it and you. Also the hour's budget of calls, and when to think, slower after thoughts that made nothing. |
 | `organism/instinct.py` | Chance, for when there is no mind: a making written by chance as raw data (things, scenery and paint as figures), a few plain thoughts, and a whole body from a seed for the tests and demos. |
 | `organism/body.py` | The body as a picture: any body the language can say, drawn from the side in the dog's pixel art, as finely as the room around it; where its parts are seated, and how a mass swells to carry them; and the pose for each act, its stride fitted to the floor it is told. |
-| `organism/room.py` | The room: its wall or open sky, its ground, the scenery, things and air it made, how far the view closes in (`aim`, `zoom`), where the organism's line is drawn across the room (`stands`), and one finished picture per frame. |
+| `organism/room.py` | The room: its wall or open sky, its ground, the scenery, things and air it made, how far the view closes in (`aim`, `zoom`), where the organism is drawn across the room (`stands`), where the floor's depth is drawn (`feet`) and how large (`size`), what a click is on (`box`), and one finished picture per frame. |
 | `organism/voice.py` | What you hear: seven fixed sounds made from arithmetic, and the call its mouth gives it. `.venv/bin/python -m organism.voice` plays them. |
 | `organism/main.py` | The screen: the line that says how it is, the picture, keys, clicks, the talk line, who it is (`i`), the log (`l`) and the start-up options. |
 | `organism/__main__.py` | Starts the game: `python -m organism`. |
@@ -89,13 +89,13 @@ Run these from the repository's folder. No test asks Claude anything. If Claude 
 .venv/bin/python -m unittest tests.test_organism_body                   # one file
 ```
 
-On 12 December 2026 all 586 tests passed in about 70 seconds.
+On 13 December 2026 all 601 tests passed in about 69 seconds.
 
 | File | What it does |
 |---|---|
 | `tests/test_pet.py` | The dog: 235 tests. |
 | `tests/test_organism.py` | The organism's language, life, mind, room and screen: 159 tests. |
-| `tests/test_organism_mind.py` | What has been said between the organism and you, and how its mind gets unstuck: 18 tests. |
+| `tests/test_organism_mind.py` | What has been said between the organism and you, and how its mind gets unstuck, how soon it answers, and a bare place: 33 tests. |
 | `tests/test_organism_body.py` | The organism's body, drawn in every act: 74 tests. |
 | `tests/test_organism_view.py` | The organism's picture: how far it closes in, the ends of the room, clicks, the bubble and the sound ring: 23 tests. |
 | `tests/test_organism_voice.py` | What the organism sounds like. Sounds are measured, not played: 16 tests. |

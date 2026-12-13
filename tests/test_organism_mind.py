@@ -308,5 +308,189 @@ class Talk(Home):
         self.assertEqual(["you.said", "screen.you", "claude.request"], kinds)
 
 
+class Replies(Home):
+    """What the presence types is answered as soon as a call can be made, each line once, in a few more words than a
+    young thought, without using up its thoughts, and never so much that talk leaves the hour silent."""
+
+    def spent(self, thought="i am here, small and listening to you", seed=1):
+        """A newborn whose thoughts are all spent, as after a making and saying who it is."""
+        o = life.Organism(now=NOON, seed=seed)
+        m, a = a_mind(o, thought=thought)
+        t = live(o, NOON, 1, m=m)
+        m.next_idle = float("inf")
+        m.ready, m.filled, m.last_thought = -float(m.kept_back), t / m.speed, t / m.speed - 60
+        a.asked.clear()
+        return o, m, a, t
+
+    def test_what_is_typed_is_answered_at_once_when_its_thoughts_are_spent_and_uses_none(self):
+        o, m, a, t = self.spent()
+        m.ready = 0.5                                              # not enough for a touch
+        m.hear(o, "where do you want to live", t)
+        end = live(o, t, 10, m=m, until=lambda: len(o.talk) == 2)
+        self.assertEqual(["decide"], [k for k, *_ in a.asked])
+        self.assertLess(end - t, mind.REACT_S + 1)
+        self.assertEqual("it", o.talk[-1]["who"])
+        self.assertAlmostEqual(0.5, m._thoughts(end), delta=0.1)   # only what filled in the meantime
+
+    def test_a_touch_waits_for_a_thought_when_they_are_spent(self):
+        o, m, a, t = self.spent()
+        o.touch(t)
+        live(o, t, 10, m=m)
+        self.assertEqual([], a.asked)
+
+    def test_a_line_is_answered_at_once_only_once(self):
+        o, m, a, t = self.spent(thought="")                         # its answer has no thought: the line stays owed
+        m.hear(o, "hello", t)
+        t = live(o, t, 10, m=m, until=lambda: a.asked)
+        live(o, t, 4, m=m)
+        self.assertIsNotNone(mind.owed(o))
+        for i in range(10):                                        # touches, with the line still owed
+            o.touch(t + 15 * (i + 1))
+            live(o, t + 15 * (i + 1), 14, m=m)
+        self.assertEqual(1, len(a.asked))
+
+    def test_answers_leave_the_hours_last_calls_for_writing_and_who_it_is(self):
+        o, m, a, t = self.spent()
+        clock = t / m.speed
+        m.calls = [clock - 1] * (mind.PER_HOUR - m.kept_back)
+        m.hear(o, "hello", t)
+        live(o, t, 10, m=m)
+        self.assertEqual([], a.asked)
+        self.assertTrue(m._budget(t + 10))                         # a making could still be written down
+
+    def test_answers_at_once_are_held_to_a_share_of_the_hour(self):
+        o, m, a, t = self.spent()
+        most = int(mind.PER_HOUR * mind.ANSWERS)
+        for i in range(most + 3):
+            m.hear(o, f"line {i}", t)
+            t = live(o, t, 15, m=m)
+            m.ready, m.filled = -float(m.kept_back), t / m.speed    # its own thoughts stay spent
+        self.assertEqual(most, len(a.asked))
+        self.assertIsNotNone(mind.owed(o))                         # past the share, a line waits for a thought
+
+    def test_what_is_kept_of_answers_carries_to_the_next_sitting(self):
+        o, m, a, t = self.spent()
+        m.hear(o, "hello", t)
+        t = live(o, t, 10, m=m, until=lambda: len(o.talk) == 2)
+        kept = m.kept(t)
+        self.assertEqual(1, len(kept["answered"]))
+        n, _ = a_mind(o)
+        n.carry(kept, 60)
+        n.step(o, t + 60)
+        self.assertEqual(1, len(n.answered))
+        n.carry({"calls": [], "ready": 1.0}, 0)                    # a save from before answers were kept
+        self.assertEqual([], n.carried["answered"])
+
+    def test_a_line_left_unanswered_is_answered_at_once_when_the_game_is_opened(self):
+        o, t = grown(whats=("eye",))
+        m, _ = a_mind(o)
+        m.hear(o, "are you there", t)
+        life.save(o, t + 1)
+        back = life.load(t + 600)
+        m, a = a_mind(back, thought="here, still")
+        m.ready, m.filled = 0.0, (t + 600) / m.speed                # no thought ready
+        end = live(back, t + 600, 60, m=m, until=lambda: len(back.talk) == 2)
+        self.assertLess(end - (t + 600), 2)
+
+    def test_speaking_wakes_it_from_rest_unless_it_is_tired(self):
+        for energy, wakes in ((life.FRESH + 10, True), (life.FRESH - 20, False)):
+            o = life.Organism(now=NOON, seed=1)
+            o.energy = energy
+            o.start(life.Do.REST, NOON)
+            o.hear("wake up", NOON + 1)
+            self.assertEqual(wakes, not o.asleep())
+
+    def test_what_is_said_is_answered_before_it_says_who_it_is(self):
+        o, t = grown(whats=("spike", "tail"))
+        m, a = a_mind(o)
+        self.assertTrue(m._who_due(o))
+        m.hear(o, "hello", t)
+        t = live(o, t, 30, m=m, until=lambda: a.asked)
+        self.assertEqual("decide", a.asked[0][0])
+        live(o, t, 600, m=m, until=lambda: any(k == "who" for k, *_ in a.asked))
+        self.assertIn("who", [k for k, *_ in a.asked])
+
+    def test_a_line_left_unanswered_does_not_stop_it_saying_who_it_is(self):
+        o, t = grown(whats=("spike", "tail"))
+        m, a = a_mind(o, thought="")                                # an answer with no thought in it
+        m.hear(o, "hello", t)
+        live(o, t, 600, m=m, until=lambda: any(k == "who" for k, *_ in a.asked))
+        self.assertIsNotNone(mind.owed(o))
+        self.assertEqual("decide", a.asked[0][0])
+        self.assertIn("who", [k for k, *_ in a.asked])
+
+    def test_an_answer_is_asked_for_as_an_answer_in_more_words(self):
+        o, m, a, t = self.spent()
+        self.assertEqual(life.WORDS, o.words())
+        prompt, schema = mind.decide_prompt(o, t)
+        self.assertIn(f"What is it like to be you now (at most {life.WORDS} words)", prompt)
+        self.assertNotIn("answer what it said", prompt)
+        m.hear(o, "hello", t)
+        prompt, schema = mind.decide_prompt(o, t)
+        self.assertIn(f"What do you think now (at most {life.ANSWER_WORDS} words)", prompt)
+        self.assertIn("mouth or not. If you answer, answer what it said, in your own words.", prompt)
+        self.assertIn(f"at most {life.ANSWER_WORDS} words. The presence sees it.",
+                      schema["properties"]["thought"]["description"])
+        live(o, t, 10, m=m, until=lambda: len(o.talk) == 2)
+        self.assertEqual(life.ANSWER_WORDS, len(o.talk[-1]["words"].split()))
+        thoughts, say = [], o.say
+        o.say = lambda words, *args, **kw: (thoughts.append(words), say(words, *args, **kw))
+        o.touch(t + 60)                                           # a thought that answers nothing stays short
+        m.ready = float(m.burst)
+        live(o, t + 60, 30, m=m, until=lambda: thoughts)
+        self.assertIn(f"(at most {life.WORDS} words)", a.asked[-1][2])
+        self.assertEqual(life.WORDS, len(thoughts[0].split()))
+
+
+class Bare(unittest.TestCase):
+    """A place it holds little of presses on it: soon after it is born, and again after a while of making none of
+    it, until it holds enough of where it is."""
+
+    def test_a_bare_place_presses_soon_after_birth_and_again_a_while_after_it_makes_some(self):
+        o = life.Organism(now=NOON, seed=1)
+        self.assertNotIn("a bare place", o.pressures(NOON + life.BARE_S / 4 - 1))
+        self.assertIn("a bare place", o.pressures(NOON + life.BARE_S / 4))
+        prompt, schema = mind.decide_prompt(o, NOON + life.BARE_S / 4)
+        self.assertIn("Where you are is still bare, eye or not: a plain wall, a plain floor, nothing around you, "
+                      "nothing in the air.", prompt)
+        self.assertIn("a bare place", schema["properties"]["make"]["properties"]["moved_by"]["enum"])
+        _, t = make(o, NOON + life.BARE_S, "scenery")
+        self.assertNotIn("a bare place", o.pressures(t))
+        self.assertNotIn("a bare place", o.pressures(t + life.BARE_S / 2))
+        self.assertIn("a bare place", o.pressures(t + life.BARE_S))
+        self.assertIn("still bare, eye or not: a plain wall, a plain floor, nothing in the air.",
+                      mind.decide_prompt(o, t + life.BARE_S)[0])
+        self.assertNotIn("Where you are is still bare", mind.decide_prompt(o, t)[0])
+
+    def test_once_it_holds_enough_of_where_it_is_a_bare_place_no_longer_presses(self):
+        o, t = life.Organism(now=NOON, seed=1), NOON
+        for what in ("scenery", "wall", "floor", "air"):
+            _, t = make(o, t + life.COOL + 1, what)
+        self.assertEqual(life.AROUND, o.around())
+        self.assertNotIn("a bare place", o.pressures(t + 100 * life.BARE_S))
+
+    def test_what_it_unmade_or_painted_again_does_not_count(self):
+        o, t = life.Organism(now=NOON, seed=1), NOON
+        for _ in range(4):
+            _, t = make(o, t + life.COOL + 1, "floor")             # one floor, painted four times
+        self.assertEqual(1, o.around())
+        self.assertIn("a bare place", o.pressures(t + life.BARE_S))
+        o = life.Organism(now=NOON, seed=1)
+        t = NOON
+        for _ in range(4):
+            _, t = make(o, t + life.COOL + 1, "scenery")
+        t += life.UNMAKE_AFTER + 1
+        for piece in list(o.scenery):
+            o.last_make = float("-inf")
+            self.assertTrue(o.unmake(piece["name"], t))
+        self.assertEqual(0, o.around())
+        self.assertIn("a bare place", o.pressures(t + life.BARE_S / 4))
+
+    def test_its_body_and_things_do_not_ease_a_bare_place(self):
+        o, t = grown(whats=("eye", "leg", "plain-thing", "light-thing"))
+        self.assertEqual(0, o.around())
+        self.assertIn("a bare place", o.pressures(t + life.BARE_S / 4))
+
+
 if __name__ == "__main__":
     unittest.main()

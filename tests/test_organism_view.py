@@ -488,8 +488,10 @@ class Screen(Home):
         return g
 
     def clicked(self, g, col):
+        """Whether a click in that column, on the row of the middle of where it is drawn, touches it."""
         g.o.last_touch = float("-inf")
-        g.click(col, g.band_top + g.band // 2)
+        _, y0, _, y1 = room.box(g.o, g.px_w, g.px_h, g.clear)
+        g.click(col, g.band_top + int((y0 + y1) / 2 * g.band))
         return g.o.last_touch > float("-inf")
 
     def test_a_click_on_it_touches_it_closed_in_and_a_click_beside_it_does_not(self):
@@ -514,7 +516,7 @@ class Screen(Home):
             g.draw()
             self.assertGreater(g.panel_w, 0)
             w, h, clear = g.px_w, g.px_h, g.clear
-            self.assertGreaterEqual(room.zoom(g.o, w, h, clear), 1.35, f"{cols}x{rows}")
+            self.assertGreaterEqual(room.zoom(g.o, w, h, clear), 1.2, f"{cols}x{rows}")   # it fits the whole floor
             for x in lang.EDGE:
                 for face in (1, -1):
                     for flying in (False, True):

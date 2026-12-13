@@ -64,6 +64,8 @@ def _per_hour(default=60):
 PER_HOUR = _per_hour()
 KEPT_BACK = 4                 # of those, kept for writing makings down and for saying who it is
 READY = 3                     # thoughts it can have close together, before they must be spaced through the hour
+ANSWERS = 0.5                 # the share of the hour's calls that may answer the presence at once, each line once,
+                              # without using up a thought: past that, what it says waits for a thought as all else
 REACT_S = 1.5                 # seconds after the presence does something before it thinks about it
 REACT_GAP = 12.0              # fewest seconds between such a thought and the one before
 IDLE_S = (240.0, 420.0)       # seconds between thoughts when nothing has happened
@@ -153,12 +155,19 @@ def thing_words(o, t):
            "plain": "with no use"}[t["use"]]
     if not o.senses(t):
         where = "somewhere you cannot sense"
-    elif abs(t["x"] - o.x) <= NEAR + 1e-9:
+    elif o.gap(t) <= NEAR + 1e-9:
         where = "right where you are"
     else:
-        side = "ahead of" if (t["x"] - o.x) * o.face > 0 else "behind"
-        hung = " in the air" if o.wall.get("kind") == "open" else " on the wall"
-        where = f"{'far ' if abs(t['x'] - o.x) > 0.4 else ''}{side} you" + (hung if t["on"] == "wall" else "")
+        dx, z = t["x"] - o.x, lang.z_of(t) - o.z
+        far = "far " if o.gap(t) > 0.4 else ""
+        toward = "the front" if z > 0 else "the wall"
+        if t["on"] == "floor" and abs(dx) < abs(z) * lang.DEPTH / 2:   # more toward the wall or the front than across
+            where = f"{far}toward {toward} from you"
+        else:
+            side = "ahead of" if dx * o.face > 0 else "behind"
+            hung = " in the air" if o.wall.get("kind") == "open" else " on the wall"
+            deep = "" if abs(z) < 0.3 else f", nearer {toward}"
+            where = f"{far}{side} you" + (hung if t["on"] == "wall" else deep)
     return f"{t['name']}: a thing {use}, {where}"
 
 
@@ -285,8 +294,8 @@ def decide_prompt(o, now, idle=()):
         lines.append(f"What you said you are becoming: {o.wants}")
     lines += what_i_am(o, now) + senses(o, now) + just_happened(o, now) + talk(o, now)
     if owed(o):
-        lines.append("The presence spoke last, and has not heard back. Your thought is all of you it sees: you may "
-                     "answer it there, or not.")
+        lines.append("The presence spoke last, and has not heard back. Your thought is all of you it sees, mouth or "
+                     "not. If you answer, answer what it said, in your own words.")
     can, places = o.repertoire(now), o.places()
     cannot = o.why_not_direct()
     if cannot:
@@ -324,10 +333,18 @@ def decide_prompt(o, now, idle=()):
                      f"will change nothing.")
     if pressures:
         lines.append(f"What presses on you now: {', '.join(pressures)}.")
-    lines.append(f"What is it like to be you now (at most {o.words()} words), what do you do next, and do you make "
-                 f"anything?")
+    if "a bare place" in pressures:
+        bare = [w for w, is_bare in (("a plain wall", o.wall == lang.WALL0), ("a plain floor", o.floor == lang.FLOOR0),
+                                     ("nothing around you", not o.scenery),
+                                     ("nothing in the air", not lang.has_air(o.air))) if is_bare]
+        lines.append(f"Where you are is still bare, eye or not: {', '.join(bare) or 'little of it yours'}.")
+    answering = owed(o) is not None
+    words = o.words(answering=answering)
+    lines.append(f"What {'do you think' if answering else 'is it like to be you'} now (at most {words} words), what do "
+                 f"you do next, and do you make anything?")
     sizes = [s for s in lang.SIZES if any(s in p for p in makes.values())]
-    schema = lang.decide_schema(list(can) or [str(Do.STILL)], places, list(makes), sizes, pressures, unmakes, o.words())
+    schema = lang.decide_schema(list(can) or [str(Do.STILL)], places, list(makes), sizes, pressures, unmakes, words,
+                                answering)
     return "\n".join(lines), schema
 
 
@@ -403,6 +420,8 @@ class Mind:
         self.last_thought = float("-inf")
         self.idle = []                 # its thoughts since it last made or unmade something, when each made nothing
         self.answering = None          # the presence's line the thought out now answers, if it was owed one
+        self.answered = []             # when it answered the presence at once, without a thought, by the clock
+        self.asked_for = None          # the line of the presence's it last answered so, which is not answered so again
         self.next_idle = None
         self.alone_at = float("-inf")
         self.asked, self.call_ids, self.count = {}, {}, 0
@@ -439,12 +458,13 @@ class Mind:
         """The model a job is given: the one that was asked for, or the job's own."""
         return self.one or MODELS[job]
 
-    def _ask(self, kind, o, prompt, schema, now, about=""):
-        """Ask Claude."""
+    def _ask(self, kind, o, prompt, schema, now, about="", free=False):
+        """Ask Claude. A free call answers the presence and uses up no thought."""
         self.model = self.model_for(kind)
         self.out.add(kind)
         self.calls.append(now / self.speed)
-        self.ready = max(-float(self.kept_back), self._thoughts(now) - 1)  # every call is one thought the fewer
+        if not free:
+            self.ready = max(-float(self.kept_back), self._thoughts(now) - 1)  # every call is one thought the fewer
         self.asked[kind] = time.time()
         self.count += 1
         self.call_ids[kind] = f"{kind}-{self.count}"
@@ -490,6 +510,7 @@ class Mind:
             return self.carried
         clock = now / self.speed
         return {"calls": [round(clock - c, 1) for c in self.calls if 0 <= clock - c < 3600],
+                "answered": [round(clock - c, 1) for c in self.answered if 0 <= clock - c < 3600],
                 "ready": round(self._thoughts(now), 3)}
 
     def carry(self, before, elapsed):
@@ -497,16 +518,19 @@ class Mind:
         try:
             elapsed = max(0.0, float(elapsed))
             ages = [float(a) + elapsed for a in before["calls"]][-max(0, PER_HOUR):]
+            answered = [float(a) + elapsed for a in before.get("answered", [])][-max(0, PER_HOUR):]
             ready = float(before["ready"]) + elapsed * self._rate()
-            if not all(a == a and a >= 0 for a in ages) or ready != ready:
+            if not all(a == a and a >= 0 for a in ages + answered) or ready != ready:
                 raise ValueError
-        except (TypeError, ValueError, KeyError, OverflowError):
+        except (TypeError, ValueError, KeyError, OverflowError, AttributeError):
             return                                               # nothing that can be used was kept
-        self.carried = {"calls": [a for a in ages if a < 3600], "ready": max(-float(self.kept_back), min(self.ready, ready))}
+        self.carried = {"calls": [a for a in ages if a < 3600], "answered": [a for a in answered if a < 3600],
+                        "ready": max(-float(self.kept_back), min(self.ready, ready))}
 
     def _take_up(self, now):
         clock, c = now / self.speed, self.carried
         self.calls = sorted(clock - a for a in c["calls"]) + self.calls
+        self.answered = sorted(clock - a for a in c.get("answered", [])) + self.answered
         self.ready, self.filled, self.carried = c["ready"], clock, None
 
     # -- what the presence says
@@ -536,11 +560,13 @@ class Mind:
             self._answered(kind, ans, err, o, now)
         if self.next_idle is None:
             self.next_idle = now + self.rng.uniform(20, 40)       # its first thought comes soon
+            if owed(o) is not None and o.changed is None:        # a line left unanswered when the game was closed
+                o.changed = now - REACT_S
         if self.out or o.asleep() or o.act.name in (Do.MAKE, Do.BLOOM):
             return
         clock = now / self.speed
         if (self.state == "ready" and self._who_due(o) and clock - self.who_at >= 3600 / max(1, PER_HOUR)
-                and self._budget(now)):
+                and not (o.changed is not None and owed(o)) and self._budget(now)):  # what is said comes first
             self.who_at = clock
             self._ask("who", o, who_prompt(o, now), lang.WHO_SCHEMA, now)
             return
@@ -548,8 +574,10 @@ class Mind:
         if not why:
             return
         if self.state == "ready":
-            # One thought is always kept for when the presence does something.
-            if self._thoughts(now) < (1 if why == "the presence" else min(2, self.burst)):
+            # One thought is always kept for when the presence does something. A line the presence said that has
+            # not been answered is thought about at once, with or without one (_may_answer).
+            spoken = why == "the presence" and self._may_answer(o, clock)
+            if not spoken and self._thoughts(now) < (1 if why == "the presence" else min(2, self.burst)):
                 return                                            # not yet: it is thought about when one has come
             if not self._budget(now, self.kept_back):
                 self.last_thought = clock                         # so that it is not tried, and noted, every frame
@@ -572,7 +600,17 @@ class Mind:
         self.offered = list(schema["properties"]["make"]["properties"].get("moved_by", {}).get("enum", []))
         journal.write("think", why=why, matter=round(o.matter, 1), calls_this_hour=len(self.calls))
         self.answering = owed(o)
-        self._ask("decide", o, prompt, schema, now)
+        if spoken:
+            self.asked_for = self.answering
+            self.answered.append(clock)
+        self._ask("decide", o, prompt, schema, now, free=spoken)
+
+    def _may_answer(self, o, clock):
+        """Whether the line the presence said last may be answered at once, without a thought: each line once, and
+        no more than ANSWERS of the hour's calls, so that talk never uses up the hour and leaves it silent."""
+        line = owed(o)
+        return (line is not None and line is not self.asked_for
+                and sum(clock - c < 3600 for c in self.answered) < int(PER_HOUR * ANSWERS))
 
     def _time_to_think(self, o, now):
         """Why it should think now, or None. The gap since its last thought is by the clock; the waits when nothing
@@ -631,9 +669,9 @@ class Mind:
     def _decided(self, ans, o, now, took):
         """What it decided: a thought, a making or none, and what it does. The answer is used even if the presence
         has done something since it was asked: that is thought about next, and nothing asked for is thrown away."""
-        thought = lang.few_words(ans.get("thought"), o.words()).lower().rstrip(".")
+        thought = lang.few_words(ans.get("thought"), o.words(answering=self.answering is not None)).lower().rstrip(".")
         if thought:
-            o.say(thought, now, 4.5, thought=True)
+            o.say(thought, now, max(4.5, 0.6 * len(thought.split())), thought=True)
             o.happened(f"thought: {thought}", now, own=True)
             if self.answering:                                    # what it said back, right after what it answers
                 o.talked("it", thought, now, after=self.answering)

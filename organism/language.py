@@ -13,8 +13,8 @@ to light, to play with) is one of a few. Scenery is shapes with no use, far off,
 ground or nearer than the organism; its wall may be open, its floor water or nothing, and its air may hold what
 falls, rises or drifts. None of these does anything to its life.
 
-Sizes are in the scene's units: the room is 100 units tall and the organism stands 88 down it. Angles round a body go
-anticlockwise from the front: 0 is the front (the way it faces), 90 the top, 180 the back, 270 underneath.
+Sizes are in the scene's units: the room is 100 units tall and the middle of its floor is 88 down it. Angles round a
+body go anticlockwise from the front: 0 is the front (the way it faces), 90 the top, 180 the back, 270 underneath.
 """
 
 import math
@@ -129,6 +129,12 @@ ROOM_PATTERNS = {"wall": ("plain", "bands", "panel", "dots", "stripes"),
 HORIZON = (52, 80)               # how far down the room an open wall's ground may begin; a wall's seam is at 60
 APART = 0.12                     # things stand at least this far apart, as a share of the room's width
 EDGE = (0.06, 0.94)
+# The floor has depth: a place on it is (x, z), z 0 against the wall and 1 at the front edge. Before it had depth
+# everything stood on one line, LINE; a save with no z stands there still, and draws as it did.
+LINE = 0.75
+THING_Z = (0.0, 0.9)             # where a thing may stand: not at the front, where a tall thing would hide the room
+DEPTH = 0.4                      # going from the wall to the front is as far as this share of the room's width
+Z_GRID = 0.1                     # the depths a new thing may be put at, and LINE
 
 # ----------------------------------------------------- what is round it ----
 # Scenery: a few shapes with no use, in one of five places, alone or as copies across the room. Nothing in it has
@@ -448,6 +454,9 @@ def check_thing(raw, use, held, size="large"):
     front = len(shapes) if on == "wall" else int(_num(raw, "front", 0, len(shapes), len(shapes)))
     out = {"name": name, "use": use, "on": on, "x": round(_num(raw, "x", EDGE[0], EDGE[1], 0.5), 2), "y": y,
            "front": front, "shapes": shapes}
+    z = round(_num(raw, "z", *THING_Z, LINE), 2) if on == "floor" else LINE
+    if z != LINE:                                           # kept only off the old line, so an old thing is as it was
+        out["z"] = z
     moves = _one(raw.get("moves"), MOVES, "still")
     if moves != "still":
         out["moves"] = moves
@@ -512,13 +521,36 @@ def has_air(air):
     return isinstance(air, dict) and bool(air.get("colour")) and air.get("much", 0) > 0
 
 
+def apart(a, b):
+    """How far apart two places on the floor are, (x, z) each, as a share of the room's width."""
+    return math.hypot(a[0] - b[0], (a[1] - b[1]) * DEPTH)
+
+
+def z_of(thing):
+    """How far from the wall the organism stands to use a thing: on the floor where it stands (LINE if it does not
+    say), on the wall against the wall."""
+    return thing.get("z", LINE) if thing.get("on") == "floor" else 0.0
+
+
+def near(z):
+    """How large what stands at a place on the floor is drawn, against the old line: 0.7 at the wall to 1.1 at the
+    front, in five steps of a tenth. Within a step nothing changes size, so walking does not make it shimmer."""
+    return 1.0 + 0.1 * math.floor((z - LINE) * 4 + 0.5)
+
+
 def spots(on, others, within=None):
-    """Where a thing could stand on this side of the room (floor or wall), clear of the others there: every free
-    place, left to right. within is (x, how far): only places that near x."""
-    taken = [o["x"] for o in others if o.get("on") == on]
-    grid = (round(EDGE[0] + i * 0.02, 2) for i in range(round((EDGE[1] - EDGE[0]) / 0.02) + 1))
-    return [x for x in grid if all(abs(x - t) >= APART - 1e-9 for t in taken)
-            and (within is None or abs(x - within[0]) <= within[1] + 1e-9)]
+    """Where a thing could stand on this side of the room, clear of the others there: on the wall every free x, left
+    to right; on the floor every free (x, z), from the wall forward. within is (x, z, how far): only places that
+    near it (on the wall, z is not counted)."""
+    xs = [round(EDGE[0] + i * 0.02, 2) for i in range(round((EDGE[1] - EDGE[0]) / 0.02) + 1)]
+    if on == "wall":
+        taken = [o["x"] for o in others if o.get("on") == on]
+        return [x for x in xs if all(abs(x - t) >= APART - 1e-9 for t in taken)
+                and (within is None or abs(x - within[0]) <= within[2] + 1e-9)]
+    taken = [(o["x"], z_of(o)) for o in others if o.get("on") == on]
+    zs = sorted({round(i * Z_GRID, 2) for i in range(round(THING_Z[1] / Z_GRID) + 1)} | {LINE})
+    return [(x, z) for z in zs for x in xs if all(apart((x, z), t) >= APART - 1e-9 for t in taken)
+            and (within is None or apart((x, z), within[:2]) <= within[2] + 1e-9)]
 
 
 def place(thing, others, within=None):
@@ -527,7 +559,12 @@ def place(thing, others, within=None):
     free = spots(thing["on"], others, within)
     if not free:
         raise ValueError("there is no room left for it")
-    return dict(thing, x=min(free, key=lambda x: abs(x - thing["x"])))
+    if thing["on"] == "wall":
+        return dict(thing, x=min(free, key=lambda x: abs(x - thing["x"])))
+    x, z = min(free, key=lambda p: apart(p, (thing["x"], z_of(thing))))
+    out = dict(thing, x=x)
+    out.pop("z", None)
+    return dict(out, z=z) if z != LINE else out
 
 
 def check_paint(raw, where, held):
@@ -790,7 +827,8 @@ def paint_schema(where, held):
                  "colour": _enum(held, "Its matter. If open, its matter high up."), "tone": TONE,
                  "low": _enum(held, "If open: its matter where the ground begins. Else the same."), "low_tone": TONE,
                  "pattern": _enum(ROOM_PATTERNS["wall"], "If a wall. Else plain."),
-                 "horizon": _number(*HORIZON, "If open: how far down the ground begins. You stand at 88. Else 60.")})
+                 "horizon": _number(*HORIZON, "If open: how far down the ground begins. The middle of the floor "
+                                              "is at 88. Else 60.")})
 
 
 def ability_schema(things, voiced):
@@ -837,7 +875,7 @@ def schema_for(what, held, size, hosts=("body",), things=(), voiced=False, sides
     return paint_schema(what, held)
 
 
-def decide_schema(acts, places, makes, sizes, pressures, unmakes, words):
+def decide_schema(acts, places, makes, sizes, pressures, unmakes, words, answering=False):
     """What the mind fills in each time it thinks: a thought, what the organism does next, and what it makes, if
     anything. Only what it can do, pay for and truly feel pressed by is there to pick."""
     make = {"what": _enum(["nothing"] + list(makes) + ([UNMAKE] if unmakes else []),
@@ -853,7 +891,9 @@ def decide_schema(acts, places, makes, sizes, pressures, unmakes, words):
         make["target"] = _enum([""] + list(unmakes), "If unmaking: which. Else empty.")
     step = _obj({"do": _enum(acts), "at": _enum(["here"] + list(places), "Where: here, or at a thing of yours.")})
     return _obj({
-        "thought": {"type": "string", "description": f"What it is like to be you now: as I, lowercase, at most "
+        "thought": {"type": "string", "description": f"What you think now, as I, lowercase, at most {words} words. "
+                                                     f"The presence sees it." if answering else
+                                                     f"What it is like to be you now: as I, lowercase, at most "
                                                      f"{words} words."},
         "does": {"type": "array", "items": step,
                  "description": "Your next two minutes in order, 4 to 8 steps of about fifteen seconds each, only "

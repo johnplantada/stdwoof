@@ -20,6 +20,8 @@ checked again when it is read.
 """
 
 import contextlib
+import heapq
+import math
 import os
 import random
 import re
@@ -82,10 +84,20 @@ MAKE_MOST = 150.0          # seconds it will wait, gathered, for its mind to wri
 STEP_S = 12.0              # seconds a step of doing something lasts
 NEAR = 0.08                # how near a thing must be to use it without moving, as a share of the room
 FELT = 0.25                # how far its feelers reach
+ROOM_U = 80.0              # units of floor a share of the room is drawn, until a frame has said (see blocks)
+DEPTH_U = 32.0             # units from the wall's foot to the front edge, as drawn (room.BACK to room.FRONT)
+STAND_Z = 2.5 / DEPTH_U    # a thing's foot stands this far behind where the organism stands to use it
+BLOCK_Z = 2.0 / DEPTH_U    # what stands on the floor is this deep, each way from its foot: it goes round it
+WAY_X, WAY_Z = 0.02, 0.025  # the grid it finds its way round things over: across, and from the wall forward
 AWAY_MOST = 24 * 3600.0
 THERE_S = 600.0            # seconds after the presence last did anything that it is still there
 RECENT, RECENT_OWN, RECENT_S = 14, 5, 1800.0
 WORDS, MOST_WORDS = 3, 10  # words in a thought at the start, and at most; one more for each part, thing and ability
+ANSWER_WORDS = 8           # words a thought that answers the presence may have, however young it is
+BARE_S = 600.0             # seconds making none of its surroundings before a bare place presses on it (a quarter of
+                           # that the first time, from its birth)
+AROUND = 4                 # how much of its surroundings it holds (pieces of scenery, its wall, floor and air if made)
+                           # before a bare place no longer presses
 LEANINGS = (("stillness", "restlessness"), ("inward", "outward"), ("softness", "edges"), ("dimness", "brightness"),
             ("one", "many"))
 USE_S = {"rest": None, "feed": 5.0, "light": 5.0, "play": 6.0, "plain": 5.0}
@@ -115,6 +127,29 @@ def clamp(v, lo=0.0, hi=100.0):
 
 def day(now):
     return time.strftime("%Y-%m-%d", time.localtime(now))
+
+
+def _inside(p, box):
+    x0, x1, z0, z1 = box
+    return x0 < p[0] < x1 and z0 < p[1] < z1
+
+
+def _crosses(a, b, box):
+    """How far along the way from a to b it first goes inside box, 0 to 1, or None if it never does (Liang and
+    Barsky's clipping: only the open box counts, so a way along its edge is clear)."""
+    lo, hi = 0.0, 1.0
+    for p, q in ((a[0] - b[0], a[0] - box[0]), (b[0] - a[0], box[1] - a[0]),
+                 (a[1] - b[1], a[1] - box[2]), (b[1] - a[1], box[3] - a[1])):
+        if abs(p) < 1e-12:
+            if q <= 1e-9:
+                return None
+            continue
+        r = q / p
+        if p < 0:
+            lo = max(lo, r)
+        else:
+            hi = min(hi, r)
+    return lo if hi - lo > 1e-6 else None
 
 
 def ago(seconds):
@@ -169,6 +204,9 @@ class Organism:
         self.used = {}                 # what it did -> (times lately, when), for doing it again being worth less
         self.deeds = {}                # what it did -> how often, ever
         self.x, self.face, self.to, self.v = 0.5, 1, None, 0.0
+        self.z = lang.LINE             # how far from the wall it stands: 0 against it, 1 at the front edge
+        self.toz = None                # how far from the wall it is going; None: it keeps its depth
+        self.way = []                  # the corners still to go round after (to, toz), each (x, z)
         self.act = Act(Do.PULSE, now, 4.0)
         self.errand, self.why = [], {}
         self.making = None             # what it has gathered itself to make, while its mind writes it down
@@ -177,7 +215,7 @@ class Organism:
         self.talk = []                 # what has been said between it and the presence: {"at", "who", "words"}
         self.bubble, self.later = None, None
         self.news, self.log = [], []
-        self.motes = []                # matter it was fed, falling or lying: {"x", "colour", "at", "worth"}
+        self.motes = []                # matter it was fed, falling or lying: {"x", "z", "colour", "at", "worth"}
         self.sounds = []               # sounds to be played, for the screen to take
         self.flash = None              # (what, when): something to show for a moment (a touch, a making)
         self.seen_at, self.focused = now, None
@@ -202,15 +240,33 @@ class Organism:
         return self.act.name == Do.REST or (self.act.name == Do.USE and self.act.data["thing"]["use"] == "rest")
 
     def moving(self):
-        return self.to is not None and abs(self.to - self.x) > 1e-3
+        return self.to is not None and (bool(self.way) or math.hypot(*self._gap()) > 1e-3)
+
+    def at(self):
+        """Where it is on the floor, (x, z)."""
+        return self.x, self.z
+
+    def gap(self, thing):
+        """How far a thing is from it, as a share of the room's width: on the floor from where it would stand to use
+        it; on the wall across only, since it reaches up to it from anywhere under it."""
+        if thing["on"] == "floor":
+            return lang.apart((thing["x"], lang.z_of(thing)), self.at())
+        return abs(thing["x"] - self.x)
 
     def held(self):
         """How many things it has made and still has."""
         return len(self.parts) + len(self.things) + len(self.abilities)
 
-    def words(self):
-        """How many words a thought of its may have: a few at first, more as it makes more of itself."""
-        return min(MOST_WORDS, WORDS + self.held())
+    def around(self):
+        """How much of its surroundings it holds: each piece of scenery, and its wall, floor and air if made."""
+        return (len(self.scenery) + (self.wall != lang.WALL0) + (self.floor != lang.FLOOR0)
+                + bool(lang.has_air(self.air)))
+
+    def words(self, answering=False):
+        """How many words a thought of its may have: a few at first, more as it makes more of itself. A thought that
+        answers the presence may have at least ANSWER_WORDS."""
+        n = min(MOST_WORDS, WORDS + self.held())
+        return max(n, ANSWER_WORDS) if answering else n
 
     def there(self, now):
         """Whether the presence is there."""
@@ -222,13 +278,13 @@ class Organism:
                 or any(t["use"] == "light" for t in self.things))
 
     def can_reach(self, thing):
-        return self.grants()["speed"] > 0 or abs(thing["x"] - self.x) <= NEAR + 1e-9
+        return self.grants()["speed"] > 0 or self.gap(thing) <= NEAR + 1e-9
 
     def senses(self, thing):
         """Whether it knows a thing of its own is there: it made it, so it does, but where it is it knows only
         with an eye, or with feelers when it is near."""
         g = self.grants()
-        return g["see"] or abs(thing["x"] - self.x) <= (FELT if g["feel"] else NEAR) + 1e-9
+        return g["see"] or self.gap(thing) <= (FELT if g["feel"] else NEAR) + 1e-9
 
     def leaning(self):
         """How it leans, in words: its two strongest leanings, then the rest, which it leans toward a little."""
@@ -332,13 +388,16 @@ class Organism:
         fresh = new and len(self.colours) < lang.MOST_COLOURS and self.rng.random() < NEW_COLOUR
         colour = self.rng.choice(new) if fresh else self.rng.choice(self.colours)
         spread = 0.2 if self.grants()["speed"] > 0 else 0.02
-        x = clamp(self.x + self.rng.uniform(-spread, spread), *lang.EDGE)
-        self.motes.append({"x": round(x, 3), "colour": colour, "at": now, "worth": worth})
+        x, z = clamp(self.x + self.rng.uniform(-spread, spread), *lang.EDGE), self.z
+        if spread > 0.1:                                     # near it, in front or behind, and not in a thing
+            z = clamp(self.z + self.rng.uniform(-spread, spread) / lang.DEPTH, 0.0, 1.0)
+            x, z = self._clear(x, z)
+        self.motes.append({"x": round(x, 3), "z": round(z, 3), "colour": colour, "at": now, "worth": worth})
         if len(self.motes) > 6:                              # only so much lies about: the least of it goes
             self.motes.remove(min(self.motes, key=lambda m: m["worth"]))
         self.sounds.append("mote")
         self._stirred(now)
-        journal.write("feed", worth=worth, colour=colour, x=round(x, 3))
+        journal.write("feed", worth=worth, colour=colour, x=round(x, 3), z=round(z, 3))
 
     def hear(self, words, now):
         """The presence says something. It always reaches the organism, ear or not: the words are kept with what
@@ -348,7 +407,9 @@ class Organism:
         self.happened("the presence spoke to you", now)
         self.flash = ("sound", now)
         self._stirred(now)
-        if self.act.name not in HELD and not self.asleep():
+        if self.asleep() and self.energy > FRESH:            # as a touch does: tired, it sleeps on
+            self.start(Do.WAKE, now, 1.5)
+        elif self.act.name not in HELD and not self.asleep():
             self.start(Do.LISTEN, now, 3.0)
 
     # ------------------------------------------------------------ its needs ----
@@ -486,25 +547,25 @@ class Organism:
             thing = self.thing(ability["at"]) if ability["at"] != "here" else None
             if ability["at"] != "here" and not (thing and self.can_reach(thing)):
                 return False
-            self._go(thing["x"] if thing else self.x, now, then=("do", ability))
+            self._go(*(self._use_spot(thing) if thing else self.at()), now, then=("do", ability))
             words = f"did your {ability['name']}"
         elif do == Do.USE:
             if not (thing and self.can_reach(thing)):
                 return False
             if thing["use"] == "rest" and self.energy >= WOKEN:      # rested: it would only get straight up again
                 return False
-            self._go(thing["x"], now, then=("use", thing))
+            self._go(*self._use_spot(thing), now, then=("use", thing))
             words = f"went to your {thing['name']}"
         elif do == Do.REST:
             if thing and thing["use"] == "rest" and self.can_reach(thing):
-                self._go(thing["x"], now, then=("use", thing))
+                self._go(*self._use_spot(thing), now, then=("use", thing))
             else:
                 self.start(Do.REST, now)
             words = "rested"
         elif do == Do.WANDER:
             if not self.grants()["speed"]:
                 return False
-            self.to = clamp(self.x + self.rng.choice((-1, 1)) * self.rng.uniform(0.15, 0.4), *lang.EDGE)
+            self._set_off(*self._wander_to())
             self.start(Do.WANDER, now)
             words = ACTS[Do.WANDER].done
         elif do in ACTS and Do(do) in CHOSEN:
@@ -526,19 +587,143 @@ class Organism:
 
     def start(self, name, now, seconds=None, **data):
         if name not in MOVING:
-            self.to = None
+            self.to, self.toz, self.way = None, None, []
         self.act = Act(name, now, seconds, **data)
         journal.write("act", name=str(name), seconds=seconds)
         return self.act
 
-    def _go(self, x, now, then):
-        """Go to x and then do something there: ("use", thing), ("do", ability) or ("eat", mote). With no way to
-        move it does it where it is."""
-        if self.grants()["speed"] > 0 and abs(x - self.x) > 0.02:
-            self.to = clamp(x, *lang.EDGE)
+    def _gap(self):
+        """How far it still has to go on this leg, across and toward the front, as shares of the width."""
+        gz = (self.toz - self.z) * lang.DEPTH if self.toz is not None else 0.0
+        return self.to - self.x, gz
+
+    def _use_spot(self, thing):
+        """Where it stands to use a thing: in front of it on the floor, against the wall under it on the wall. If
+        another thing on the floor stands there, it stands in front of that one, or behind it (see _clear)."""
+        return self._clear(thing["x"], lang.z_of(thing), but=thing)
+
+    def _go(self, x, z, now, then):
+        """Go to (x, z) and then do something there: ("use", thing), ("do", ability) or ("eat", mote). With no way
+        to move it does it where it is."""
+        if self.grants()["speed"] > 0 and lang.apart((x, z), self.at()) > 0.02:
+            self._set_off(x, z)
             self.start(Do.GO, now, then=then)
         else:
             self._arrive(then, now)
+
+    def _set_off(self, x, z):
+        """Set out for a place, round whatever stands in the way."""
+        way = self._route(self.at(), (clamp(x, *lang.EDGE), clamp(z, 0.0, 1.0)))
+        (self.to, self.toz), self.way = way[0], way[1:]
+        self._planned = getattr(self, "_units", None)
+
+    def _stale(self):
+        """Whether the way it is on was found for breadths the picture no longer draws: before the first frame, or
+        in a window of another size (see blocks). A tenth of a unit is let go, so that it is not found anew at
+        every frame while the view eases."""
+        now, then = getattr(self, "_units", None), getattr(self, "_planned", None)
+        if now is None or now == then:
+            return False
+        return then is None or abs(now[0] / then[0] - 1) > 0.05 or abs(now[1] - then[1]) > 0.01
+
+    def blocks(self, but=None):
+        """What stands on the floor in its way, as boxes (x0, x1, z0, z1) it keeps its middle out of: each thing as
+        broad as it is drawn and most of its own body's half on each side, and BLOCK_Z each way from its foot. but:
+        a thing left out. Breadths are as the last frame drew them (room sets _units: units of floor a share of the
+        room is, and the share of its way a broad body is kept in at each end), and as large as the thing's depth
+        is drawn. Its x is a share of its own way, kept in, so each box is moved and stretched to match."""
+        units, kept = getattr(self, "_units", None) or (ROOM_U, 0.0)
+        lo, hi = lang.EDGE
+
+        def mine(share):                                    # where it stands to be drawn at this share of the room
+            return lo + (share - lo - kept * (hi - lo)) / (1 - 2 * kept)
+
+        out = []
+        for t in self.things:
+            if t["on"] != "floor" or t is but:
+                continue
+            ex = [lang.extent(s) for s in t["shapes"]]
+            wide = (max(max(-e[0], e[1]) for e in ex) if ex else 4.0) + 0.7 * self.body["w"] / 2
+            hx = wide * lang.near(lang.z_of(t)) / units
+            foot = lang.z_of(t) - STAND_Z
+            out.append((mine(t["x"] - hx), mine(t["x"] + hx), foot - BLOCK_Z, foot + BLOCK_Z))
+        return out
+
+    def _clear(self, x, z, but=None):
+        """A place on the floor moved, if it must be, out of whatever stands there (but that thing): in front of
+        it, or behind it if the front edge is too near."""
+        for _ in range(12):                                 # out of its box, and the grid's half step round it
+            box = next((b for b in self.blocks(but) if _inside((x, z), (b[0] - WAY_X / 2, b[1] + WAY_X / 2,
+                                                                        b[2] - WAY_Z, b[3] + WAY_Z))), None)
+            if box is None:
+                break
+            z = box[3] + WAY_Z if box[3] + WAY_Z <= 1 else max(0.0, box[2] - WAY_Z)
+        return x, z
+
+    def _route(self, a, b):
+        """The corners to go round from a to b, then b. Straight there if nothing stands in the way; else the
+        shortest way over a grid of the floor (WAY_X by WAY_Z), its corners cut wherever the way is clear. A thing
+        it is in is not in its way, so it can walk out. It joins the grid, and leaves it, at the nearest place it
+        can go straight from or to: wedged between two things, it slips out along the gap. If b is in a thing, or
+        no such place can see b, it goes to the nearest place instead. Shut off from b, it goes as near as it can,
+        never through."""
+        boxes = [box for box in self.blocks() if not _inside(a, box)]
+
+        def clear(p, q):
+            return all(_crosses(p, q, box) is None for box in boxes)
+
+        if clear(a, b):
+            return [b]
+        nx, nz = round((lang.EDGE[1] - lang.EDGE[0]) / WAY_X), round(1 / WAY_Z)
+
+        def spot(i, j):
+            return lang.EDGE[0] + i * WAY_X, j * WAY_Z
+
+        wide = [(x0 - WAY_X / 2, x1 + WAY_X / 2, z0 - WAY_Z / 2, z1 + WAY_Z / 2) for x0, x1, z0, z1 in boxes]
+        free = {(i, j) for i in range(nx + 1) for j in range(nz + 1) if not any(_inside(spot(i, j), x) for x in wide)}
+
+        def nearest(p):                                     # the nearest place on the grid it can go straight to p
+            near = min(free, key=lambda c: lang.apart(spot(*c), p))
+            if clear(spot(*near), p):
+                return near
+            return next((c for c in sorted(free, key=lambda c: lang.apart(spot(*c), p)) if clear(spot(*c), p)), near)
+
+        start, goal = nearest(a), nearest(b)
+        if not clear(spot(*goal), b):                       # in a thing, or wedged behind one: as near as is clear
+            b = spot(*goal)
+        best, came, todo = {start: 0.0}, {}, [(0.0, start)]
+        while todo:
+            _, c = heapq.heappop(todo)
+            if c == goal:
+                break
+            for di in (-1, 0, 1):
+                for dj in (-1, 0, 1):
+                    n = (c[0] + di, c[1] + dj)
+                    if n == c or n not in free:
+                        continue
+                    cost = best[c] + lang.apart(spot(*c), spot(*n))
+                    if cost < best.get(n, float("inf")):
+                        best[n], came[n] = cost, c
+                        heapq.heappush(todo, (cost + lang.apart(spot(*n), spot(*goal)), n))
+        if goal not in best:                                # shut off: as near as it can get, and no further
+            goal = min(best, key=lambda c: lang.apart(spot(*c), b))
+            b = spot(*goal)
+        cells = [goal]
+        while cells[-1] != start:
+            cells.append(came[cells[-1]])
+        pts = [a] + [spot(*c) for c in reversed(cells)] + [b]
+        out, i = [], 0
+        while i < len(pts) - 1:                             # the furthest it can see from each corner
+            i = next(j for j in range(len(pts) - 1, i, -1) if j == i + 1 or clear(pts[i], pts[j]))
+            out.append(pts[i])
+        return out
+
+    def _wander_to(self):
+        """Somewhere about the floor to wander to, a little way off in any direction, and not inside anything."""
+        turn, far = self.rng.uniform(0, 2 * math.pi), self.rng.uniform(0.15, 0.4)
+        x = clamp(self.x + far * math.cos(turn), *lang.EDGE)
+        z = clamp(self.z + far * math.sin(turn) / lang.DEPTH, 0.0, 1.0)
+        return self._clear(x, z)
 
     def _arrive(self, then, now):
         what, it = then
@@ -554,14 +739,15 @@ class Organism:
     def _mote(self, now):
         """A mote of matter that has landed where it can get to, or None."""
         far = self.grants()["speed"] > 0
-        return next((m for m in self.motes if now - m["at"] >= 0.8 and (far or abs(m["x"] - self.x) <= NEAR + 1e-9)), None)
+        return next((m for m in self.motes if now - m["at"] >= 0.8
+                     and (far or lang.apart((m["x"], m.get("z", self.z)), self.at()) <= NEAR + 1e-9)), None)
 
     def choose(self, now):
         """What it does when what it was doing is done: what cannot wait, then its mind's plan, then its own
         choice."""
         mote = self._mote(now)
         if mote:
-            self._go(mote["x"], now, then=("eat", mote))
+            self._go(mote["x"], mote.get("z", self.z), now, then=("eat", mote))
             return
         if self.energy < TIRED:
             self.errand = []
@@ -609,13 +795,17 @@ class Organism:
             self.later = None
         if self.flash and now - self.flash[1] > 2.0:
             self.flash = None
+        if self.to is not None and self.toz is not None and self._stale():    # its way found anew, to the same end
+            self._set_off(*(self.way or [(self.to, self.toz)])[-1])
         self._steer(dt, now)
         a = self.act
         if a.name in IDLE and self._mote(now):              # matter has come: it goes to it at once
             self.choose(now)
         elif a.name in MOVING:
             if not self.moving():
-                self.to = None
+                if self.toz is not None:                    # as deep as it was going, exactly: back on its old
+                    self.z = self.toz                       # line, it is on it
+                self.to, self.toz, self.way = None, None, []
                 if a.name == Do.GO:
                     self._arrive(a.data["then"], now)
                 else:
@@ -630,24 +820,51 @@ class Organism:
             self._ended(a, now)
 
     def _steer(self, dt, now):
-        """Move toward where it is going, easing in and out."""
+        """Move toward where it is going, easing in and out, and on round each corner without stopping. It turns to
+        face the way it goes only when that is somewhat to the side: going straight to the wall or the front it
+        faces as it did. v is its speed along the way, never less than 0."""
         speed = self.grants()["speed"]
         if self.to is None or speed <= 0:
             self.v = 0.0
             return
-        gap = self.to - self.x
-        if abs(gap) < 1e-3:
-            self.x, self.v = self.to, 0.0
+        self.v = abs(self.v)
+        gx, gz = self._gap()
+        gap = math.hypot(gx, gz)
+        while gap <= 1e-3 and self.way:                     # at a corner: on to the next
+            self._corner()
+            gx, gz = self._gap()
+            gap = math.hypot(gx, gz)
+        if gap < 1e-3:
+            self._there()
             return
-        self.face = 1 if gap > 0 else -1
-        want = self.face * min(speed, max(0.02, abs(gap) * 3))
+        if abs(gx) > 0.3 * gap:
+            self.face = 1 if gx > 0 else -1
+        ahead = [(self.to, self.z if self.toz is None else self.toz)] + self.way
+        left = gap + sum(lang.apart(p, q) for p, q in zip(ahead, ahead[1:]))
+        want = min(speed, max(0.02, left * 3))
         self.v += (want - self.v) * min(1.0, dt * 6)
         step = self.v * dt
-        if abs(step) >= abs(gap):
-            self.x, self.v = self.to, 0.0
+        if step >= gap and self.way:
+            self._corner()
+        elif step >= gap:
+            self._there()
         else:
-            self.x = clamp(self.x + step, *lang.EDGE)
+            self.x = clamp(self.x + step * gx / gap, *lang.EDGE)
+            self.z = clamp(self.z + step * gz / gap / lang.DEPTH, 0.0, 1.0)
         self.moved_at = now
+
+    def _there(self):
+        """Where it was going, exactly."""
+        self.x, self.v = self.to, 0.0
+        if self.toz is not None:
+            self.z = self.toz
+
+    def _corner(self):
+        """At a corner, exactly, and on toward the next."""
+        self.x = self.to
+        if self.toz is not None:
+            self.z = self.toz
+        self.to, self.toz = self.way.pop(0)
 
     def _ended(self, a, now):
         """An act has run its time: what it did comes of it, and it chooses again."""
@@ -677,7 +894,7 @@ class Organism:
             self.energy = clamp(self.energy - 1.0)
         elif a.name == Do.SHINE and phase(time.localtime(now).tm_hour) == "night":
             self._eased(2.0 * 0.5 ** self._again("shine", now))
-        elif a.name == Do.FEEL and any(abs(t["x"] - self.x) <= FELT for t in self.things):
+        elif a.name == Do.FEEL and any(self.gap(t) <= FELT for t in self.things):
             self._eased(1.0 * 0.5 ** self._again("feel", now))
         self.choose(now)
 
@@ -744,7 +961,7 @@ class Organism:
 
     def _spots(self, on):
         """Where a new thing could stand on this side of the room. With no way to move, only within its reach."""
-        within = None if self.grants()["speed"] else (self.x, NEAR)
+        within = None if self.grants()["speed"] else (self.x, self.z, NEAR)
         return lang.spots(on, self.things, within)
 
     def _stand(self, what, raw, clean, size):
@@ -754,10 +971,14 @@ class Organism:
             other = "wall" if clean["on"] == "floor" else "floor"
             name = clean["name"]
             clean = dict(lang.check_thing(dict(raw, on=other), clean["use"], self.colours, size), name=name)
+        clean.pop("z", None)                                # on the floor, as deep as it stands as it makes it
+        z = round(clamp(self.z, *lang.THING_Z), 2)
+        if clean["on"] == "floor" and z != lang.LINE:
+            clean["z"] = z
         free = self._spots(clean["on"])
         if not free:
             raise ValueError("there is no room left for it" if self.grants()["speed"] else "there is no room beside it")
-        return dict(clean, x=min(free, key=lambda x: abs(x - clean["x"])))
+        return lang.place(clean, self.things, None if self.grants()["speed"] else (self.x, self.z, NEAR))
 
     def price(self, what, size="small"):
         """What a making costs it now. Things and scenery are dearer by how many it holds, so a full room costs what
@@ -811,7 +1032,8 @@ class Organism:
             out.append("touched")
         if any(w.startswith("matter came") for w in lately):
             out.append("fed")
-        if any(w.startswith("the presence spoke") for w in lately):
+        if any(w.startswith("the presence spoke") for w in lately) or any(
+                e["who"] == "you" and now - e["at"] < 300 for e in self.talk[-4:]):
             out.append("a voice")
         if not self.lit(now) and g["see"]:                   # without an eye it does not know it is dark
             out.append("the dark")
@@ -825,6 +1047,10 @@ class Organism:
             out.append("blind to the room")
         if now - max(self.did_at, self.born) > 900:
             out.append("alone")
+        if self.around() < AROUND:                           # it holds little of where it is, and has not made any
+            made = [e["at"] for e in self.made if e["what"] in ("scenery", "wall", "floor", "air")]
+            if now - max(made + [self.born]) >= (BARE_S if made else BARE_S / 4):   # of it for a while
+                out.append("a bare place")
         if self.unfinished:
             out.append("a making that came to nothing")
         if self.wants:
@@ -984,7 +1210,8 @@ class Organism:
         self.errand = [s for s in self.errand if name not in (s["do"], s["at"])]
         self.plan = [s for s in self.plan if name not in (s["do"], s["at"])]
         if not self.grants()["speed"]:                       # what lies out of its reach now is lost to it
-            self.motes = [m for m in self.motes if abs(m["x"] - self.x) <= NEAR + 1e-9]
+            self.motes = [m for m in self.motes
+                          if lang.apart((m["x"], m.get("z", self.z)), self.at()) <= NEAR + 1e-9]
         doing = self.act.data
         if ((self.act.name in MOVING and not self.grants()["speed"])           # it can no longer get there
                 or gone in (doing.get("thing"), doing.get("ability"), doing.get("then", (None, None))[1])):
@@ -1044,8 +1271,9 @@ class Organism:
 
     def to_dict(self, now):
         return {"v": 1, "seed": self.seed, "born": self.born, "name": self.name, "who": self.who, "wants": self.wants,
-                "matter": self.matter, "energy": self.energy, "ease": self.ease, "x": self.x, "face": self.face,
-                "body": self.body, "parts": self.parts, "things": self.things, "abilities": self.abilities,
+                "matter": self.matter, "energy": self.energy, "ease": self.ease, "x": self.x, "z": self.z,
+                "face": self.face, "body": self.body, "parts": self.parts, "things": self.things,
+                "abilities": self.abilities,
                 "scenery": self.scenery, "wall": self.wall, "floor": self.floor, "air": self.air,
                 "colours": self.colours, "apt": self.apt,
                 "leanings": self.leanings, "made": self.made, "ever": self.ever, "serial": self.serial,
@@ -1067,6 +1295,7 @@ class Organism:
         for need in ("matter", "energy", "ease"):
             setattr(o, need, lang._num(d, need, 0.0, 100.0, START[need]))
         o.x, o.face = lang._num(d, "x", *lang.EDGE, 0.5), -1 if d.get("face") == -1 else 1
+        o.z = lang._num(d, "z", 0.0, 1.0, lang.LINE)
         held = [c for c in d.get("colours", []) if c in lang.COLOURS][:lang.MOST_COLOURS]
         o.colours = list(dict.fromkeys([lang.FIRST] + held)) if held else o.colours
         o.apt = {w: lang._num(d.get("apt") or {}, w, *lang.APT, o.apt[w]) for w in lang.WHATS}
@@ -1158,6 +1387,7 @@ class Organism:
         for m in (d.get("motes") if isinstance(d.get("motes"), list) else [])[-6:]:
             if isinstance(m, dict):
                 o.motes.append({"x": round(lang._num(m, "x", *lang.EDGE, o.x), 3),
+                                "z": round(lang._num(m, "z", 0.0, 1.0, o.z), 3),
                                 "colour": m["colour"] if isinstance(m.get("colour"), str)
                                 and m["colour"] in lang.COLOURS else lang.FIRST,
                                 "at": lang._num(m, "at", 0.0, now, now), "worth": lang._num(m, "worth", 0.0, FEEDS[0], 0.0)})

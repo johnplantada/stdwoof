@@ -158,13 +158,16 @@ Its mind is told only what its body can sense, and what you say to it.
 - **No eye:** it is not told the hour or the light, whether you are there, or where its things are unless it is right
   at them. A touch is "something touched you". The dark still wears on its ease, but it does not know why.
 - **No ear:** nothing of what you say is lost. What you type reaches it, ear or not (see [Its mind](#its-mind)), and
-  when you speak it holds still for a moment, unless it is at rest or in something nothing cuts short, such as a
-  making. An ear only lets it choose to hold still and listen.
-- **No way to move:** it stays where it is. What it is fed falls within reach, and a thing it makes stands beside it,
-  where there is room for two on the floor and two on the wall. Scenery stands where it says.
+  when you speak it holds still for a moment, unless it is in something nothing cuts short, such as a making. At rest
+  with energy over 60, your words wake it, as a touch does; tired, it sleeps on and answers when it wakes. An ear only
+  lets it choose to hold still and listen.
+- **No way to move:** it stays where it is, as deep as it was. What it is fed falls within reach, and a thing it makes
+  stands beside it, where there is room for two on the floor and two on the wall. Depth gives it no more room than
+  that: a test makes things beside a newborn until the floor is full, and two fit. Scenery stands where it says.
 - **No mouth:** it has no call. The sounds you hear are the room's.
 
-Its thoughts begin at 3 words and grow by one with each part, thing and ability it has, up to 10.
+Its thoughts begin at 3 words and grow by one with each part, thing and ability it has, up to 10. A thought that
+answers what you said may have at least 8.
 
 ## The picture
 
@@ -179,16 +182,37 @@ shapes, plain and still, hangs where it always did, so a room made before looks 
 view back: it is placed in what is seen and drawn smaller to fit it. Under an open wall at least a third of what is seen
 is sky, and the ground begins lower as the view closes in. Nothing of the view is saved.
 
-A thing on the floor can have shapes in front of the organism as well as behind it. Those are drawn over the body and
-can hide much of it.
+One that can move is fitted wherever on the floor it may go, from the wall to the front edge, so the view holds still
+while it walks. It is drawn smaller for that: at 1400 by 560 a newborn with two legs is shown at 1.71 times the whole
+room, where without legs it is 2.40, and the organism in the tests that has legs and wings at 1.43, where it was 1.72.
+One that cannot move is fitted to where it stands, as before.
+
+A thing on the floor can have shapes in front of the organism as well as behind it, when it stands on the very line
+it uses the thing from and is not up in the air. Those are drawn over the body and can hide much of it. Anywhere
+else, only where its feet are and where the thing's foot is decide which is in front.
 
 A pixel of the art is the size it is in the whole room at every zoom: closed in, everything is drawn with more pixels
 a unit, never fewer. The body is drawn as finely as the room around it, up to 7.5 pixels a unit, and is never scaled up
 by itself. A thought's bubble is drawn at the picture's own scale however far it is closed in, and the ring of a sound
 is over its head.
 
-Its things keep their places across the room as shares of its width. The line it goes along, and what it was fed,
-which lies on it, are drawn in from each end of the room as far as its breadth needs, so that none of it is past the
+The floor has depth. It walks anywhere on it, toward the wall and away as well as across, and round its things. What
+is nearer is drawn in front, and a little larger, in five steps from 0.7 by the wall to 1.1 at the front; a pixel of
+the art is still the same size. A thing stands as deep as it was when it made it. It uses a thing on the floor from in
+front of it, and one on the wall from against the wall. What it is fed lands near it, in front or behind. Scenery on
+the ground that is nearer than it is drawn over it. A click touches it only on it, not on the wall above it. Walking
+straight toward the wall or the front, it keeps the way it faces and strides side on. Its size changes in four small
+steps as it crosses the floor, and while it crosses a thing's line the two can swap which is in front in one frame.
+
+It goes round each thing on the floor as broad as the last frame drew it, with most of its own body's half on each
+side, so in a narrower window, such as one with the log beside it, it gives things a wider berth. If the place it
+would use a thing from is inside another thing, it uses it from in front of that one, or behind it by the front edge.
+A way found before the first frame, or before the window changed size, is found again. Its mind is told where its
+things are from where it stands: ahead of it or behind it, and nearer the wall or the front, or for a thing more
+toward the wall or the front than across, "toward the wall from you".
+
+Its things keep their places across the room as shares of its width. Where it stands across the room, and what it
+was fed, are drawn in from each end of the room as far as its breadth needs, so that none of it is past the
 side. At a moment it reaches further than that, a narrow body is moved in for the moment. Two things may still be cut
 at the side: a broad body, which is kept in by a tenth of the way across at most, and a large thing at the very end.
 
@@ -240,7 +264,10 @@ A making must answer something that presses on it now, picked from a list the ga
 tired, dull, touched, fed, the dark, a voice, alone, what it wants to become, and so on.
 Restless is always on the list, so there is always something a making can answer. Stuck where it is presses on one that
 cannot move when something of its own is out of its reach, or after twenty minutes in one place if it leans toward
-restlessness. Blind to the room presses on it only just after something happened that it could not see. A making that
+restlessness. Blind to the room presses on it only just after something happened that it could not see. A bare place
+presses on it two and a half minutes after it is born, and ten minutes after it last made some of its surroundings,
+while it holds fewer than 4 of them (each piece of scenery, and its wall, floor and air once made). Its mind is then
+told what is still bare: a plain wall, a plain floor, nothing around it, nothing in the air. A making that
 cites something that is not on the list is refused.
 
 **When it is asked.** A moment after you touch it, feed it or speak, or after it takes in what you fed it, however
@@ -255,9 +282,13 @@ front, where the terminal reports that. Those ten minutes, the four to seven min
 at `--speed 20` the ten minutes pass in thirty seconds, and one that is alone is asked every three minutes.
 
 Three thoughts can come close together. After that they come about one a minute. Writing a making down and saying who
-it is each use one up as well, so after a making it is a while before it thinks again. One is kept for when you do
-something, but writing a making down or saying who it is can use that one too. If it does not answer you at once, it
-may be at rest, gathered into a making, or out of thoughts for now.
+it is each use one up as well, so after a making it is a while before it thinks again. One is kept for when you touch or
+feed it, but writing a making down or saying who it is can use that one too. A line you type is answered as soon as a
+call can be made, before it says who it is, and without using up a thought: each line once, and for at most half the
+hour's calls, leaving the last 4 for writing makings down. Past that half, what you say waits for a thought, as
+everything else does. When it answers you, it is asked what it thinks, not what it is like to be it, and told to answer
+what you said if it answers. If it does not answer you at once, it may be asleep and tired, gathered into a making, or
+out of calls for the hour.
 
 At most 60 calls of all three kinds in any hour by the clock, at any `--speed`, and across leaving and coming back. The
 last 4 of them are kept for writing makings down and saying who it is. `MY_ORGANISM_THOUGHTS_PER_HOUR` sets the 60, from
@@ -322,6 +353,11 @@ saves over such a file, it keeps that file beside it once, as `organism.before-s
 surroundings should not be opened by an older checkout: that would read it, cut it down to 6 things, turn an open sky
 into a wall, and drop its scenery and air the next time it saves. The kept file is the one to go back to.
 
+Where it stands is saved: how far across the room and how far from the wall, and the same for each mote it was fed. A
+thing's depth is written only when it is off the old line, so a thing made before is saved as it was. Nothing of the
+view is saved. A save from before the floor had depth loads with everything on the old line, and looks as it did. An
+older checkout drops depth: its things then stand on one line and may overlap.
+
 ## The code
 
 | File | What is in it |
@@ -341,5 +377,5 @@ day, some of the drawing and the call to Claude.
 
 Its tests are `tests/test_organism.py`, `tests/test_organism_body.py`, `tests/test_organism_view.py`,
 `tests/test_organism_mind.py`, `tests/test_organism_voice.py`, `tests/test_organism_surroundings.py` and
-`tests/test_organism_habitat.py`: 351, with a stand-in for Claude. What has and has
+`tests/test_organism_habitat.py` and `tests/test_organism_depth.py`: 404, with a stand-in for Claude. What has and has
 not been checked is in [How far it has been checked](testing.md#the-organism).

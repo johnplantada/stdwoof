@@ -1011,7 +1011,8 @@ class Screen(Home):
         self.shown(g)
         _, share = room.where(g.o, g.px_w, g.px_h)
         before = g.o.last_touch
-        g.click(round(share * g.room), g.band_top + g.band // 2)
+        _, y0, _, y1 = room.box(g.o, g.px_w, g.px_h, g.clear)                 # on the row of the middle of it
+        g.click(round(share * g.room), g.band_top + int((y0 + y1) / 2 * g.band))
         self.assertGreater(g.o.last_touch, before)
         row, a, b, key = next(x for x in g.buttons if x[3] == "f")
         g.click(a + 1, row)
@@ -1283,8 +1284,8 @@ class Mended(Home):
             entry, t = make(o, t, "play-thing", raw=raw)
             self.assertTrue(entry, i)                           # with the floor full it goes on the wall
             i += 1
-        self.assertTrue(12 <= len(o.things) <= lang.MOST_THINGS, len(o.things))
-        self.assertEqual(([], []), (lang.spots("floor", o.things), lang.spots("wall", o.things)))
+        self.assertTrue(len(o.things) == lang.MOST_THINGS                  # the floor has room for more than 8
+                        or ([], []) == (lang.spots("floor", o.things), lang.spots("wall", o.things)), len(o.things))
         t += life.UNMAKE_AFTER + 1
         o.matter, o.last_make = 100.0, float("-inf")
         self.assertTrue(o.unmake(o.things[3]["name"], t))

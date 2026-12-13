@@ -2,11 +2,12 @@
 
 frame() makes one picture of the moment, w by h pixels, in the same pixel art as the dog's room (mypet/scene.py):
 drawn small and scaled up by a whole number. The room is 100 units tall, the wall meeting the floor at 60 and the
-organism standing at 88. What does not move behind it (the backdrop: the wall or an open sky, the ground, and its
-still scenery) and each thing and piece it has made are drawn once and kept; each frame adds what moves (a thing
-that sways, bobs or flickers, scenery that drifts), the organism (body.py), the matter it was fed, the little
-effects, the air, the hour's light, and the bubble its thought is written in (main.py writes the words). A room
-made before shapes could turn, move or be scenery is drawn by the same code it always was, to the same pixels.
+middle of its floor at 88: the organism stands anywhere from 64 by the wall to 96 at the front. What does not move
+behind it (the backdrop: the wall or an open sky, the ground, and its still scenery) and each thing and piece it has
+made are drawn once and kept; each frame adds what moves (a thing that sways, bobs or flickers, scenery that drifts),
+the organism (body.py), the matter it was fed, the little effects, the air, the hour's light, and the bubble its
+thought is written in (main.py writes the words). A room made before shapes could turn, move or be scenery is drawn
+by the same code it always was, to the same pixels.
 
 The picture closes in on what there is to see (aim): a small organism in a bare room is shown large, and the view
 draws back as it grows and as it hangs things on its wall. Closed in, the bottom of the room is what is seen: the
@@ -65,6 +66,43 @@ SKY = 0.35                 # under an open wall, at least this share of what is 
 LEAST = {"far": 0.2, "sky": 0.3, "top": 0.3}       # the smallest a piece is drawn to fit what is seen of its place
 EASING_STEP, STEP = 4, 20  # scenery is drawn at k to the nearest 1/STEP, or 1/EASING_STEP while the view eases
 HALOS, POOLS = 6, 36       # pools of light at night from scenery, and from things, at most
+BACK = 64.0                # where feet stand against the wall (z 0), in units down the room: the one knob for the view
+FRONT = 96.0               # where feet stand at the front edge (z 1)
+SCALED = True              # whether what is nearer is drawn larger, in steps of a tenth (see size)
+ALOFT = 2.0                # units off the floor over which it is up in the air, not standing at what it is by
+STEPS = (0.0, 0.125, 0.375, 0.625, 0.875, 1.0)      # each end of the floor, and every z where size() steps up
+
+
+def feet(z, back=BACK):
+    """The line a place on the floor is drawn on, in units down the room: back at the wall, GROUND on the old line,
+    FRONT at the front edge."""
+    if z == lang.LINE:
+        return GROUND
+    if z < lang.LINE:
+        return back + z / lang.LINE * (GROUND - back)
+    return GROUND + (z - lang.LINE) / (1 - lang.LINE) * (FRONT - GROUND)
+
+
+def back_of(wall, he):
+    """Where feet stand at the back of the floor: BACK in front of a wall; with no wall, a little in front of where
+    the ground begins (he), if that is lower. Never as far forward as the old line."""
+    back = max(BACK, he + 3.0) if wall.get("kind") == "open" else BACK
+    return min(GROUND - 4.0, back)
+
+
+def _back(o):
+    """The back of the floor as the last frame drew it, or as the view's first look would."""
+    return getattr(o, "_back", None) or back_of(o.wall, view(o.wall, 0.0)[0])
+
+
+def size(z):
+    """How large what stands at a place on the floor is drawn (lang.near), or 1 if SCALED is off."""
+    return lang.near(z) if SCALED else 1.0
+
+
+def _ko(o, k):
+    """Pixels a unit the organism is drawn at, where it stands: larger nearer, but never past body.PIXEL for that."""
+    return min(k * size(o.z), max(k, body.PIXEL))
 
 
 def _x(share, w, k):
@@ -302,7 +340,8 @@ def _h(seed, i, j=0):
 
 def seed_of(spec):
     """What a making's motion and copies are worked out from: its data, but not its name or id."""
-    return zlib.crc32(json.dumps({k: v for k, v in spec.items() if k not in ("id", "name")}, sort_keys=True).encode())
+    return zlib.crc32(json.dumps({k: v for k, v in spec.items() if k not in ("id", "name", "z")},
+                                 sort_keys=True).encode())
 
 
 def _ell(cx, cy, rx, ry, a0=0, a1=360, n=20):
@@ -459,13 +498,14 @@ def hangs(wall):
     return min(56.0, wall.get("horizon", FLOOR) - 2.0) if wall.get("kind") == "open" else 56.0
 
 
-def thing_foot(thing, w, k, topu=0.0, lowest=56.0):
+def thing_foot(thing, w, k, topu=0.0, lowest=56.0, back=BACK):
     """Where a thing's foot is in the picture, in pixels, when the top of what is seen is topu units down the room.
-    One on the wall is slid down into what is seen, to lowest at most (see hangs); one of the first shapes, plain
-    (is_old), hangs where it always did, so a room made before looks as it did."""
+    One on the floor stands STAND behind where it is used from (feet, with back the back of the floor). One on the
+    wall is slid down into what is seen, to lowest at most (see hangs); one of the first shapes, plain (is_old),
+    hangs where it always did, so a room made before looks as it did."""
     x = _x(thing["x"], w, k)
     if thing["on"] != "wall":
-        return x, (GROUND - STAND) * k
+        return x, (feet(lang.z_of(thing), back) - STAND) * k
     if is_old(thing):
         return x, thing["y"] * k
     return x, min(lowest, max(thing["y"], topu + lang.top_of(thing["shapes"]) + 2)) * k
@@ -478,21 +518,27 @@ def _pool(fx, fy, s, k):
     return fx + (left + right) / 2 * k, fy - (bottom + top) / 2 * k, (16 + max(right - left, top - bottom)) * k
 
 
-def lights(o, w, k, anchors, px, topu=0.0, halos=()):
+def lights(o, w, k, anchors, px, topu=0.0, halos=(), back=BACK):
     """Where light comes from in the room, as (x, y, radius) in pixels: the shapes of things that shine (the
-    largest POOLS of them), the halos round what shines in its scenery, and its own glow."""
+    largest POOLS of them), the halos round what shines in its scenery, and its own glow. back is the back of the
+    floor (back_of)."""
     out = []
     for t in o.things:
-        fx, fy = thing_foot(t, w, k, topu, hangs(o.wall))
+        fx, fy = thing_foot(t, w, k, topu, hangs(o.wall), back)
         lit = [s for s in t["shapes"] if s["lit"]]
         if t["use"] == "light" and not lit:
             lit = t["shapes"][-1:]
-        out += [_pool(fx, fy, s, k) for s in lit]
+        kt = k * size(lang.z_of(t)) if t["on"] == "floor" else k
+        out += [_pool(fx, fy, s, kt) for s in lit]
     if len(out) > POOLS:
         out = sorted(out, key=lambda p: -p[2])[:POOLS]
     out += list(halos)
+    ko, line = _ko(o, k), feet(o.z, back)
     for dx, up, r in anchors.get("glows", ()):
-        out.append((px + dx * k * o.face, (GROUND - up) * k, (10 + 2.5 * r) * k))
+        if ko == k:                                     # on its old line, to the same pixels as ever
+            out.append((px + dx * k * o.face, (line - up) * k, (10 + 2.5 * r) * k))
+        else:
+            out.append((px + dx * ko * o.face, line * k - up * ko, (10 + 2.5 * r) * ko))
     return out
 
 
@@ -555,16 +601,23 @@ def copies_at(sc, t, w, k, topu, he, low):
     return out
 
 
-def paste_piece(im, sc, w, k, topu, he, low, low_colour, t, only_lit=False, hole=False, step=STEP):
+def paste_piece(im, sc, w, k, topu, he, low, low_colour, t, only_lit=False, hole=False, step=STEP, copies=None,
+                memo=None):
     """A piece pasted into im, each copy where it is at the clock t, cut where its place ends (see copies_at).
-    only_lit: only what shines in it. hole: what it covers is cut out of im instead. Its pictures are drawn at k
-    to the nearest 1/step, so they are kept from frame to frame; its places use the true k."""
-    place, seed = sc["place"], seed_of(sc)
-    shapes = json.dumps(sc["shapes"], sort_keys=True)
+    only_lit: only what shines in it. hole: what it covers is cut out of im instead. copies: only these, as
+    copies_at gave them, and memo a dict kept for one frame, so that pasting a copy again works out nothing twice.
+    Its pictures are drawn at k to the nearest 1/step, so they are kept from frame to frame; its places use the
+    true k."""
+    known = memo.get(id(sc)) if memo is not None else None
+    if known is None:
+        known = seed_of(sc), json.dumps(sc["shapes"], sort_keys=True)
+        if memo is not None:
+            memo[id(sc)] = known
+    place, (seed, shapes) = sc["place"], known
     paint = ("haze", low_colour, round(0.15 + 0.45 * sc["deep"], 2)) if place == "far" else \
         ("dark", 0.25) if place == "front" else None
     cut = round(he * k) if place in ("sky", "far") else round(low * k) if place == "top" else None
-    for i, x, foot, size, mirrored in copies_at(sc, t, w, k, topu, he, low):
+    for i, x, foot, size, mirrored in copies_at(sc, t, w, k, topu, he, low) if copies is None else copies:
         up, lean, unlit = moved(sc["moves"], seed, i, t, k)
         if only_lit and unlit:
             continue
@@ -762,13 +815,20 @@ def aim(o, w, h, clear=0.0):
     of a thought: half of AIR is kept under them, for what its reach was not measured at. A thing on the wall is
     slid down into what is seen (thing_foot), so it needs only to fit over where it is slid to, unless it hangs
     where it always did; one that bobs needs a little more. Scenery is fitted into whatever is seen, and needs
-    nothing."""
-    under, up = 100 - GROUND, _reach(o)[0]
-    need = max(under + up + AIR, (under + up + AIR / 2) / max(0.05, 1 - clear))
+    nothing. One that can move is fitted wherever on the floor it may go, so the view holds still as it walks: at
+    each end of the floor and wherever size() steps up, since within a step the most is needed at its start. One
+    that cannot move is fitted where it stands. A thing on the floor is fitted at its own depth and size."""
+    up, back = _reach(o)[0], back_of(o.wall, view(o.wall, 0.0)[0])
+    need = 0.0
+    for z in (STEPS if o.grants()["speed"] else (o.z,)):
+        under, high = 100 - feet(z, back), up * size(z)
+        need = max(need, under + high + AIR, (under + high + AIR / 2) / max(0.05, 1 - clear))
     for thing in o.things:
         bob = 1.2 if thing.get("moves") == "bobs" else 0.0
-        foot = GROUND - STAND if thing["on"] != "wall" else thing["y"] if is_old(thing) else hangs(o.wall)
-        need = max(need, 100 - foot + lang.top_of(thing["shapes"]) + 2 + bob)
+        floor = thing["on"] != "wall"
+        foot = feet(lang.z_of(thing), back) - STAND if floor else thing["y"] if is_old(thing) else hangs(o.wall)
+        grow = size(lang.z_of(thing)) if floor else 1
+        need = max(need, 100 - foot + lang.top_of(thing["shapes"]) * grow + 2 + bob)
     return max(1.0, min(MOST, 100 / need, 100 * w / (WIDE * h)))
 
 
@@ -803,15 +863,21 @@ def _lens(w, h, z):
     return n, -(-w // n), -(-h // n), max(-(-h // n), int(h * z / n))
 
 
+def _kept(o, w, k):
+    """Where the ends of its way across are drawn, in pixels, and how far a broad body is kept in from each (see
+    stands)."""
+    lo, hi = _x(lang.EDGE[0], w, k), _x(lang.EDGE[1], w, k)
+    return lo, hi, max(0.0, min(_reach(o)[1] * k - lo, KEPT_IN * (hi - lo)))
+
+
 def stands(o, w, k, x=None):
     """Where the organism's centre line is across a room drawn w wide at k pixels a unit, in pixels; or, given x,
-    where that place on its line is (what it was fed lies on it). Its place is a share of the room's width, as
-    its things' are. One too broad to stand at the end of the room with all of it in the picture is kept in by
-    what it lacks, at each end alike, and its places between are spread evenly over what is left: it crosses a
-    little less floor, at one steady pace. It is kept in by KEPT_IN of the way at most, so the broadest still
+    where that place across the floor's width is (what it was fed lies there). Its place is a share of the room's
+    width, as its things' are. One too broad to stand at the end of the room with all of it in the picture is kept
+    in by what it lacks, at each end alike, and its places between are spread evenly over what is left: it crosses
+    a little less floor, at one steady pace. It is kept in by KEPT_IN of the way at most, so the broadest still
     cross most of the room, and are cut at its ends as they always were."""
-    lo, hi = _x(lang.EDGE[0], w, k), _x(lang.EDGE[1], w, k)
-    by = max(0.0, min(_reach(o)[1] * k - lo, KEPT_IN * (hi - lo)))
+    lo, hi, by = _kept(o, w, k)
     x = o.x if x is None else x
     return lo + by + (x - lang.EDGE[0]) / (lang.EDGE[1] - lang.EDGE[0]) * (hi - lo - 2 * by)
 
@@ -829,16 +895,31 @@ def head(o, w, h, clear=0.0):
     k = n * tall / 100
     px, _ = where(o, w, h, clear)
     dx, up = getattr(o, "_anchors", {}).get("top", (0.0, o.body["h"] + 2))
-    return px + dx * k * o.face, n * sh - (100 - GROUND + up) * k
+    ko, line = _ko(o, k), feet(o.z, _back(o))
+    if ko == k:                                         # on its old line, as it always was
+        return px + dx * k * o.face, n * sh - (100 - line + up) * k
+    return px + dx * ko * o.face, n * sh - (100 - line) * k - up * ko
 
 
 def across(o, w, h, clear=0.0):
-    """From where to where across the picture the organism is drawn, as shares of its width: what a click is on.
-    It is as the last frame drew it; before any has, it is its body's width where it stands."""
+    """From where to where across the picture the organism is drawn, as shares of its width. It is as the last
+    frame drew it; before any has, it is its body's width where it stands, as large as it is drawn there."""
     if getattr(o, "_across", None):
         return o._across
-    x, half = where(o, w, h, clear)[0], (o.body["w"] / 2 + 1) * h * zoom(o, w, h, clear) / 100
+    x, half = where(o, w, h, clear)[0], (o.body["w"] / 2 + 1) * h * zoom(o, w, h, clear) / 100 * size(o.z)
     return (x - half) / w, (x + half) / w
+
+
+def box(o, w, h, clear=0.0):
+    """Where in the picture the organism is drawn, as shares of its width and height (x0, y0, x1, y1): what a click
+    is on. As the last frame drew it; before any has, its body where it stands."""
+    if getattr(o, "_box", None):
+        return o._box
+    a, b = across(o, w, h, clear)
+    n, _, sh, tall = _lens(w, h, zoom(o, w, h, clear))
+    k = n * tall / 100
+    y1 = n * sh - (100 - feet(o.z, _back(o))) * k
+    return a, (y1 - (o.body["h"] + 2) * k * size(o.z)) / h, b, y1 / h
 
 
 def frame(o, now, t, w, h, bubble=None, clear=0.0):
@@ -854,25 +935,46 @@ def frame(o, now, t, w, h, bubble=None, clear=0.0):
 CLEAR = (0, 0, 0, 0)
 
 
-def _things(im, o, w, k, front, topu, t, void, shine):
-    """Its things, behind it or in front of it, each as it moves at the clock t; what they cover is cut out of
-    the shine."""
-    for thing in o.things:
-        moves = thing.get("moves", "still")
-        up, lean, unlit = moved(moves, seed_of(thing), 0, t, k)
-        (back, fore), (ox, oy) = thing_pictures(json.dumps(thing, sort_keys=True), k, lean, unlit)
-        pic = fore if front else back
-        if pic is None or (front and thing["on"] == "wall"):
+def _thing(im, o, thing, w, k, topu, t, void, shine, halves=(True, True), back=BACK):
+    """One of its things as it moves at the clock t: its back half, its front half or both (halves), as large as
+    where it stands is near, and its shadow with its back half if it stands on the floor and has one (as it always
+    was: one all in front has none). What it covers is cut out of the shine."""
+    floor = thing["on"] == "floor"
+    kt = k * size(lang.z_of(thing)) if floor else k
+    up, lean, unlit = moved(thing.get("moves", "still"), seed_of(thing), 0, t, kt)
+    pics, (ox, oy) = thing_pictures(json.dumps(thing, sort_keys=True), kt, lean, unlit)
+    fx, fy = thing_foot(thing, w, k, topu, hangs(o.wall), back)
+    if halves[0] and pics[0] is not None and floor and not void:
+        span = max((max(-e[0], e[1]) for e in map(lang.extent, thing["shapes"])), default=4)
+        art._shadow(ImageDraw.Draw(im, "RGBA"), fx, fy + 0.4 * kt, span * kt, max(1.0, 1.4 * kt), 50)
+    for pic in (p for p, want in zip(pics, halves) if want and p is not None):
+        if not floor and pic is pics[1]:                # nothing on the wall is ever in front of it
             continue
-        fx, fy = thing_foot(thing, w, k, topu, hangs(o.wall))
-        if not front and thing["on"] == "floor" and not void:
-            span = max((max(-e[0], e[1]) for e in map(lang.extent, thing["shapes"])), default=4)
-            art._shadow(ImageDraw.Draw(im, "RGBA"), fx, fy + 0.4 * k, span * k, max(1.0, 1.4 * k), 50)
         pic, (bx, by) = pic
         at = (round(fx - ox) + bx, round(fy - oy) - up + by)
         im.paste(pic, at, pic)
         if shine:
             shine.paste(CLEAR, at, pic)
+
+
+def _at(o, thing, lift=0.0):
+    """Whether it stands at a thing on the floor, on the very line it stands on to use it, and not up in the air
+    (lift, how far its lowest point is off the floor, is ALOFT units or less):
+    then what of the thing is written to be in front of it is drawn in front of it, and the rest behind, as on the
+    old line. Anywhere else, only feet decide, so walking past a thing it is never drawn behind what it is nearer
+    than, and a thing's front is never drawn on a body flying over it."""
+    return thing["on"] == "floor" and abs(o.z - lang.z_of(thing)) <= 1e-6 and lift <= ALOFT
+
+
+def _floor(o, back, ground=()):
+    """What stands on the floor, in the order it is drawn, the deepest first: (line, kind, i, what) with kind -1 a
+    copy of a piece of scenery on the ground (ground: (line, piece, copy)), 0 a thing, 1 the organism, 2 a mote.
+    On one line a piece comes first, then a thing, then it, then what it was fed."""
+    out = [(line, -1, i, (sc, c)) for i, (line, sc, c) in enumerate(ground)]
+    out += [(feet(lang.z_of(t), back) - STAND, 0, i, t) for i, t in enumerate(o.things) if t["on"] == "floor"]
+    out.append((feet(o.z, back), 1, 0, o))
+    out += [(feet(m.get("z", o.z), back), 2, i, m) for i, m in enumerate(o.motes)]
+    return sorted(out, key=lambda e: e[:3])
 
 
 def _ordered(pieces, place):
@@ -938,16 +1040,26 @@ def _frame(o, now, t, w, h, seen, bubble=None):
             y = y0 + 2 + int(_h("glint", i, 2) * max(1, h - y0 - 3))
             d.line([(x, y), (x + round((1 + 3 * (y - y0) / max(1, h - y0)) * k), y)],
                    fill=_lift(c_ground, 0.4) + (150,))
-    _things(im, o, w, k, False, topu, t, void, shine)
-    d = ImageDraw.Draw(im, "RGBA")
+    for thing in o.things:                              # on the wall, behind all that stands on the floor
+        if thing["on"] == "wall":
+            _thing(im, o, thing, w, k, topu, t, void, shine)
+    back = o._back = back_of(o.wall, he)
+    ko, line = _ko(o, k), feet(o.z, back)               # it is drawn as large as where it stands is near
 
     px = stands(o, w, k)
+    lo, hi, by = _kept(o, w, k)                         # what life.blocks needs to fit its boxes to this picture
+    o._units = ((hi - lo) / k / (lang.EDGE[1] - lang.EDGE[0]), by / (hi - lo))
     act, age = o.act, o.act.age(now)
     speed = o.grants()["speed"]
     moving = o.moving()
     pace = max(0.3, min(1.0, abs(o.v) / speed)) if moving and speed else 0.0
     floor = (stands(o, w, k, 1.0) - stands(o, w, k, 0.0)) / k         # units of floor a share of its way is
-    pose = body.pose_for(o.spec(), act.name, age, t, moving, pace, act.data, floor)
+    if moving:                                          # toward the wall or the front, the floor it crosses is that
+        gx, gz = o._gap()                               # drawn there: shorter under an open wall, behind the line
+        far, z0, z1 = math.hypot(gx, gz) or 1.0, max(0.0, o.z - 0.02), min(1.0, o.z + 0.02)
+        deep = (feet(z1, back) - feet(z0, back)) / (z1 - z0) / lang.DEPTH
+        floor = abs(gx) / far * floor + abs(gz) / far * deep
+    pose = body.pose_for(o.spec(), act.name, age, t, moving, pace, act.data, floor / size(o.z))
     # Cut short in the air (a touch, a new errand), it is set down at SET_DOWN, over about a quarter of a second,
     # and not in one frame. An ability of its own is left as written. Its own landing is about as quick, so that
     # is hardly changed.
@@ -955,27 +1067,59 @@ def _frame(o, now, t, w, h, seen, bubble=None):
     if act.name != Do.DO and 0 <= t - at < 1:
         pose["lift"] = max(pose["lift"], was - SET_DOWN * (t - at))
     o._lift = (pose["lift"], t)
-    layer, anchors = body.draw(o.spec(), pose, k, against=(c_low, c_ground))
+    layer, anchors = body.draw(o.spec(), pose, ko, against=(c_low, c_ground))
     o._anchors = anchors
     if o.face < 0:
         layer = ImageOps.mirror(layer)
     # At a moment it reaches further to the side than stands() measured, a narrow body is moved in for that
     # moment, and its shadow, its effects, where() and head() with it.
     ox = body.ORIGIN_X if o.face > 0 else body.LAYER_W - body.ORIGIN_X
-    left, box, by = round(px - ox * k), layer.getbbox(), 0
+    left, box, by = round(px - ox * ko), layer.getbbox(), 0
     if box and box[2] - box[0] < NARROW * w:
         by = max(0, -(left + box[0])) - max(0, left + box[2] - w)
     left, px, o._moved = left + by, px + by, by / k
     lift = anchors.get("lift", 0.0)
     far = 1 / (1 + lift / 20)
-    if not void:
-        art._shadow(d, px, (GROUND + 0.3) * k, max(3.0, anchors["half_w"]) * k * far, max(1.0, 1.6 * k * far),
-                    int(64 * far))
-    im.paste(layer, (left, round(GROUND * k - body.ORIGIN_Y * k)), layer)
-    if shine:
-        shine.paste(CLEAR, (left, round(GROUND * k - body.ORIGIN_Y * k)), layer)
+    top_left = (left, round(line * k - body.ORIGIN_Y * ko))
+    # What stands on the floor, the deepest first. Scenery on the ground is in the backdrop, behind all of it; a
+    # copy of it nearer than something drawn here is pasted again over that, so it may walk behind a bush. In a
+    # room made before, none is.
+    ground = [(round(c[2] / k, 6), sc, c) for sc in _ordered(shown, "ground")
+              for c in copies_at(sc, t, w, k, topu, he, low)]
+    drawn, later, memo = False, [], {}                  # later: the front halves of what it stands at
+    for _, kind, _, what in _floor(o, back, ground):
+        if kind == -1:
+            if drawn:
+                sc, c = what
+                paste_piece(im, sc, w, k, topu, he, low, c_low, t, step=step, copies=[c], memo=memo)
+                if shine:
+                    paste_piece(shine, sc, w, k, topu, he, low, c_low, t, hole=True, step=step, copies=[c], memo=memo)
+                    paste_piece(shine, sc, w, k, topu, he, low, c_low, t, only_lit=True, step=step, copies=[c],
+                                memo=memo)
+            continue
+        drawn = True
+        if kind == 0 and later is not None and _at(o, what, lift):
+            _thing(im, o, what, w, k, topu, t, void, shine, (True, False), back)
+            later.append(what)
+        elif kind == 0:
+            _thing(im, o, what, w, k, topu, t, void, shine, back=back)
+        elif kind == 1:
+            if not void:
+                art._shadow(ImageDraw.Draw(im, "RGBA"), px, (line + 0.3) * k, max(3.0, anchors["half_w"]) * ko * far,
+                            max(1.0, 1.6 * ko * far), int(64 * far))
+            im.paste(layer, top_left, layer)
+            if shine:
+                shine.paste(CLEAR, top_left, layer)
+            for thing in later:
+                _thing(im, o, thing, w, k, topu, t, void, shine, (False, True), back)
+            later = None
+        else:                                           # what it was fed: falling, then lying where it fell
+            fall, z = min(1.0, (now - what["at"]) / 0.8), what.get("z", o.z)
+            _mote(ImageDraw.Draw(im, "RGBA"), stands(o, w, k, what["x"]),
+                  (feet(z, back) - 1.5 - 70 * (1 - fall) ** 2) * k, k * size(z), what["colour"], t)
     o._across = ((left + box[0]) / w, (left + box[2]) / w) if box else None
-    _things(im, o, w, k, True, topu, t, void, shine)
+    o._box = ((left + box[0]) / w, (top_left[1] + box[1] - top) / seen, (left + box[2]) / w,
+              (top_left[1] + box[3] - top) / seen) if box else None
     for sc in _ordered(shown, "front"):
         paste_piece(im, sc, w, k, topu, he, low, c_low, t, step=step)
         if shine:
@@ -983,29 +1127,28 @@ def _frame(o, now, t, w, h, seen, bubble=None):
             paste_piece(shine, sc, w, k, topu, he, low, c_low, t, only_lit=True, step=step)
     d = ImageDraw.Draw(im, "RGBA")
 
-    for m in o.motes:                                   # what it was fed: falling, then lying where it fell
-        fall = min(1.0, (now - m["at"]) / 0.8)
-        _mote(d, stands(o, w, k, m["x"]), (GROUND - 1.5 - 70 * (1 - fall) ** 2) * k, k, m["colour"], t)
-    foot = (px, GROUND * k)
+    foot = (px, line * k)
     glow = _lift(lang.rgb(o.body["skin"]), 0.6)
     if act.name == Do.MAKE:
-        effect(d, "gathering", *foot, age, k, t, glow)
+        effect(d, "gathering", *foot, age, ko, t, glow)
     elif act.name == Do.GATHER:
-        effect(d, "motes", *foot, age, k, t, glow)
+        effect(d, "motes", *foot, age, ko, t, glow)
     elif act.name == Do.DO:
-        effect(d, act.data["ability"]["effect"], *foot, age, k, t, glow)
-    elif o.asleep():
-        effect(d, "rest", px, (GROUND - anchors.get("height", 8) + 17) * k, age, k, t)     # just over its top
+        effect(d, act.data["ability"]["effect"], *foot, age, ko, t, glow)
+    elif o.asleep():                                    # just over its top
+        height = anchors.get("height", 8)
+        effect(d, "rest", px, (line - height + 17) * k if ko == k else line * k - (height - 17) * ko, age, ko, t)
     if o.flash:
         over = max(0.0, anchors["top"][1] + AIR - 24) if o.flash[0] == "sound" else 0.0    # a sound is over its head
-        effect(d, o.flash[0], px, (GROUND - over) * k, now - o.flash[1], k, t, glow)
+        effect(d, o.flash[0], px, (line - over) * k if ko == k else line * k - over * ko, now - o.flash[1], ko, t,
+               glow)
     air = getattr(o, "air", lang.AIR0)
     specks(d, air, w, top, seen, k, t, lit=False)
 
     if when != "day":
         halos = _halos(shown, t, w, k, topu, he, low)
         pools = tuple((round(x / 4) * 4, round(y / 4) * 4, round(r))
-                      for x, y, r in lights(o, w, k, anchors, px, topu, halos))
+                      for x, y, r in lights(o, w, k, anchors, px, topu, halos, back))
         im = ImageChops.multiply(im, _light(w, h, when, pools))
         if shine:
             im.paste(shine, (0, 0), shine)

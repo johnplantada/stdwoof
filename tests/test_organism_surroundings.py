@@ -252,11 +252,26 @@ class Scenery(unittest.TestCase):
         self.assertIn("void", lang.paint_schema("floor", HELD)["properties"]["pattern"]["enum"])
 
 
+def old_aim(o, w, h, clear=0.0):
+    """aim() as it was before the floor had depth: fitted to the old line only."""
+    under, up = 100 - room.GROUND, room._reach(o)[0]
+    need = max(under + up + room.AIR, (under + up + room.AIR / 2) / max(0.05, 1 - clear))
+    for thing in o.things:
+        bob = 1.2 if thing.get("moves") == "bobs" else 0.0
+        foot = (room.GROUND - room.STAND if thing["on"] != "wall" else thing["y"] if room.is_old(thing)
+                else room.hangs(o.wall))
+        need = max(need, 100 - foot + lang.top_of(thing["shapes"]) + 2 + bob)
+    return max(1.0, min(room.MOST, 100 / need, 100 * w / (room.WIDE * h)))
+
+
 class Drawing(Home):
     def test_an_old_save_draws_the_same_bytes_as_before_at_noon_and_at_night(self):
+        # It can move, so its view now fits the whole floor and draws back. Held where it was, all else is the
+        # same bytes (test_organism_depth pins one that cannot move, with nothing held).
         for (when, w), digest in BEFORE.items():
             now = NOON if when == "noon" else NIGHT
-            im = room.frame(old_save(now), now, now, w, {1500: 560, 600: 282}[w])
+            with mock.patch.object(room, "aim", old_aim):
+                im = room.frame(old_save(now), now, now, w, {1500: 560, 600: 282}[w])
             self.assertEqual(digest, hashlib.sha256(im.tobytes()).hexdigest(), f"{when} at {w}")
 
     def test_the_shell_and_the_backdrop_are_the_same_for_every_old_wall_and_floor(self):
@@ -413,6 +428,8 @@ class Moving(Home):
 
     def test_aim_is_the_same_as_ever_for_old_things_on_the_floor(self):
         o = old_save(NOON)
+        o.parts = [p for p in o.parts if p["kind"] not in ("leg", "wing")]   # one that can move fits the whole floor
+        o._grants = None
         for t in o.things:
             o.things = [t]
             need = max(100 - room.GROUND + room._reach(o)[0] + room.AIR,

@@ -464,8 +464,10 @@ class Game:
                     self.press(key)
                     return
         if self.band_top <= row < self.band_top + self.band and col < self.room:
-            a, b = room.across(self.o, self.px_w, self.px_h, self.clear)    # on it, or in the cell beside it
-            if a - 1 / self.room <= (col + 0.5) / self.room <= b + 1 / self.room:
+            a, y0, b, y1 = room.box(self.o, self.px_w, self.px_h, self.clear)     # on it, or in a cell beside it
+            down = (row - self.band_top + 0.5) / self.band
+            if a - 1 / self.room <= (col + 0.5) / self.room <= b + 1 / self.room \
+                    and y0 - 1 / self.band <= down <= y1 + 1 / self.band:
                 self.o.touch(self.now())
 
     # -- the loop

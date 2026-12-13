@@ -3,7 +3,7 @@
 What has been tested, what has been measured, and what nobody has tried yet. Each entry is true as of
 its date.
 
-**In short:** 524 tests pass in about 64 seconds (12 December 2026): 235 are the dog's and 289 are
+**In short:** 639 tests pass in about 92 seconds (13 December 2026): 235 are the dog's and 404 are
 [the organism's](#the-organism). They use a stand-in for Claude and simulated time. One of the dog's tests does run
 `claude auth status`, if you have the `claude` command, to ask whether you are signed in. The dog's mind, the things in
 its room and teaching itself have each also run with real Haiku. The organism has run with real Haiku once, for about
@@ -178,13 +178,13 @@ Where the time goes, frame by frame, is in the [performance report](performance-
 
 ## The organism
 
-[The organism](organism.md) is the second game. Each entry here is true as of 12 December 2026.
+[The organism](organism.md) is the second game. Each entry here is true as of its date.
 
-**In short:** 351 tests of its own pass in about 49 seconds when run on their own. They use a stand-in for Claude and
-simulated time. It has been grown by chance in simulations with no Claude, and it has run with real Haiku once, for
-about ten minutes. No call to Claude has been made since then, so the way it now hears, the conversation, a model for
-each job, the way it gets unstuck and making its surroundings have run only with a stand-in. Nobody has lived with one
-for a session in a real window.
+**In short:** 404 tests of its own pass in about 72 seconds when run on their own (13 December 2026). They use a
+stand-in for Claude and simulated time. It has been grown by chance in simulations with no Claude, and it has run with
+real Haiku once, for about ten minutes. No call to Claude has been made since then, so the way it now hears, the
+conversation, a model for each job, the way it gets unstuck, making its surroundings and the floor's depth have run
+only with a stand-in. Nobody has lived with one for a session in a real window.
 
 ```bash
 .venv/bin/python -m unittest discover tests -p 'test_organism*.py'
@@ -208,6 +208,24 @@ for a session in a real window.
   nothing, and the slower thoughts after those, have run only with a stand-in, in simulated time.
 - **The closer view and the finer body.** The view, the ends of the room, the set-down in the air and the stride fitted
   to the floor have been checked by tests and by looking at still pictures and the film, not in a real window.
+- **Answering at once, and a bare place, with real Claude** (13 December 2026). In the first real session after
+  surroundings could be made, Haiku made an ear and a bowl and no scenery in six minutes, and lines typed after a
+  making waited up to two and a half minutes for an answer. Since then a typed line is answered as soon as a call can
+  be made, in up to 8 words, and a bare place presses on it from two and a half minutes after it is born. A replay of
+  that session's typed lines with a stand-in mind had every line answered 2 seconds after it was typed (48 to 152
+  seconds before the change). A separate agent then attacked it: a line typed every 15 seconds for 20 minutes left
+  the organism silent for the rest of the hour, and a short talk left it without thoughts of its own for 6 minutes.
+  Answers now use up no thought, each line is answered so once, and such answers are held to half the hour's calls.
+  The same scripts then had lines at 30 and 45 minutes answered in half a second, and its thoughts full after a talk.
+  Whether Haiku answers what is said, and makes scenery when a bare place presses, has not been seen.
+- **The floor's depth** (13 December 2026). It walks toward the wall and away, round its things, drawn a little
+  larger nearer the front. This has been checked by tests, by still pictures drawn side by side with the code before,
+  by the film and by films of the game's own loop, with no Claude. Its middle was never inside a thing's box in 40
+  minutes of wandering in a room of five things, in 3 hours with the stand-in mind and 16 things, or in 940 legs in
+  60 rooms of up to 16 things for each of three body widths. Those boxes are as broad as the last frame drew the
+  things; that they match what is seen was judged by eye on stills. It has not been watched in a real window, through
+  kitty or half-blocks. Whether Claude places things at depth well is not asked: a thing stands as deep as it was when
+  it made it.
 - **Its surroundings with real Claude.** Scenery, an open wall, water, a void, air, and things of the new shapes have
   been written only by a stand-in and by chance. Whether Sonnet fills the larger forms well, and whether Haiku sets out
   to make surroundings at all when told that making nothing is most often right, has not been seen. If the forms
@@ -230,6 +248,20 @@ Known and left as it is:
 - Those two figures come from runs made before the body was changed on 12 December 2026 (how its parts are seated and
   how a mass swells). The runs have not been repeated since, so the figures may no longer hold.
 - A thing on the floor can have shapes in front of the organism, and those can hide much of its body.
+- Crossing the floor, its size changes in four small steps, and while it crosses a thing's line the two can swap which
+  is in front in one frame. Walking straight toward the wall or the front it strides side on.
+- Under an open wall the floor behind the old line is drawn shorter, as little as 4 units deep where a wall's is 24.
+  Its stride is fitted to that, but the boxes it goes round still take the floor to be 32 units deep, so there it
+  keeps the wrong distance from its things in depth and can step over the foot of a thing as drawn.
+- Where it stands is a share of its own way across, and a broad body is drawn kept in from the ends. Its boxes allow
+  for that, but where it stands to use a thing is still the thing's own share, so a broad body near an end uses a thing
+  from a little to one side of it, as on the old line before.
+- The plain floor is darker for its first ten units down from the wall, as it always was. Now that it walks there,
+  stepping onto the lighter part can look like stepping onto a rug. It is left so that old rooms draw the same bytes.
+- In a crowded room, or a narrow window, a broad body may find no way to the front or back of a thing, and goes as
+  near as it can.
+- A body that can move is shown smaller than before, since the view fits the whole floor: at 1400 by 560 a newborn
+  with two legs went from 2.40 to 1.71, and one with legs and wings from 1.72 to 1.43.
 - A part that would not show at all where it was put is drawn over the rest, which can read oddly: a pale ear over a
   lobe's neck, for example.
 - A broad body, or a large thing at the very end of the room, can still be cut at the side of the picture.
@@ -248,11 +280,12 @@ Known and left as it is:
 | File | Tests | What is tested |
 |---|---|---|
 | [tests/test_organism.py](../tests/test_organism.py) | 159 | Its life, language, mind and screen: the checker, living with no mind and waiting for matter before a making by chance, touching, feeding and speaking, making and paying for it, saving and loading, the ledger keeping what it still has, tampered files, what its mind is told and asked with a stand-in, the models, the hourly limit, the room's picture, keys and clicks, pasted text, and what the reviews found. |
-| [tests/test_organism_mind.py](../tests/test_organism_mind.py) | 18 | What has been said between you: what is typed reaching it with no ear, the newest 24 kept and 12 told in every call, its thought as its answer, nothing typed starting a line of a prompt, the journal, and old saves. Getting unstuck: a full body or room, thoughts that made nothing told back and coming slower, and speaking or making starting the count again. |
+| [tests/test_organism_mind.py](../tests/test_organism_mind.py) | 33 | What has been said between you: what is typed reaching it with no ear, the newest 24 kept and 12 told in every call, its thought as its answer, nothing typed starting a line of a prompt, the journal, and old saves. Getting unstuck: a full body or room, thoughts that made nothing told back and coming slower, and speaking or making starting the count again. Answering: a typed line thought about at once when its thoughts are spent, using none of them, each line once, held to half the hour and leaving the last 4 calls, carried to the next sitting, answered at once when the game is opened, answered before it says who it is, asked for as an answer in up to 8 words, and speaking waking it from rest unless it is tired. A bare place: pressing soon after birth and a while after it last made some of where it is, told what is still bare, counted by what it holds, not by its body or things. |
 | [tests/test_organism_body.py](../tests/test_organism_body.py) | 74 | The drawn body: every act drawn for the bare blob and for forty bodies made by chance, moving over time, where the eye and mouth are, parts seated apart, how a mass swells and what shrinks past that, every part seen, fine limbs over broad ones, standing on the floor line, keeping inside its layer, a stride fitted to the floor, flying with legs, and how long drawing takes. |
 | [tests/test_organism_view.py](../tests/test_organism_view.py) | 23 | The picture: how far it closes in and how it eases, a pixel the same size at every zoom, the ends of the room, a moment's move in, the set-down in the air, the bubble and the ring of a sound, clicks on it closed in, and the clock stepping back. |
 | [tests/test_organism_surroundings.py](../tests/test_organism_surroundings.py) | 37 | Its surroundings in the language and the picture: shapes of every kind checked and brought inside every bound, weight, things that move, scenery cut to its size and made smaller to fit its place, open walls, water, a void and air, old things, walls and floors checking and drawing to the same bytes as before, scenery fitted into what is seen and never drawing the view back, a wall hiding the distance, the shine at night, a piece as deep whether it moves or not, scenery kept while the view eases, pools of light the same pixels as ever, halos for smaller copies, things hung under an open wall, a blob on its foot, far pieces whole at every zoom, and what chance writes. |
 | [tests/test_organism_habitat.py](../tests/test_organism_habitat.py) | 24 | Its surroundings in its life and mind: what is offered and its price by what it holds, the oldest piece fading at 12 and told beforehand, a second air, a seed born as before, unmaking round each kind, sixteen names, feeding and play with many things, colours from its own feeding, saving and loading inside the bounds, the old file kept once, what its mind is told of its room and the forms by its wall, the fullest prompt, 300 lives of 30 makings by chance, the three example rooms written one making at a time, a piece that cannot be named fading nothing, a thing saved as air keeping its name, and with no mind no wall made over far or sky pieces. |
+| [tests/test_organism_depth.py](../tests/test_organism_depth.py) | 38 | The floor's depth: where depth is drawn and how large, saves with and without it, a thing on the old line saved and drawn as before, the walk along the old line the same to the tick, arriving exactly, facing, and the stride under a wall and an open sky. Finding a way: round one post, to a place inside a thing, to a place between a thing and the wall, out of a narrow gap between two things, to a thing on the wall behind a thing on the floor, and to a thing beside a wide one with a broad body, never inside a box on the way; boxes as broad as the last frame drew the things, a broad body kept in, and a way found again after a frame draws them broader; 40 minutes of wandering in a room of five things, and 2,400 places fed or wandered to in crowded rooms, none in a thing. What is nearer drawn over what is behind; a thing's front drawn over it only on its line and not in the air; motes at depth and in reach; the view holding the whole floor for one that moves and only where it stands for one that cannot; the head and clicks at depth; a thing made as deep as it was; words for near and far and for straight toward the wall; a copy of scenery pasted again without working out every copy; and how long a frame of the fullest open sky and a way take. Each test was checked to fail with the piece it guards undone. |
 | [tests/test_organism_voice.py](../tests/test_organism_voice.py) | 16 | Its voice: every fixed sound, and each of the five shapes of call at three pitches and three slides, made as samples and measured, a stand-in for the player, and the dog's own player handed a pretend `aplay`. Nothing is played. |
 
 ### What has been checked
@@ -280,6 +313,46 @@ They have not been repeated since.
   with the six. The film, from seed 23 with no Claude, makes a glow, a thing to rest on, a thing hung on its wall, a
   tentacle, another thing, a mouth, a piece of scenery (stones along the bottom) and a lobe in 4 hours 39 minutes of its
   time. Looking is a judgement, not a measurement.
+- **The floor's depth** (13 December 2026), with no Claude. The same frames as the code before were drawn byte for byte
+  on the old line: a bare newborn fed and not, at noon and night, two sizes; a thing all in front of it; and a copy of
+  one real organism's save at noon and night, two moments, three sizes, with the view it had then. The walk from 0.3
+  to 0.9 is the same in every one of its 74 ticks. Still pictures were drawn side by side with the code before, in that
+  save, a grown room of six things, an open sky with bushes, and with the log, and were looked at. Each new test was
+  run alone with the piece it guards undone, 38 times, and failed each time but one: dropping the case for the old
+  line in `feet`, which gives the same number without it. Frame times at 1400 by 560 and 2800 by 1200, walking to the
+  wall and back, were a median of 1.8 to 4.8 ms after the first frame and at most 5.6 ms, against 2.0 to 6.3 ms and
+  7.1 ms before; a first frame took up to 28 ms in both. Finding a way past 16 things took 6 ms.
+  `docs/grow.gif` (298 frames) and `docs/organisms.png` were made again. Both now differ from before: its life by
+  chance changes once it wanders in depth, and the creatures are drawn smaller. Looking is a judgement, not a
+  measurement. Those frame times leave out the fullest open sky, which a review then found slower: see the next
+  entry.
+- **The floor's depth, mended after review** (13 December 2026), with no Claude. Two reviews, one attacking the code and
+  one looking at films of the game's own loop, found these, each reproduced before it was mended:
+  - It walked through a thing on the floor to use a thing on the wall behind it (29 times in 3 hours with the stand-in
+    mind), or to use a thing whose place was inside a wide one. A place inside a thing is now moved in front of it, and
+    a way never ends inside a thing or goes through one to reach a place it cannot see.
+  - Its boxes took the room to be 200 units wide. With the log beside it the floor is drawn about 71 units a share, so a
+    broad body walked through furniture. Boxes are now as broad as the last frame drew the things, at their size, with
+    a broad body kept in as it is drawn, and a way is found again when that changes.
+  - Pasting a copy of ground scenery again worked out every copy of the piece each time. In the fullest open sky at
+    night (10 swaying pieces of 12 copies, 2 in front, 10 or 16 things, 6 motes) a frame took a median of 16 to 19 ms.
+    At e0c05f6, with the 6 things on the floor and 4 on the wall that fit on its one line, it took 6.3 and 8.1 ms. Each
+    copy is now worked out once a frame. The same script now gives a median of 7.0 to 7.6 ms at 1400 by 560 and 8.5 to
+    9.2 ms at 2800 by 1200, at most 10.1 ms: about 1 ms over e0c05f6. A first frame takes up to 57 ms, against 54.
+    The five rooms above now give a median of 1.8 to 4.4 ms and at most 5.0 ms. A way past 16 things takes about 6 ms.
+  - Walking past a thing, its front was drawn over the body within about 5 units of its line, and the pillow of a bed
+    over a body flying above it. That front is now drawn over it only on the very line it uses the thing from, and not
+    when it is more than 2 units off the floor. The 12 pinned frames of the old line still draw the same bytes.
+  - Its stride toward the wall under an open sky was fitted to a wall's floor, 2.7 times too long. It is now fitted to
+    the floor drawn where it is.
+  - A thing straight toward the wall was told as "behind you". It is now "toward the wall from you".
+  - Once the boxes were broader, 73 of 8,000 places to wander to and 88 of 8,000 motes in crowded rooms landed in a
+    thing. A place is now moved out of things up to 12 times, not 4, and none did.
+  Each fix has a test, and each test was run alone with its fix undone, 18 times, and failed every time. Films of the
+  game's loop at 150 by 40 with and without the log had its middle inside a box in no frame. The review's fuzz of 940
+  legs for each of three body widths found it inside a box on no leg (10 and 89 legs for the two broader bodies
+  before). `docs/grow.gif` and `docs/organisms.png` were made again, since wandering round broader boxes changes its
+  life by chance, and looked at.
 - **Its surroundings, played** (12 December 2026), with no Claude. With a stand-in mind that writes figures, an
   organism lived 6 hours of its time, fed every 20 minutes: 26 makings (4 pieces of scenery, an open wall, a floor of
   water), none refused. With a stand-in that fills every form at random within its stated bounds, another lived 6 hours:
